@@ -67,6 +67,115 @@ export function hasSubstance(kind: string, content: LbResourceContent): boolean 
   }
 }
 
+const STOP = new Set(['para', 'como', 'desde', 'entre', 'sobre', 'tema', 'leccion', 'pantalla', 'parte', 'cada', 'esta', 'este', 'estas', 'estos', 'donde', 'cuando', 'hacia', 'hasta', 'según', 'segun'])
+
+/** Las palabras con peso de un texto, sin tildes ni palabras vacías. */
+function keywords(text: string): Set<string> {
+  return new Set(
+    String(text || '')
+      .normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+      .split(/[^a-z0-9ñ]+/)
+      .filter((word) => word.length > 3 && !STOP.has(word)),
+  )
+}
+
+/**
+ * Las fotos que ya estaban en las lecciones no se pierden al rehacer el
+ * recurso desde el guion: la IA no produce imágenes, así que cada foto vuelve
+ * a la lección que más se parece a la suya y, dentro de ella, a la pantalla
+ * que acompañaba (por las palabras de su título y de su texto alternativo),
+ * justo después de ese título, donde el motor la pone al lado de la prosa. Las
+ * palabras poco comunes pesan más que las que se repiten en todo el recurso
+ * («matriz», «estrategia»). Una foto que abría su lección vuelve a abrirla.
+ * Si nada se parece, va a la lección que ocupa el mismo lugar relativo. Una
+ * foto que la propuesta ya trae no se repite.
+ */
+function keepLessonImages(before: any, after: any) {
+  const oldLessons: any[] = Array.isArray(before.lessons) ? before.lessons : []
+  const newLessons: any[] = Array.isArray(after.lessons) ? after.lessons : []
+  if (!oldLessons.length || !newLessons.length) return
+  const present = new Set<string>()
+  for (const lesson of newLessons) for (const block of lesson.blocks || []) if (block.type === 'image' && block.media?.url) present.add(block.media.url)
+
+  // Cada foto anterior, con lo que la rodeaba.
+  type Photo = { block: any; words: Set<string>; lessonWords: Set<string>; atStart: boolean; place: number }
+  const photos: Photo[] = []
+  oldLessons.forEach((lesson, li) => {
+    let heading = ''
+    for (const block of lesson.blocks || []) {
+      if (block.type === 'heading' && block.variant !== 'h3') heading = String(block.text || '')
+      if (block.type !== 'image' || !block.media?.url || present.has(block.media.url)) continue
+      photos.push({
+        block,
+        words: keywords(`${heading} ${block.media.alt || ''} ${block.caption || ''}`),
+        lessonWords: keywords(lesson.title),
+        atStart: !heading,
+        place: oldLessons.length > 1 ? li / (oldLessons.length - 1) : 0,
+      })
+    }
+  })
+  if (!photos.length) return
+
+  // Los lugares posibles: el comienzo de cada lección y cada título de pantalla.
+  type Spot = { lesson: number; index: number; words: Set<string>; taken: boolean }
+  const spots: Spot[] = []
+  const lessonWords: Array<Set<string>> = []
+  newLessons.forEach((lesson, li) => {
+    const all = keywords(lesson.title)
+    spots.push({ lesson: li, index: -1, words: keywords(lesson.title), taken: false })
+    ;(lesson.blocks || []).forEach((block: any, bi: number) => {
+      if (block.type !== 'heading' || block.variant === 'h3') return
+      const words = keywords(block.text)
+      words.forEach((word) => all.add(word))
+      spots.push({ lesson: li, index: bi, words, taken: false })
+    })
+    lessonWords.push(all)
+  })
+  // Peso de cada palabra: cuanto más se repite entre las pantallas, menos dice.
+  const df = new Map<string, number>()
+  for (const spot of spots) for (const word of spot.words) df.set(word, (df.get(word) || 0) + 1)
+  const score = (a: Set<string>, b: Set<string>) => {
+    let total = 0
+    for (const word of a) if (b.has(word)) total += 1 / (df.get(word) || 1)
+    return total
+  }
+
+  const inserts: Array<{ spot: Spot; block: any }> = []
+  for (const photo of photos) {
+    const words = new Set([...photo.words, ...photo.lessonWords])
+    let lesson = -1
+    let best = 0
+    lessonWords.forEach((set, li) => {
+      const value = score(words, set) + score(photo.lessonWords, keywords(newLessons[li].title)) * 2
+      const near = 1 - Math.abs(photo.place - (newLessons.length > 1 ? li / (newLessons.length - 1) : 0))
+      if (value + near * 0.01 > best) { best = value + near * 0.01; lesson = li }
+    })
+    if (best < 0.05) lesson = Math.round(photo.place * (newLessons.length - 1))
+    const own = spots.filter((spot) => spot.lesson === lesson && !spot.taken)
+    const start = own.find((spot) => spot.index === -1)
+    let chosen: Spot | undefined = photo.atStart ? start : undefined
+    if (!chosen) {
+      let top = 0
+      for (const spot of own) {
+        const value = score(photo.words, spot.words)
+        if (value > top) { top = value; chosen = spot }
+      }
+    }
+    chosen = chosen || start || own[0] || spots.find((spot) => !spot.taken)
+    if (!chosen) break
+    chosen.taken = true
+    inserts.push({ spot: chosen, block: photo.block })
+  }
+
+  // De atrás hacia adelante, para que los índices sigan valiendo.
+  inserts
+    .sort((x, y) => y.spot.lesson - x.spot.lesson || y.spot.index - x.spot.index)
+    .forEach(({ spot, block }) => {
+      const blocks = newLessons[spot.lesson].blocks || (newLessons[spot.lesson].blocks = [])
+      blocks.splice(spot.index + 1, 0, structuredClone(block))
+    })
+}
+
 /**
  * Vuelve a poner en la propuesta lo que la IA no produce y ya existía: audio,
  * película, fotogramas, fondos e imágenes de las piezas que conservan su id.
@@ -104,6 +213,7 @@ export function keepMedia(kind: string, previous: LbResourceContent, next: LbRes
     default:
       // El diseño (Rise o presentación) lo elige quien produce, no la IA.
       if (before.layout && !after.layout) after.layout = before.layout
+      keepLessonImages(before, after)
       break
   }
   if (before.cover?.media && after.cover && !after.cover.media) after.cover.media = before.cover.media
