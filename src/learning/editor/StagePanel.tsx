@@ -284,7 +284,7 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
             href={learningApi.stages.downloadUrl(resourceId, stage, doc.version)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-lb-sm font-semibold text-slate-600 hover:bg-slate-100"
           >
-            <Download size={13} /> {doc.format === 'online' ? 'Word' : 'Original'}
+            <Download size={13} /> {doc.format === 'online' ? (/\.pptx$/i.test(doc.fileName) ? 'PowerPoint' : 'Word') : 'Original'}
           </a>
           {editable && (
             <button
