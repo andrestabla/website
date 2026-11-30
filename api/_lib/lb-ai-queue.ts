@@ -1,0 +1,125 @@
+/**
+ * Learning Builder · la cola de trabajos de IA que atiende la Mac.
+ *
+ * La web no llama a Claude: guarda el trabajo (con el prompt ya armado y las
+ * reglas del workspace aplicadas) y devuelve su id. El trabajador de la Mac
+ * (scripts/lb-ai-worker.ts) lo recoge, lo procesa y escribe el resultado. La
+ * Mac no recibe ninguna conexión: solo sale hacia esta base.
+ *
+ * Los permisos se miran antes de encolar, en el endpoint de siempre, así que
+ * a la cola solo llega lo que un usuario con permiso pidió. Y si la Mac no
+ * late, nadie encola: se usa el proveedor de respaldo, como antes.
+ */
+import { prisma } from './prisma.js'
+
+const lbAiJobs = () => (prisma as any).lbAiJob
+const lbAiWorkers = () => (prisma as any).lbAiWorker
+
+/** Cuánto puede pasar sin latido antes de dar a la Mac por apagada. */
+export const WORKER_STALE_MS = 45_000
+/** Cuánto espera un trabajo en la cola antes de rendirse. */
+const QUEUE_TIMEOUT_MS = 3 * 60_000
+/** Cuánto puede tardar un trabajo en curso. */
+const RUN_TIMEOUT_MS = 12 * 60_000
+
+export type LbAiJobKind = 'planning.propose' | 'resource.draft' | 'resource.revise' | 'stage.write' | 'research'
+
+export type LbAiJobOptions = {
+  /** Si la respuesta debe ser JSON. */
+  json?: boolean
+  /** Si puede buscar en la web (solo búsqueda; nunca abre ni escribe archivos). */
+  web?: boolean
+  /** Instrucciones de sistema del trabajo. */
+  system?: string
+  /** Lo que el endpoint necesita para terminar de procesar el resultado. */
+  context?: Record<string, unknown>
+}
+
+export type LbAiJobView = {
+  id: string
+  status: 'QUEUED' | 'RUNNING' | 'DONE' | 'ERROR'
+  result: any
+  error: string | null
+  createdAt: string
+  options: LbAiJobOptions
+  folderId: string | null
+  resourceId: string | null
+  workspaceId: string
+}
+
+/** ¿Hay un trabajador de la Mac latiendo ahora? */
+export async function localWorkerOnline(): Promise<boolean> {
+  // Se puede apagar desde el entorno sin tocar la Mac.
+  if (process.env.LB_LOCAL_AI === 'off') return false
+  try {
+    const row = await lbAiWorkers().findFirst({
+      where: { lastSeenAt: { gt: new Date(Date.now() - WORKER_STALE_MS) } },
+      select: { id: true },
+    })
+    return !!row
+  } catch {
+    // Sin la tabla (antes del SQL) no hay trabajador: se sigue como siempre.
+    return false
+  }
+}
+
+export async function enqueueAiJob(job: {
+  kind: LbAiJobKind
+  workspaceId: string
+  resourceId?: string | null
+  folderId?: string | null
+  requestedById?: string | null
+  prompt: string
+  options?: LbAiJobOptions
+}): Promise<string> {
+  const row = await lbAiJobs().create({
+    data: {
+      kind: job.kind,
+      workspaceId: job.workspaceId,
+      resourceId: job.resourceId ?? null,
+      folderId: job.folderId ?? null,
+      requestedById: job.requestedById ?? null,
+      prompt: job.prompt,
+      options: (job.options ?? {}) as any,
+    },
+    select: { id: true },
+  })
+  return row.id
+}
+
+/**
+ * El trabajo, tal como está. Si lleva demasiado esperando o corriendo —la Mac
+ * se apagó a medias—, se da por fallido aquí mismo, para que nadie espere
+ * para siempre.
+ */
+export async function readAiJob(id: string): Promise<LbAiJobView | null> {
+  const row = await lbAiJobs().findUnique({ where: { id } })
+  if (!row) return null
+  const age = Date.now() - new Date(row.createdAt).getTime()
+  const running = row.claimedAt ? Date.now() - new Date(row.claimedAt).getTime() : 0
+  const stuck =
+    (row.status === 'QUEUED' && age > QUEUE_TIMEOUT_MS && !(await localWorkerOnline())) ||
+    (row.status === 'RUNNING' && running > RUN_TIMEOUT_MS)
+  if (stuck) {
+    const error = row.status === 'QUEUED'
+      ? 'El asistente de la Mac no está en línea. Vuelve a intentarlo: se usará el proveedor de respaldo.'
+      : 'El asistente de la Mac tardó demasiado. Vuelve a intentarlo.'
+    await lbAiJobs().update({ where: { id }, data: { status: 'ERROR', error, finishedAt: new Date() } })
+    return { ...view(row), status: 'ERROR', error }
+  }
+  return view(row)
+}
+
+function view(row: any): LbAiJobView {
+  return {
+    id: row.id,
+    status: row.status,
+    result: row.result ?? null,
+    error: row.error ?? null,
+    createdAt: row.createdAt,
+    options: (row.options ?? {}) as LbAiJobOptions,
+    folderId: row.folderId ?? null,
+    resourceId: row.resourceId ?? null,
+    workspaceId: row.workspaceId,
+  }
+}

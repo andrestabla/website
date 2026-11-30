@@ -156,6 +156,8 @@ export function PlanningPanel({ folder, workspaceName, canEdit, onClose, onSaved
   const [meta, setMeta] = useState<{ updatedAt: string | null; updatedByName: string | null }>({ updatedAt: null, updatedByName: null })
   const [busy, setBusy] = useState<'' | 'save' | 'upload' | 'ai'>('')
   const [instruction, setInstruction] = useState('')
+  /** Si el trabajo lo atiende la Mac: en su cola o ya escribiéndose. */
+  const [aiWait, setAiWait] = useState<'' | 'QUEUED' | 'RUNNING'>('')
   const [proposal, setProposal] = useState<{ data: LbPlanning; changed: LbPlanningField[]; notes: string } | null>(null)
   const [picked, setPicked] = useState<Set<LbPlanningField>>(new Set())
   const [justApplied, setJustApplied] = useState<Set<LbPlanningField>>(new Set())
@@ -219,16 +221,16 @@ export function PlanningPanel({ folder, workspaceName, canEdit, onClose, onSaved
   }
 
   const ask = async () => {
-    setBusy('ai'); setError(''); setProposal(null)
+    setBusy('ai'); setError(''); setProposal(null); setAiWait('')
     try {
-      const payload = await learningApi.planning.propose(folder.id, data, instruction.trim())
+      const payload = await learningApi.planning.propose(folder.id, data, instruction.trim(), setAiWait)
       if (!payload.changed.length) {
         setError(payload.notes || 'El asistente no encontró nada que cambiar. Sube un archivo base o precisa la indicación.')
         return
       }
       setProposal({ data: payload.proposal, changed: payload.changed, notes: payload.notes })
       setPicked(new Set(payload.changed))
-    } catch (e: any) { setError(e.message) } finally { setBusy('') }
+    } catch (e: any) { setError(e.message) } finally { setBusy(''); setAiWait('') }
   }
 
   const applyProposal = () => {
@@ -348,7 +350,13 @@ export function PlanningPanel({ folder, workspaceName, canEdit, onClose, onSaved
                     >
                       {sources.length ? 'Completar con los archivos' : 'Pedir propuesta'}
                     </Button>
-                    {busy === 'ai' && <span className="text-lb-xs text-slate-500">Leyendo y redactando, puede tardar un minuto…</span>}
+                    {busy === 'ai' && (
+                      <span className="text-lb-xs text-slate-500" aria-live="polite">
+                        {aiWait === 'QUEUED' ? 'En la cola del asistente de la Mac…'
+                          : aiWait === 'RUNNING' ? 'Claude está redactando en la Mac, puede tardar unos minutos…'
+                          : 'Leyendo y redactando, puede tardar un minuto…'}
+                      </span>
+                    )}
                   </div>
                 </section>
               )}

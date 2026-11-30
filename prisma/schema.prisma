@@ -1227,6 +1227,10 @@ model LbStage {
   status      String    @default("EN_CURSO")
   statusAt    DateTime?
   statusById  String?
+  /// Lo que se está escribiendo en línea (JSON de TipTap), antes de guardarlo como versión.
+  draft       Json?
+  draftAt     DateTime?
+  draftById   String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -1328,4 +1332,39 @@ model LbComment {
   @@index([resourceId, createdAt])
   @@index([resourceId, anchor])
   @@index([parentId])
+}
+
+/// Trabajo de IA del Learning Builder que atiende la Mac (scripts/lb-ai-worker.ts).
+model LbAiJob {
+  id            String    @id @default(cuid())
+  /// planning.propose | resource.draft | resource.revise | research
+  kind          String
+  workspaceId   String
+  resourceId    String?
+  folderId      String?
+  requestedById String?
+  prompt        String
+  options       Json      @default("{}")
+  /// QUEUED | RUNNING | DONE | ERROR
+  status        String    @default("QUEUED")
+  result        Json?
+  error         String?
+  workerId      String?
+  attempts      Int       @default(0)
+  createdAt     DateTime  @default(now())
+  claimedAt     DateTime?
+  finishedAt    DateTime?
+
+  @@index([status, createdAt])
+  @@index([workspaceId])
+}
+
+/// Latido del trabajador local de IA.
+model LbAiWorker {
+  id         String   @id
+  host       String
+  version    String?
+  model      String?
+  startedAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
 }

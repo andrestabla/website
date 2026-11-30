@@ -18,6 +18,8 @@ import { prisma } from './prisma.js'
 import { OFFICE_CSS, officeToHtml } from './lb-office.js'
 import { lbComments, newReviewToken, usersByIds } from './lb-store.js'
 import { readStored, resourceFolder, type LbBucket } from './lb-storage.js'
+import { docToDocx } from './lb-doc-docx.js'
+import { docUnits, renderDocHtml, type LbDocNode } from '../../src/learning/lib/doc.js'
 import {
   LB_DOC_STAGES, LB_DOC_STAGE_FORMATS, LB_DOC_STAGE_LABEL, stageAnchor, stageFormatOf,
   type LbDocStage, type LbStageDocRow, type LbStageState,
@@ -121,6 +123,70 @@ export async function ingestStageDoc(options: {
     },
   })
   return doc
+}
+
+/**
+ * Guarda como versión nueva lo escrito en línea. Deja lo mismo que un Word
+ * subido —el .docx para descargar y su lectura en HTML para revisar— y además
+ * el JSON del editor, para seguir editándolo tal cual (documento.json, junto a
+ * la lectura).
+ */
+export async function saveOnlineVersion(options: {
+  resource: { id: string; code: string; title: string }
+  workspace: { code: string }
+  bucket: LbBucket
+  stage: LbDocStage
+  doc: LbDocNode
+  userId?: string
+  notes?: string
+}) {
+  const { resource, workspace, bucket, stage, doc } = options
+  const last = await lbStageDocs().findFirst({ where: { resourceId: resource.id, stage }, orderBy: { version: 'desc' }, select: { version: true } })
+  const version = (last?.version || 0) + 1
+  const folder = stageFolder(resourceFolder(workspace.code, resource.code), stage, version)
+  const fileName = `${LB_DOC_STAGE_LABEL[stage]} · ${resource.title}`.slice(0, 200)
+
+  const docx = await docToDocx(doc, fileName)
+  const original = await bucket.put(`${folder}/original/${safeFileName(fileName, 'docx')}`, docx, CONTENT_TYPE.docx)
+  const html = await bucket.put(`${folder}/lectura.html`, Buffer.from(renderDocHtml(doc), 'utf8'), 'text/html; charset=utf-8')
+  const json = await bucket.put(`${folder}/documento.json`, Buffer.from(JSON.stringify(doc), 'utf8'), 'application/json')
+
+  await ensureStage(resource.id, stage)
+  return lbStageDocs().create({
+    data: {
+      resourceId: resource.id,
+      stage,
+      version,
+      fileName: `${fileName}.docx`,
+      format: 'online',
+      bytes: docx.length,
+      fileUrl: original.url,
+      htmlUrl: html.url,
+      units: docUnits(doc),
+      images: 0,
+      keys: [original.key, html.key, json.key],
+      warnings: [],
+      notes: options.notes?.trim().slice(0, 1000) || null,
+      createdById: options.userId || null,
+    },
+  })
+}
+
+/**
+ * Lo que se carga en el editor desde una versión: su JSON si se escribió en
+ * línea, o su lectura en HTML si llegó como Word (el editor la convierte).
+ */
+export async function versionForEditing(
+  workspace: { id?: string; integrations?: unknown } | null,
+  doc: { format: string; htmlUrl: string }
+): Promise<{ doc?: LbDocNode; html?: string } | null> {
+  const url = doc.format === 'online' ? doc.htmlUrl.replace(/lectura\.html(\?.*)?$/, 'documento.json') : doc.htmlUrl
+  const response = await readStored(workspace, url)
+  if (!response.ok) return null
+  if (doc.format === 'online') {
+    try { return { doc: JSON.parse(await response.text()) } } catch { return null }
+  }
+  return { html: await response.text() }
 }
 
 /** Borra del almacenamiento lo que subieron estas versiones. */

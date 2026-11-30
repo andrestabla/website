@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Learning Builder · el trabajador de IA de la Mac como servicio de usuario.
+
+  Instalar (una vez):
+    cp scripts/launchd/com.algoritmot.lb-ai-worker.plist ~/Library/LaunchAgents/
+    launchctl load ~/Library/LaunchAgents/com.algoritmot.lb-ai-worker.plist
+  Apagar:
+    launchctl unload ~/Library/LaunchAgents/com.algoritmot.lb-ai-worker.plist
+
+  Arranca al iniciar sesión y se reinicia solo si se cae. El registro queda en
+  el disco externo. Si el disco no está montado, el trabajador no arranca y la
+  web usa el proveedor de respaldo.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.algoritmot.lb-ai-worker</string>
+  <key>WorkingDirectory</key>
+  <string>/Users/andrestabla/Documents/website</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string>
+    <string>-lc</string>
+    <string>[ -d /Volumes/EAlgoritmoT ] || exit 0; mkdir -p /Volumes/EAlgoritmoT/Temporales/tmp; exec npx tsx scripts/lb-ai-worker.ts</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>TMPDIR</key>
+    <string>/Volumes/EAlgoritmoT/Temporales/tmp</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>StandardOutPath</key>
+  <string>/Volumes/EAlgoritmoT/Temporales/lb-ai-worker/worker.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Volumes/EAlgoritmoT/Temporales/lb-ai-worker/worker.log</string>
+</dict>
+</plist>

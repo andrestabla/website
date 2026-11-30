@@ -40,6 +40,7 @@ import { VideoEditor } from './editor/VideoEditor'
 import { CommentsPanel } from './CommentsPanel'
 import type { CommentRow, StagesPayload } from './lib/api'
 import { StagePanel } from './editor/StagePanel'
+import { StageWriter } from './editor/StageWriter'
 import { LB_STAGE_KEYS, LB_STAGE_SPECS, stageOfAnchor, type LbDocStage, type LbStageKey, type LbStageStatus } from './lib/stages'
 import { StageStatusBar } from './builder/StageStatusBar'
 import { BuilderHeader, type BuilderLayout } from './builder/BuilderHeader'
@@ -55,7 +56,7 @@ import { BuilderSkeleton, Notice, Segmented, Tabs, type TabItem } from './ui'
  * documentos). 'guion' es el editor en línea: conserva el nombre de cuando el
  * guion se escribía aquí, pero en pantalla ya es el «Recurso producido».
  */
-type Tab = 'texto' | 'documento' | 'guion' | 'final' | 'ficha' | 'vista' | 'comentarios' | 'revision' | 'entrega'
+type Tab = 'texto' | 'texto-escribir' | 'documento' | 'documento-escribir' | 'guion' | 'final' | 'ficha' | 'vista' | 'comentarios' | 'revision' | 'entrega'
 type Layout = BuilderLayout
 
 const LAYOUT_KEY = 'learning:layout'
@@ -119,6 +120,7 @@ export function ResourceBuilder() {
 
   const [instruction, setInstruction] = useState('')
   const [aiBusy, setAiBusy] = useState(false)
+  const [aiWait, setAiWait] = useState<'' | 'QUEUED' | 'RUNNING'>('')
   const [aiLog, setAiLog] = useState<AiEntry[]>([])
   const [proposal, setProposal] = useState<LbContent | null>(null)
 
@@ -418,8 +420,8 @@ export function ResourceBuilder() {
     setAiBusy(true); setError('')
     try {
       const payload = mode === 'draft'
-        ? await learningApi.ai.draft(resourceId, sources.map((source) => source.id), asked)
-        : await learningApi.ai.revise(resourceId, asked)
+        ? await learningApi.ai.draft(resourceId, sources.map((source) => source.id), asked, setAiWait)
+        : await learningApi.ai.revise(resourceId, asked, setAiWait)
       setProposal(payload.content)
       const lessons = payload.content.lessons.length
       const blocks = payload.content.lessons.reduce((total, lesson) => total + lesson.blocks.length, 0)
@@ -431,7 +433,7 @@ export function ResourceBuilder() {
     } catch (e: any) {
       setError(e.message)
       setAiLog((prev) => [...prev, { role: 'assistant', text: `No pude completarlo: ${e.message}` }])
-    } finally { setAiBusy(false) }
+    } finally { setAiBusy(false); setAiWait('') }
   }
 
   const applyProposal = () => {
@@ -480,8 +482,13 @@ export function ResourceBuilder() {
   const showsDoc = (stage: LbDocStage) => role !== 'GUEST' || (stageState(stage)?.docs.length || 0) > 0
   const T = (key: Tab, label: string, icon: LucideIcon): [Tab, string, LucideIcon] => [key, label, icon]
   const stageTabs: Record<LbStageKey, Array<[Tab, string, LucideIcon]>> = {
-    texto: showsDoc('TEXTO') ? [T('texto', 'Escritura', FileText)] : [],
-    guion: showsDoc('GUION') ? [T('documento', 'Guion', FileText)] : [],
+    // Quien escribe la etapa tiene además el editor en línea; los demás, sus versiones y comentarios.
+    texto: showsDoc('TEXTO')
+      ? [T('texto', 'Versiones y comentarios', FileText), ...(canEditStage(role, 'texto') ? [T('texto-escribir', 'Escribir en línea', PenLine)] : [])]
+      : [],
+    guion: showsDoc('GUION')
+      ? [T('documento', 'Versiones y comentarios', FileText), ...(canEditStage(role, 'guion') ? [T('documento-escribir', 'Escribir en línea', PenLine)] : [])]
+      : [],
     producido: !kindReady
       ? [
           T('ficha', 'Ficha', FileText),
@@ -598,7 +605,8 @@ export function ResourceBuilder() {
 
       <StageBar stages={visibleStages} current={currentStage} statusOf={stageStatus} onOpen={openStage} />
 
-      {!desktop && editProduced && (
+      {/* El conmutador del teléfono solo tiene sentido donde está el asistente del recurso. */}
+      {!desktop && editProduced && kindReady && onEditorStage && aiWritesFor(resource.kind) && (
         <div className="shrink-0 border-b border-slate-200 bg-white px-3 py-1.5">
           <Segmented
             className="w-full"
@@ -627,6 +635,7 @@ export function ResourceBuilder() {
             onRemoveSource={(id) => void removeSource(id)}
             log={aiLog}
             busy={aiBusy}
+            busyText={aiWait === 'QUEUED' ? 'En la cola del asistente de la Mac…' : aiWait === 'RUNNING' ? 'Claude está escribiendo en la Mac…' : ''}
             hasProposal={!!proposal}
             onApply={applyProposal}
             onDiscard={() => setProposal(null)}
@@ -669,6 +678,22 @@ export function ResourceBuilder() {
                     onStages={setStages}
                     reloadComments={reloadComments}
                     archived={resource.status === 'ARCHIVED'}
+                    onWrite={canEditStage(role, stageSpec.key) ? () => setTab(tab === 'texto' ? 'texto-escribir' : 'documento-escribir') : undefined}
+                  />
+                )
+              })()}
+
+              {(tab === 'texto-escribir' || tab === 'documento-escribir') && (() => {
+                const stageSpec = LB_STAGE_SPECS[tab === 'texto-escribir' ? 'texto' : 'guion']
+                return (
+                  <StageWriter
+                    key={stageSpec.key}
+                    resourceId={resource.id}
+                    stage={stageSpec.doc as LbDocStage}
+                    spec={stageSpec}
+                    kindLabel={spec.label}
+                    canAi={can(role, 'ai.use')}
+                    onSaved={(payload) => { setStages(payload); setTab(tab === 'texto-escribir' ? 'texto' : 'documento') }}
                   />
                 )
               })()}
