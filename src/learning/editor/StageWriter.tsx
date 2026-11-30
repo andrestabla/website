@@ -26,6 +26,7 @@ import { docIsEmpty, type LbDocNode } from '../lib/doc'
 import type { LbDocStage, LbStageSpec } from '../lib/stages'
 import { textareaCls } from './ui'
 import { useFillHeight } from '../lib/useFillHeight'
+import { kindNoun } from '../lib/resources'
 import { Button, IconButton, Notice, Skeleton } from '../ui'
 
 const AUTOSAVE_MS = 2500
@@ -258,8 +259,8 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
           <div className="flex items-center gap-2 text-lb-sm font-bold text-slate-800"><Sparkles size={15} className="text-lb-accent-600" /> Asistente de {spec.label.toLowerCase()}</div>
           <p className="mt-1 text-lb-xs leading-snug text-slate-500">
             {stage === 'TEXTO'
-              ? `Escribe el contenido de este ${kindLabel.toLowerCase()} a partir de la planeación del curso, los insumos del experto y lo que ya está aquí.`
-              : `Adecúa la Escritura a la forma de un ${kindLabel.toLowerCase()}: narrativa, pantallas o escenas, interacciones y notas de producción.`}
+              ? `Escribe el contenido del recurso (${kindNoun(kindLabel)}) a partir de la planeación del curso, los insumos del experto y lo que ya está aquí.`
+              : `Adecúa la Escritura a la forma del recurso (${kindNoun(kindLabel)}): narrativa, pantallas o escenas, interacciones y notas de producción.`}
           </p>
         </div>
 

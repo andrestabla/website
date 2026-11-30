@@ -75,9 +75,12 @@ export function isSceneKind(kind: string): boolean {
   return familyOf(kind) === 'scenes'
 }
 
-/** Los tipos a los que el asistente sabe escribirles el guion. */
+/**
+ * Los tipos a los que el asistente sabe producirles el contenido: todos menos
+ * la pieza importada, que se corrige sobre su original.
+ */
 export function aiWritesFor(kind: string): boolean {
-  return familyOf(kind) === 'blocks'
+  return familyOf(kind) !== 'mirror'
 }
 
 export function sanitizeResourceContent(

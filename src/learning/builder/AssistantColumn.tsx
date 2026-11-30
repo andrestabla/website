@@ -8,6 +8,7 @@
 import { useRef } from 'react'
 import { Check, ClipboardCheck, FileText, Paperclip, RotateCcw, Sparkles, Trash2 } from 'lucide-react'
 import { folderSpec } from '../lib/folders'
+import { kindNoun } from '../lib/resources'
 import type { LbDirectives } from '../lib/directives'
 import type { SourceRow } from '../lib/api'
 import { fieldCls } from '../editor/ui'
@@ -18,11 +19,17 @@ const SOURCE_ACCEPT = '.docx,.pdf,.md,.markdown,.txt,.html,.htm'
 export type AiEntry = { role: 'user' | 'assistant'; text: string }
 
 export function AssistantColumn({
-  workspaceName, directives, planning, sources, uploading, onUpload, onRemoveSource,
+  workspaceName, directives, kindLabel, usesBlocks, hasGuion, planning, sources, uploading, onUpload, onRemoveSource,
   log, busy, busyText, hasProposal, onApply, onDiscard, instruction, onInstruction, onAsk,
 }: {
   workspaceName: string
   directives: LbDirectives
+  /** El tipo de recurso, para decir qué se produce: «video», «pódcast»… */
+  kindLabel: string
+  /** Si el formato es de bloques (OVA, lectura): solo entonces aplican sus secciones. */
+  usesBlocks: boolean
+  /** Si hay Guion del que producir. */
+  hasGuion: boolean
   /** Las planeaciones de las que parte el recurso: la IA ya las recibe. */
   planning: Array<{ folderId: string; name: string; type: string }>
   sources: SourceRow[]
@@ -94,21 +101,25 @@ export function AssistantColumn({
       <div className="flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
         {log.length === 0 && (
           <div className="rounded-2xl border border-lb-accent-100 bg-gradient-to-b from-lb-accent-50/80 to-white p-4">
-            <div className="flex items-center gap-2 text-lb-sm font-bold text-lb-accent-700"><Sparkles size={15} /> Construyamos el recurso</div>
+            <div className="flex items-center gap-2 text-lb-sm font-bold text-lb-accent-700"><Sparkles size={15} /> Produzcamos el recurso</div>
             <p className="mt-2 text-lb-sm leading-relaxed text-slate-600">
-              Sube los documentos del experto y pide el guion. La propuesta respeta los bloques habilitados de {workspaceName}
-              {required.length ? ` y sus secciones obligatorias (${required.join(', ')})` : ''}.
+              {hasGuion
+                ? `El asistente produce ${kindNoun(kindLabel)} a partir del Guion aprobado${sources.length ? ' y de los insumos' : ''}.`
+                : `Sin Guion todavía: el asistente produce ${kindNoun(kindLabel)} a partir de los insumos del experto.`}
+              {usesBlocks
+                ? ` Respeta los bloques habilitados de ${workspaceName}${required.length ? ` y sus secciones obligatorias (${required.join(', ')})` : ''}.`
+                : ' Conserva el audio, el video y las imágenes que ya tenga.'}
             </p>
             <Button
               onClick={() => onAsk('draft')}
-              disabled={!sources.length}
+              disabled={!sources.length && !hasGuion}
               loading={busy}
               variant="primary"
               icon={Sparkles}
               className="mt-3"
-              title={sources.length ? undefined : 'Sube al menos un insumo'}
+              title={sources.length || hasGuion ? undefined : 'Sube al menos un insumo o escribe el Guion'}
             >
-              Proponer el guion completo
+              {hasGuion ? 'Producir desde el guion' : 'Proponer el recurso completo'}
             </Button>
           </div>
         )}
@@ -133,9 +144,9 @@ export function AssistantColumn({
         {hasProposal && (
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5">
             <div className="text-lb-sm font-bold text-emerald-800">Propuesta pendiente</div>
-            <p className="mt-1 text-lb-xs text-emerald-900/80">Al aplicarla se reemplaza el guion actual. Queda una versión guardada para volver atrás.</p>
+            <p className="mt-1 text-lb-xs text-emerald-900/80">Al aplicarla se reemplaza el contenido actual. Queda una versión guardada para volver atrás.</p>
             <div className="mt-2.5 flex gap-2">
-              <Button variant="success" icon={Check} onClick={onApply}>Aplicar al guion</Button>
+              <Button variant="success" icon={Check} onClick={onApply}>Aplicar al recurso</Button>
               <Button variant="ghost" onClick={onDiscard} className="text-emerald-900/70 hover:bg-emerald-100">Descartar</Button>
             </div>
           </div>
@@ -158,11 +169,11 @@ export function AssistantColumn({
           </Button>
           <Button
             icon={RotateCcw}
-            disabled={busy || !sources.length}
+            disabled={busy || (!sources.length && !hasGuion)}
             onClick={() => onAsk('draft')}
-            title="Reescribe el guion completo desde los insumos"
+            title={hasGuion ? 'Vuelve a producir el recurso completo desde el guion' : 'Vuelve a producir el recurso completo desde los insumos'}
           >
-            Rehacer desde insumos
+            {hasGuion ? 'Rehacer desde el guion' : 'Rehacer desde insumos'}
           </Button>
           <span className="ml-auto hidden text-lb-2xs text-slate-400 xl:inline">⌘ + Enter</span>
         </div>

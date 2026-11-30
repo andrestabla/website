@@ -2,7 +2,6 @@
 import type { LbIssue } from './blocks.js'
 import type { LbResourceContent } from './content.js'
 import type { LbDirectives } from './directives.js'
-import type { LbContent } from './blocks.js'
 import type { LbProvider, LbProviderSpec, LbProviderStatus } from './integrations.js'
 import type { LbFinal } from './final.js'
 import type { LbMirrorContent } from './mirror.js'
@@ -385,10 +384,10 @@ export const learningApi = {
       post('/api/learning/comments', { op: 'delete', resourceId, commentId }),
   },
   ai: {
-    draft: (resourceId: string, sourceIds: string[], instruction?: string, onStatus?: AiWaitStatus): Promise<{ content: LbContent; issues: LbIssue[]; providerUsed: string }> =>
+    draft: (resourceId: string, sourceIds: string[], instruction?: string, onStatus?: AiWaitStatus): Promise<{ content: LbResourceContent; issues: LbIssue[]; providerUsed: string }> =>
       waitForAi(post('/api/learning/ai', { op: 'draft', resourceId, sourceIds, instruction }),
         (jobId) => post('/api/learning/ai', { op: 'job', resourceId, jobId }), onStatus),
-    revise: (resourceId: string, instruction: string, onStatus?: AiWaitStatus): Promise<{ content: LbContent; issues: LbIssue[]; providerUsed: string }> =>
+    revise: (resourceId: string, instruction: string, onStatus?: AiWaitStatus): Promise<{ content: LbResourceContent; issues: LbIssue[]; providerUsed: string }> =>
       waitForAi(post('/api/learning/ai', { op: 'revise', resourceId, instruction }),
         (jobId) => post('/api/learning/ai', { op: 'job', resourceId, jobId }), onStatus),
   },

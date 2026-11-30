@@ -15,7 +15,9 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Eye, FileText, MessageSquare, Package, PenLine, ShieldCheck, type LucideIcon } from 'lucide-react'
 import { useDialogs } from '../cotizador/ui/dialogs'
 import type { LbIssue } from './lib/blocks'
-import { aiWritesFor, deliveryIssues, familyOf, servesOriginal, validateResourceContent, type LbResourceContent } from './lib/content'
+import {
+  LB_STAT_LABELS, aiWritesFor, contentStats, deliveryIssues, familyOf, servesOriginal, validateResourceContent, type LbResourceContent,
+} from './lib/content'
 import type { LbFinal } from './lib/final'
 import type { LbInteractiveContent } from './lib/interactive'
 import type { LbMirrorContent } from './lib/mirror'
@@ -122,7 +124,7 @@ export function ResourceBuilder() {
   const [aiBusy, setAiBusy] = useState(false)
   const [aiWait, setAiWait] = useState<'' | 'QUEUED' | 'RUNNING'>('')
   const [aiLog, setAiLog] = useState<AiEntry[]>([])
-  const [proposal, setProposal] = useState<LbContent | null>(null)
+  const [proposal, setProposal] = useState<LbResourceContent | null>(null)
 
   const dirty = useRef(false)
   const timer = useRef<number | null>(null)
@@ -410,11 +412,14 @@ export function ResourceBuilder() {
   }
 
   // ── IA ──
+  /** Si hay Guion del que producir: el asistente lo toma como fuente principal. */
+  const hasGuion = !!stages?.stages.find((row) => row.stage === 'GUION')?.docs.length
+
   const askAi = async (mode: 'draft' | 'revise') => {
-    if (mode === 'draft' && !sources.length) { setError('Sube al menos un insumo antes de pedir el guion'); return }
+    if (mode === 'draft' && !sources.length && !hasGuion) { setError('Para producir hace falta el Guion, la Escritura o al menos un insumo'); return }
     if (mode === 'revise' && !instruction.trim()) return
     await flush()
-    const asked = instruction.trim() || 'Escribe el guion completo a partir de los insumos.'
+    const asked = instruction.trim() || (hasGuion ? 'Produce el recurso completo a partir del guion.' : 'Produce el recurso completo a partir de los insumos.')
     setAiLog((prev) => [...prev, { role: 'user', text: asked }])
     setInstruction('')
     setAiBusy(true); setError('')
@@ -423,12 +428,12 @@ export function ResourceBuilder() {
         ? await learningApi.ai.draft(resourceId, sources.map((source) => source.id), asked, setAiWait)
         : await learningApi.ai.revise(resourceId, asked, setAiWait)
       setProposal(payload.content)
-      const lessons = payload.content.lessons.length
-      const blocks = payload.content.lessons.reduce((total, lesson) => total + lesson.blocks.length, 0)
-      const label = directives?.instructional.lessonLabel.toLowerCase() || 'lección'
+      // Qué trae, dicho en las unidades de su formato: pantallas y bloques, planos, intervenciones…
+      const stats = contentStats(resource?.kind || 'OVA', payload.content)
+      const [first, second] = LB_STAT_LABELS[familyOf(resource?.kind || 'OVA')]
       setAiLog((prev) => [...prev, {
         role: 'assistant',
-        text: `Propuesta lista: ${lessons} ${label}(es) y ${blocks} bloques. Revísala y decide si la aplicas.`,
+        text: `Propuesta lista: ${stats.screens} ${first}${second ? ` y ${stats.pieces} ${second}` : ''}. Revísala y decide si la aplicas.`,
       }])
     } catch (e: any) {
       setError(e.message)
@@ -628,6 +633,9 @@ export function ResourceBuilder() {
           <AssistantColumn
             workspaceName={workspaceName}
             directives={directives}
+            kindLabel={spec.label}
+            usesBlocks={familyOf(resource.kind) === 'blocks'}
+            hasGuion={hasGuion}
             planning={planningContext}
             sources={sources}
             uploading={busy === 'source'}
@@ -660,6 +668,14 @@ export function ResourceBuilder() {
                 busy={busy === 'stage-status'}
                 onSet={(status) => void setStageStatus(currentStage, status)}
                 onOpenNext={openStage}
+                review={currentStage === 'producido' && producible ? {
+                  url: resource.reviewEnabled ? reviewUrl || null : null,
+                  canOpen: can(role, 'resource.share') && resource.status !== 'ARCHIVED',
+                  busy: busy === 'review',
+                  copied: copied === 'review-stage',
+                  onOpen: () => void setReview(true),
+                  onCopy: () => copy(reviewUrl, 'review-stage'),
+                } : undefined}
               />
             )}
 
