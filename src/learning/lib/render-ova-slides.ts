@@ -671,6 +671,10 @@ function slidesScript(mode: LbRenderMode, completion: LbDirectives['exports']['c
       if (on) s.classList.toggle('is-back', !!back || !forward);
     });
     visited[i] = true;
+    // Las fotos de esta pantalla y de las dos siguientes se piden ya: al avanzar no aparecen tarde.
+    [i, i + 1, i + 2].forEach(function(k){
+      if (screens[k]) screens[k].querySelectorAll('img[loading="lazy"]').forEach(function(img){ img.loading = 'eager'; });
+    });
     markLesson(lessonOf(i));
     refresh();
     maybeComplete();
