@@ -14,6 +14,36 @@
 
   --font-sans: "Space Grotesk", system-ui, -apple-system, sans-serif;
   --font-display: "Space Grotesk", system-ui, -apple-system, sans-serif;
+
+  /* Learning Builder · escala tipográfica. Seis tamaños en vez de los quince
+     que se habían ido acumulando a mano (10, 10.5, 11, 11.5, 12, 12.5…). */
+  --text-lb-2xs: 11px; /* rótulos, insignias, metadatos */
+  --text-lb-xs: 12px; /* textos de apoyo */
+  --text-lb-sm: 13px; /* el cuerpo de la interfaz: botones, listas */
+  --text-lb-base: 14px; /* campos y texto principal */
+  --text-lb-lg: 16px; /* títulos de tarjeta y de sección */
+  --text-lb-xl: 22px; /* títulos de página */
+
+  /* Learning Builder · el acento. Uno solo, aquí: cambiarlo es cambiar esta
+     rampa. El rojo queda para lo que borra o falla, no para decorar. */
+  --color-lb-accent-50: oklch(96.2% 0.018 272.314);
+  --color-lb-accent-100: oklch(93% 0.034 272.788);
+  --color-lb-accent-200: oklch(87% 0.065 274.039);
+  --color-lb-accent-300: oklch(78.5% 0.115 274.713);
+  --color-lb-accent-400: oklch(67.3% 0.182 276.935);
+  --color-lb-accent-500: oklch(58.5% 0.233 277.117);
+  --color-lb-accent-600: oklch(51.1% 0.262 276.966);
+  --color-lb-accent-700: oklch(45.7% 0.24 277.023);
+  --color-lb-accent-800: oklch(39.8% 0.195 277.366);
+  --color-lb-accent-900: oklch(35.9% 0.144 278.697);
+  --color-lb-accent-950: oklch(25.7% 0.09 281.288);
+
+  --animate-lb-shimmer: lb-shimmer 1.4s ease-in-out infinite;
+
+  @keyframes lb-shimmer {
+    0% { background-position: 100% 0; }
+    100% { background-position: -100% 0; }
+  }
 }
 
 @layer base {

@@ -14,6 +14,7 @@ import { LearningLogin } from './LearningLogin'
 import { WorkspacesGrid } from './WorkspacesGrid'
 import { LearningHome } from './LearningHome'
 import { ResourceBuilder } from './ResourceBuilder'
+import { CardsSkeleton } from './ui'
 
 function Centered({ children }: { children: ReactNode }) {
   return (
@@ -27,11 +28,7 @@ export default function LearningApp() {
   const { status, user, refresh } = useLearningSession()
 
   if (status === 'checking') {
-    return (
-      <Centered>
-        <div className="text-xs font-black uppercase tracking-[0.3em] text-slate-400">Validando sesión…</div>
-      </Centered>
-    )
+    return <CardsSkeleton label="Validando sesión" />
   }
 
   if (status === 'unauthenticated') {
@@ -48,7 +45,7 @@ export default function LearningApp() {
             Tu usuario <b>{user?.displayName || user?.username}</b> no tiene el permiso <b>Learning Builder</b>.
             Solicítalo a un administrador; se gestiona en el panel de Usuarios.
           </p>
-          <Link to="/ecosistema" className="mt-5 inline-block text-[13px] font-bold text-rose-600 hover:underline">
+          <Link to="/ecosistema" className="mt-5 inline-block text-lb-sm font-bold text-lb-accent-600 hover:underline">
             Volver al Ecosistema
           </Link>
         </div>

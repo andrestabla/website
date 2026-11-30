@@ -1,0 +1,158 @@
+/**
+ * Learning Builder — la columna del asistente.
+ *
+ * Arriba los insumos del experto disciplinar (de ahí sale el contenido), en el
+ * medio la conversación con la IA y su propuesta pendiente, abajo la petición.
+ * La IA nunca escribe directo: propone, y quien edita decide si lo aplica.
+ */
+import { useRef } from 'react'
+import { Check, FileText, Paperclip, RotateCcw, Sparkles, Trash2 } from 'lucide-react'
+import type { LbDirectives } from '../lib/directives'
+import type { SourceRow } from '../lib/api'
+import { fieldCls } from '../editor/ui'
+import { Button, IconButton } from '../ui'
+
+const SOURCE_ACCEPT = '.docx,.pdf,.md,.markdown,.txt,.html,.htm'
+
+export type AiEntry = { role: 'user' | 'assistant'; text: string }
+
+export function AssistantColumn({
+  workspaceName, directives, sources, uploading, onUpload, onRemoveSource,
+  log, busy, hasProposal, onApply, onDiscard, instruction, onInstruction, onAsk,
+}: {
+  workspaceName: string
+  directives: LbDirectives
+  sources: SourceRow[]
+  uploading: boolean
+  onUpload: (file: File) => void
+  onRemoveSource: (id: string) => void
+  log: AiEntry[]
+  busy: boolean
+  hasProposal: boolean
+  onApply: () => void
+  onDiscard: () => void
+  instruction: string
+  onInstruction: (value: string) => void
+  onAsk: (mode: 'draft' | 'revise') => void
+}) {
+  const fileRef = useRef<HTMLInputElement>(null)
+  const required = directives.instructional.sections.filter((section) => section.required).map((section) => section.title)
+
+  return (
+    <section aria-label="Asistente" className="flex min-h-[50vh] flex-col border-r border-slate-200 bg-white">
+      <div className="border-b border-slate-200 p-4">
+        <div className="flex items-center gap-2 text-lb-sm font-bold text-slate-700">
+          <Paperclip size={14} className="text-slate-400" /> Insumos del experto disciplinar
+          {sources.length > 0 && <span className="text-lb-2xs font-semibold text-slate-400">· {sources.length}</span>}
+        </div>
+        <p className="mt-1 text-lb-xs leading-snug text-slate-500">
+          De aquí sale el contenido. La IA no inventa: reorganiza lo que subas según las directivas de {workspaceName}.
+        </p>
+        {sources.length > 0 && (
+          <ul className="mt-3 space-y-1.5">
+            {sources.map((source) => (
+              <li key={source.id} className="group flex items-center gap-2 rounded-lg border border-slate-200 py-1 pl-2.5 pr-1 text-lb-sm">
+                <FileText size={13} className="shrink-0 text-slate-400" />
+                <span className="min-w-0 flex-1 truncate" title={source.name}>{source.name}</span>
+                <span className="shrink-0 text-lb-2xs text-slate-400">{Math.round(source.charCount / 1000)}k</span>
+                <IconButton icon={Trash2} label="Quitar insumo" tone="danger" size="xs" onClick={() => onRemoveSource(source.id)} />
+              </li>
+            ))}
+          </ul>
+        )}
+        <input
+          ref={fileRef}
+          type="file"
+          accept={SOURCE_ACCEPT}
+          className="hidden"
+          onChange={(e) => { const file = e.target.files?.[0]; if (file) onUpload(file); e.target.value = '' }}
+        />
+        <Button
+          onClick={() => fileRef.current?.click()}
+          loading={uploading}
+          icon={Paperclip}
+          variant="ghost"
+          className="mt-2 w-full border border-dashed border-slate-300 hover:border-lb-accent-400 hover:text-lb-accent-600"
+        >
+          Subir DOCX, PDF o texto
+        </Button>
+      </div>
+
+      <div className="flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
+        {log.length === 0 && (
+          <div className="rounded-2xl border border-lb-accent-100 bg-gradient-to-b from-lb-accent-50/80 to-white p-4">
+            <div className="flex items-center gap-2 text-lb-sm font-bold text-lb-accent-700"><Sparkles size={15} /> Construyamos el recurso</div>
+            <p className="mt-2 text-lb-sm leading-relaxed text-slate-600">
+              Sube los documentos del experto y pide el guion. La propuesta respeta los bloques habilitados de {workspaceName}
+              {required.length ? ` y sus secciones obligatorias (${required.join(', ')})` : ''}.
+            </p>
+            <Button
+              onClick={() => onAsk('draft')}
+              disabled={!sources.length}
+              loading={busy}
+              variant="primary"
+              icon={Sparkles}
+              className="mt-3"
+              title={sources.length ? undefined : 'Sube al menos un insumo'}
+            >
+              Proponer el guion completo
+            </Button>
+          </div>
+        )}
+        {log.map((entry, index) => (
+          <div
+            key={index}
+            className={`rounded-2xl px-3.5 py-2.5 text-lb-sm leading-relaxed ${
+              entry.role === 'user' ? 'ml-8 rounded-br-md bg-lb-accent-600 text-white' : 'mr-8 rounded-bl-md border border-slate-200 bg-slate-50 text-slate-700'
+            }`}
+          >
+            {entry.text}
+          </div>
+        ))}
+        {busy && log.length > 0 && (
+          <div className="mr-8 flex items-center gap-1.5 rounded-2xl rounded-bl-md border border-slate-200 bg-slate-50 px-3.5 py-3" aria-label="La IA está trabajando">
+            {[0, 150, 300].map((delay) => (
+              <span key={delay} className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400" style={{ animationDelay: `${delay}ms` }} />
+            ))}
+          </div>
+        )}
+        {hasProposal && (
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5">
+            <div className="text-lb-sm font-bold text-emerald-800">Propuesta pendiente</div>
+            <p className="mt-1 text-lb-xs text-emerald-900/80">Al aplicarla se reemplaza el guion actual. Queda una versión guardada para volver atrás.</p>
+            <div className="mt-2.5 flex gap-2">
+              <Button variant="success" icon={Check} onClick={onApply}>Aplicar al guion</Button>
+              <Button variant="ghost" onClick={onDiscard} className="text-emerald-900/70 hover:bg-emerald-100">Descartar</Button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="border-t border-slate-200 p-3">
+        <textarea
+          value={instruction}
+          onChange={(e) => onInstruction(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) onAsk('revise') }}
+          rows={3}
+          aria-label="Pide un cambio a la IA"
+          placeholder="Pide un cambio: «añade una comprobación al cierre», «acorta la lección 2»…"
+          className={`${fieldCls} resize-none rounded-xl`}
+        />
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <Button variant="primary" icon={Sparkles} loading={busy} disabled={!instruction.trim()} onClick={() => onAsk('revise')}>
+            Pedir el cambio
+          </Button>
+          <Button
+            icon={RotateCcw}
+            disabled={busy || !sources.length}
+            onClick={() => onAsk('draft')}
+            title="Reescribe el guion completo desde los insumos"
+          >
+            Rehacer desde insumos
+          </Button>
+          <span className="ml-auto hidden text-lb-2xs text-slate-400 xl:inline">⌘ + Enter</span>
+        </div>
+      </div>
+    </section>
+  )
+}

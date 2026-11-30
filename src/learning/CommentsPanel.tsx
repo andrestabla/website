@@ -190,7 +190,7 @@ export function CommentsPanel({
           <button
             onClick={() => toggleResolved(root)}
             disabled={busy === root.id}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[12px] font-semibold ${
+            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-lb-xs font-semibold ${
               root.status === 'RESOLVED'
                 ? 'border-slate-300 text-slate-600 hover:bg-slate-100'
                 : 'border-emerald-300 text-emerald-700 hover:bg-emerald-50'
@@ -200,7 +200,7 @@ export function CommentsPanel({
           </button>
         )}
         {root.status === 'RESOLVED' && root.resolvedByName && (
-          <span className="text-[11.5px] text-emerald-700">Atendido por {root.resolvedByName} · {timeAgo(root.resolvedAt)}</span>
+          <span className="text-lb-xs text-emerald-700">Atendido por {root.resolvedByName} · {timeAgo(root.resolvedAt)}</span>
         )}
       </div>
 
@@ -211,12 +211,12 @@ export function CommentsPanel({
             onChange={(e) => setDrafts((prev) => ({ ...prev, [root.id]: e.target.value }))}
             onKeyDown={(e) => { if (e.key === 'Enter') void submit(root.anchor, root.id) }}
             placeholder="Responder…"
-            className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-[13px]"
+            className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-lb-sm"
           />
           <button
             onClick={() => submit(root.anchor, root.id)}
             disabled={busy === root.id || !(drafts[root.id] || '').trim()}
-            className="rounded-lg bg-slate-800 px-3 py-1.5 text-[12.5px] font-bold text-white disabled:opacity-40"
+            className="rounded-lg bg-slate-800 px-3 py-1.5 text-lb-sm font-bold text-white disabled:opacity-40"
           >
             {busy === root.id ? <Loader2 size={13} className="animate-spin" /> : 'Responder'}
           </button>
@@ -228,22 +228,22 @@ export function CommentsPanel({
   const renderBody = (comment: CommentRow) => (
     <div>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[12.5px] font-bold text-slate-700">{comment.authorName}</span>
+        <span className="text-lb-sm font-bold text-slate-700">{comment.authorName}</span>
         {comment.guest && (
           <span
             title={comment.guest.email}
-            className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10.5px] font-bold text-amber-800"
+            className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-lb-2xs font-bold text-amber-800"
           >
             <UserRound size={10} /> Revisión externa{comment.guest.org ? ` · ${comment.guest.org}` : ''}
           </span>
         )}
         {!comment.parentId && typeof comment.version === 'number' && (
-          <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10.5px] font-bold text-indigo-700" title="Versión entregada sobre la que se comentó">
+          <span className="rounded bg-lb-accent-50 px-1.5 py-0.5 text-lb-2xs font-bold text-lb-accent-700" title="Versión entregada sobre la que se comentó">
             V{comment.version}
           </span>
         )}
-        <span className="text-[11px] text-slate-400">{timeAgo(comment.createdAt)}</span>
-        {comment.updatedAt !== comment.createdAt && <span className="text-[11px] text-slate-300">editado</span>}
+        <span className="text-lb-2xs text-slate-400">{timeAgo(comment.createdAt)}</span>
+        {comment.updatedAt !== comment.createdAt && <span className="text-lb-2xs text-slate-300">editado</span>}
         <div className="flex-1" />
         {comment.canEdit && editing?.id !== comment.id && (
           <button
@@ -265,13 +265,13 @@ export function CommentsPanel({
             value={editing.body}
             onChange={(e) => setEditing({ ...editing, body: e.target.value })}
             rows={2}
-            className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-[13px]"
+            className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-lb-sm"
           />
           <div className="flex flex-col gap-1">
-            <button onClick={saveEdit} disabled={busy === comment.id} className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[12px] font-bold text-white disabled:opacity-40">
+            <button onClick={saveEdit} disabled={busy === comment.id} className="rounded-lg bg-lb-accent-600 px-2.5 py-1 text-lb-xs font-bold text-white disabled:opacity-40">
               Guardar
             </button>
-            <button onClick={() => setEditing(null)} className="rounded-lg px-2.5 py-1 text-[12px] font-semibold text-slate-500 hover:bg-slate-100">
+            <button onClick={() => setEditing(null)} className="rounded-lg px-2.5 py-1 text-lb-xs font-semibold text-slate-500 hover:bg-slate-100">
               Cancelar
             </button>
           </div>
@@ -279,7 +279,7 @@ export function CommentsPanel({
       ) : (
         <>
           {comment.target && !comment.parentId && (
-            <div className="mt-1.5 flex items-start gap-1.5 rounded-lg bg-slate-50 px-2 py-1.5 text-[11.5px] text-slate-500">
+            <div className="mt-1.5 flex items-start gap-1.5 rounded-lg bg-slate-50 px-2 py-1.5 text-lb-xs text-slate-500">
               <Crosshair size={12} className="mt-0.5 shrink-0 text-amber-600" />
               <span className="min-w-0">
                 <span className="font-semibold text-slate-600">{describeTarget(comment.target)}</span>
@@ -288,7 +288,7 @@ export function CommentsPanel({
               </span>
             </div>
           )}
-          <p className="mt-1 whitespace-pre-wrap text-[13.5px] leading-relaxed text-slate-700">{comment.body}</p>
+          <p className="mt-1 whitespace-pre-wrap text-lb-base leading-relaxed text-slate-700">{comment.body}</p>
         </>
       )}
     </div>
@@ -302,7 +302,7 @@ export function CommentsPanel({
 
     return (
       <div
-        className={`rounded-xl border ${expanded ? 'border-indigo-300 bg-indigo-50/30' : 'border-slate-200 bg-white'}`}
+        className={`rounded-xl border ${expanded ? 'border-lb-accent-300 bg-lb-accent-50/30' : 'border-slate-200 bg-white'}`}
         style={{ marginLeft: target.depth * 16 }}
       >
         <button
@@ -310,12 +310,12 @@ export function CommentsPanel({
           className="flex w-full items-center gap-2 px-3 py-2.5 text-left"
         >
           <div className="min-w-0 flex-1">
-            <div className="truncate text-[13px] font-semibold text-slate-700">{target.label}</div>
-            {target.preview && <div className="truncate text-[11.5px] text-slate-400">{target.preview}</div>}
+            <div className="truncate text-lb-sm font-semibold text-slate-700">{target.label}</div>
+            {target.preview && <div className="truncate text-lb-xs text-slate-400">{target.preview}</div>}
           </div>
           {roots.length > 0 && (
             <span
-              className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${
+              className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-lb-2xs font-bold ${
                 openCount ? 'border-amber-300 bg-amber-50 text-amber-700' : 'border-emerald-200 bg-emerald-50 text-emerald-700'
               }`}
             >
@@ -340,18 +340,18 @@ export function CommentsPanel({
                   onChange={(e) => setDrafts((prev) => ({ ...prev, [target.anchor]: e.target.value }))}
                   rows={2}
                   placeholder={`Comentar sobre «${target.label}»…`}
-                  className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2.5 py-2 text-[13px]"
+                  className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2.5 py-2 text-lb-sm"
                 />
                 <button
                   onClick={() => submit(target.anchor)}
                   disabled={busy === target.anchor || !(drafts[target.anchor] || '').trim()}
-                  className="shrink-0 self-start rounded-lg bg-indigo-600 px-3 py-2 text-[12.5px] font-bold text-white disabled:opacity-40"
+                  className="shrink-0 self-start rounded-lg bg-lb-accent-600 px-3 py-2 text-lb-sm font-bold text-white disabled:opacity-40"
                 >
                   {busy === target.anchor ? <Loader2 size={13} className="animate-spin" /> : 'Comentar'}
                 </button>
               </div>
             ) : (
-              roots.length === 0 && <p className="text-[12.5px] text-slate-400">Sin comentarios en esta pieza.</p>
+              roots.length === 0 && <p className="text-lb-sm text-slate-400">Sin comentarios en esta pieza.</p>
             )}
           </div>
         )}
@@ -365,7 +365,7 @@ export function CommentsPanel({
     <div className="mx-auto max-w-3xl space-y-3 p-5 [overflow-wrap:anywhere]">
       {dialogs}
       {error && (
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[13px] text-rose-700">
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-lb-sm text-rose-700">
           <span>{error}</span>
           <button onClick={() => setError('')} aria-label="Cerrar aviso"><X size={14} /></button>
         </div>
@@ -377,8 +377,8 @@ export function CommentsPanel({
             <button
               key={value}
               onClick={() => setView(value)}
-              className={`rounded-md px-2.5 py-1 text-[12.5px] font-semibold ${
-                view === value ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:bg-slate-100'
+              className={`rounded-md px-2.5 py-1 text-lb-sm font-semibold ${
+                view === value ? 'bg-lb-accent-600 text-white' : 'text-slate-500 hover:bg-slate-100'
               }`}
             >
               {value === 'pieces' || value === 'all'
@@ -392,21 +392,21 @@ export function CommentsPanel({
             value={versionFilter}
             onChange={(e) => setVersionFilter(Number(e.target.value))}
             aria-label="Filtrar por versión"
-            className="rounded-lg border border-slate-200 px-2 py-1 text-[12.5px] font-semibold text-slate-600"
+            className="rounded-lg border border-slate-200 px-2 py-1 text-lb-sm font-semibold text-slate-600"
           >
             <option value={0}>Todas las versiones</option>
             {versions.map((v) => <option key={v} value={v}>Comentarios sobre la V{v}</option>)}
           </select>
         )}
         <div className="flex-1" />
-        <span className="inline-flex items-center gap-1.5 text-[12.5px] text-slate-500">
+        <span className="inline-flex items-center gap-1.5 text-lb-sm text-slate-500">
           <Filter size={13} className="text-slate-400" />
           {openThreads} hilo(s) sin atender de {shown.filter((c) => !c.parentId).length}
         </span>
       </div>
 
       {!mayComment && (
-        <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[12.5px] text-slate-500">
+        <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-lb-sm text-slate-500">
           Tu rol permite leer la revisión, no escribir en ella.
         </p>
       )}
@@ -414,20 +414,20 @@ export function CommentsPanel({
       {listMode ? (
         <div className="space-y-2">
           {versionFilter !== 0 && view === 'pieces' && (
-            <p className="text-[12px] text-slate-400">
+            <p className="text-lb-xs text-slate-400">
               Los hilos de la V{versionFilter} se listan aquí: sus piezas son las de esa versión, no las de la vigente.
             </p>
           )}
           {listed.map((root) => (
             <div key={root.id}>
-              <div className="mb-1 truncate px-1 text-[11.5px] font-semibold text-slate-400" title={root.anchorLabel || root.anchor}>
+              <div className="mb-1 truncate px-1 text-lb-xs font-semibold text-slate-400" title={root.anchorLabel || root.anchor}>
                 {root.anchorLabel || root.anchor}
               </div>
               {renderThread(root, repliesOf.get(root.id) || [])}
             </div>
           ))}
           {listed.length === 0 && (
-            <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-[13px] text-slate-400">
+            <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-lb-sm text-slate-400">
               {roots.length ? 'Ningún hilo coincide con el filtro.' : 'Todavía no hay comentarios.'}
             </div>
           )}
@@ -436,7 +436,7 @@ export function CommentsPanel({
         <div className="space-y-1.5">
           {visible.map((target) => <Fragment key={target.anchor}>{renderRow(target)}</Fragment>)}
           {visible.length === 0 && (
-            <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-[13px] text-slate-400">
+            <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-lb-sm text-slate-400">
               Todavía no hay comentarios.
             </div>
           )}
@@ -445,16 +445,16 @@ export function CommentsPanel({
 
       {!listMode && orphans.size > 0 && (
         <section className="pt-3">
-          <h4 className="mb-2 text-[11px] font-black uppercase tracking-[0.14em] text-slate-400">
+          <h4 className="mb-2 text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-400">
             Piezas que ya no existen
           </h4>
-          <p className="mb-2 text-[12px] text-slate-400">
+          <p className="mb-2 text-lb-xs text-slate-400">
             Lo que se comentó aquí se editó o se borró después. Se conserva para no perder la conversación.
           </p>
           <div className="space-y-2">
             {[...orphans.entries()].map(([anchor, roots]) => (
               <div key={anchor} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <div className="mb-2 text-[12.5px] font-semibold text-slate-500">
+                <div className="mb-2 text-lb-sm font-semibold text-slate-500">
                   {roots[0]?.anchorLabel || anchor}
                 </div>
                 <div className="space-y-2">

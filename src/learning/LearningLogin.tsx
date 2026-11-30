@@ -92,7 +92,7 @@ export function LearningLogin({ onSuccess }: { onSuccess: () => void }) {
           <h1 className="max-w-[16ch] text-4xl font-black leading-tight tracking-tight">
             Learning <span className="text-amber-100">Builder</span>
           </h1>
-          <p className="mt-4 max-w-[46ch] text-[15px] leading-relaxed text-rose-50">
+          <p className="mt-4 max-w-[46ch] text-lb-lg leading-relaxed text-rose-50">
             Construye y edita recursos educativos con las directivas de cada cliente:{' '}
             <span className="font-semibold text-white">su línea gráfica y su modelo instruccional</span>, aplicados a
             todo lo que se publica. OVA navegables, revisión comentada, SCORM y enlace público.
@@ -107,7 +107,7 @@ export function LearningLogin({ onSuccess }: { onSuccess: () => void }) {
             <img src={BRAND_MARK} alt="Algoritmo T" className="h-9 w-9 shrink-0" />
             <div className="text-sm font-black tracking-tight">LEARNING<span className="text-rose-600">BUILDER</span></div>
           </div>
-          <h2 className="text-[22px] font-black tracking-tight text-slate-900">
+          <h2 className="text-lb-xl font-black tracking-tight text-slate-900">
             {step === 'credentials' ? 'Iniciar sesión' : step === 'forgot' ? 'Recuperar contraseña' : 'Verificación en dos pasos'}
           </h2>
           <p className="mb-6 mt-1 text-sm text-slate-500">
@@ -135,7 +135,7 @@ export function LearningLogin({ onSuccess }: { onSuccess: () => void }) {
                 {loading ? 'Enviando código…' : 'Continuar →'}
               </button>
               <div className="text-center">
-                <button type="button" onClick={goForgot} className="text-[12.5px] font-semibold text-slate-400 hover:text-rose-600">
+                <button type="button" onClick={goForgot} className="text-lb-sm font-semibold text-slate-400 hover:text-rose-600">
                   ¿Olvidaste tu contraseña?
                 </button>
               </div>
@@ -157,7 +157,7 @@ export function LearningLogin({ onSuccess }: { onSuccess: () => void }) {
                   {loading ? 'Enviando…' : 'Enviar enlace'}
                 </button>
                 <div className="text-center">
-                  <button type="button" onClick={backToLogin} className="text-[12.5px] font-semibold text-slate-400 hover:text-rose-600">
+                  <button type="button" onClick={backToLogin} className="text-lb-sm font-semibold text-slate-400 hover:text-rose-600">
                     Volver
                   </button>
                 </div>
@@ -180,7 +180,7 @@ export function LearningLogin({ onSuccess }: { onSuccess: () => void }) {
                 {loading ? 'Verificando…' : 'Entrar →'}
               </button>
               <div className="text-center">
-                <button type="button" onClick={backToLogin} className="text-[12.5px] font-semibold text-slate-400 hover:text-rose-600">
+                <button type="button" onClick={backToLogin} className="text-lb-sm font-semibold text-slate-400 hover:text-rose-600">
                   Volver
                 </button>
               </div>

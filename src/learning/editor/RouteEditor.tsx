@@ -73,8 +73,8 @@ export function RouteEditor({
       <aside className="border-b border-slate-200 bg-slate-50 p-3 md:border-b-0 md:border-r">
         <button
           onClick={() => setSelected('cover')}
-          className={`mb-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] font-semibold ${
-            selected === 'cover' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-white'
+          className={`mb-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-lb-sm font-semibold ${
+            selected === 'cover' ? 'bg-lb-accent-600 text-white' : 'text-slate-600 hover:bg-white'
           }`}
         >
           <GraduationCap size={14} /> El curso
@@ -87,12 +87,12 @@ export function RouteEditor({
           return (
             <div key={row.id} className="group flex items-center gap-1">
               <button onClick={() => setSelected(row.id)} className={sideItemCls(selected === row.id)}>
-                <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[10.5px] font-bold ${
+                <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-lb-2xs font-bold ${
                   selected === row.id ? 'bg-white/20' : 'bg-slate-200 text-slate-500'
                 }`}>{index + 1}</span>
                 <span className="truncate">{row.title}</span>
                 {errors > 0 && <AlertTriangle size={13} className={selected === row.id ? 'text-amber-200' : 'text-amber-500'} />}
-                <span className={`ml-auto shrink-0 text-[11px] ${selected === row.id ? 'text-white/70' : 'text-slate-400'}`}>
+                <span className={`ml-auto shrink-0 text-lb-2xs ${selected === row.id ? 'text-white/70' : 'text-slate-400'}`}>
                   {moduleHours} h
                 </span>
               </button>
@@ -117,7 +117,7 @@ export function RouteEditor({
           <Plus size={13} /> Añadir módulo
         </button>
 
-        <div className="mt-4 space-y-1 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-[12px]">
+        <div className="mt-4 space-y-1 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-lb-xs">
           <div className="flex justify-between"><span className="text-slate-500">Dedicación</span><b>{hours} h</b></div>
           <div className="flex justify-between">
             <span className="text-slate-500">Producido</span>
@@ -132,7 +132,7 @@ export function RouteEditor({
         {selected === 'cover' ? (
           <CoursePanel content={content} directives={directives} onChange={onChange} />
         ) : !item ? (
-          <div className="grid h-40 place-items-center text-[13px] text-slate-400">Elige un módulo.</div>
+          <div className="grid h-40 place-items-center text-lb-sm text-slate-400">Elige un módulo.</div>
         ) : (
           <ModulePanel
             item={item}
@@ -167,7 +167,7 @@ function CoursePanel({
       />
 
       <div className="max-w-2xl space-y-4 border-t border-slate-200 pt-5">
-        <div className="text-[13px]">
+        <div className="text-lb-sm">
           <span className="mb-1 block font-semibold text-slate-600">Competencias del curso</span>
           <div className="space-y-2">
             {competencies.map((row, index) => (
@@ -192,7 +192,7 @@ function CoursePanel({
           </div>
         </div>
 
-        <label className="block text-[13px]">
+        <label className="block text-lb-sm">
           <span className="mb-1 block font-semibold text-slate-600">A quién va dirigido</span>
           <textarea
             value={content.audience || ''}
@@ -201,7 +201,7 @@ function CoursePanel({
             className={textareaCls}
           />
         </label>
-        <label className="block text-[13px]">
+        <label className="block text-lb-sm">
           <span className="mb-1 block font-semibold text-slate-600">De qué se parte</span>
           <textarea
             value={content.prerequisites || ''}
@@ -210,7 +210,7 @@ function CoursePanel({
             className={textareaCls}
           />
         </label>
-        <label className="block text-[13px]">
+        <label className="block text-lb-sm">
           <span className="mb-1 block font-semibold text-slate-600">Cómo se evalúa el curso</span>
           <textarea
             value={content.assessment || ''}
@@ -244,11 +244,11 @@ function ModulePanel({
   return (
     <div className="mx-auto max-w-4xl space-y-4">
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_120px]">
-        <label className="text-[13px]">
+        <label className="text-lb-sm">
           <span className="mb-1 block font-semibold text-slate-600">Título del módulo</span>
           <input value={item.title} onChange={(event) => onChange({ title: event.target.value })} className={fieldCls} />
         </label>
-        <label className="text-[13px]">
+        <label className="text-lb-sm">
           <span className="mb-1 block font-semibold text-slate-600">Semanas</span>
           <input
             type="number"
@@ -261,11 +261,11 @@ function ModulePanel({
         </label>
       </div>
 
-      <label className="block text-[13px]">
+      <label className="block text-lb-sm">
         <span className="mb-1 block font-semibold text-slate-600">De qué trata</span>
         <textarea value={item.summary || ''} onChange={(event) => onChange({ summary: event.target.value })} rows={2} className={textareaCls} />
       </label>
-      <label className="block text-[13px]">
+      <label className="block text-lb-sm">
         <span className="mb-1 block font-semibold text-slate-600">Qué sabrá hacer al terminarlo</span>
         <textarea value={item.outcome || ''} onChange={(event) => onChange({ outcome: event.target.value })} rows={2} className={textareaCls} />
       </label>
@@ -274,7 +274,7 @@ function ModulePanel({
         <Layers size={14} className="text-slate-400" />
         <span className={eyebrowCls}>Actividades</span>
         <div className="flex-1" />
-        <span className="text-[12px] font-bold text-slate-600">{moduleHours} h en total</span>
+        <span className="text-lb-xs font-bold text-slate-600">{moduleHours} h en total</span>
       </div>
 
       {item.activities.map((activity, index) => {
@@ -285,14 +285,14 @@ function ModulePanel({
               <select
                 value={activity.kind}
                 onChange={(event) => patchActivity(activity.id, { kind: event.target.value as LbActivity['kind'] })}
-                className="rounded-md border border-slate-200 px-1.5 py-0.5 text-[12px] font-semibold text-slate-700"
+                className="rounded-md border border-slate-200 px-1.5 py-0.5 text-lb-xs font-semibold text-slate-700"
               >
                 {LB_ACTIVITY_KINDS.map((kind) => <option key={kind} value={kind}>{LB_ACTIVITY_LABEL[kind]}</option>)}
               </select>
               <select
                 value={activity.mode}
                 onChange={(event) => patchActivity(activity.id, { mode: event.target.value as LbActivity['mode'] })}
-                className="rounded-md border border-slate-200 px-1.5 py-0.5 text-[11.5px] text-slate-600"
+                className="rounded-md border border-slate-200 px-1.5 py-0.5 text-lb-xs text-slate-600"
               >
                 {LB_ACTIVITY_MODES.map((mode) => <option key={mode} value={mode}>{LB_ACTIVITY_MODE_LABEL[mode]}</option>)}
               </select>
@@ -303,10 +303,10 @@ function ModulePanel({
                   max={200}
                   value={activity.hours}
                   onChange={(event) => patchActivity(activity.id, { hours: Math.max(0, Number(event.target.value) || 0) })}
-                  className="w-14 rounded-md border border-slate-200 px-1.5 py-0.5 text-[12.5px]"
+                  className="w-14 rounded-md border border-slate-200 px-1.5 py-0.5 text-lb-sm"
                   aria-label="Horas"
                 />
-                <span className="text-[11.5px] text-slate-400">h</span>
+                <span className="text-lb-xs text-slate-400">h</span>
               </div>
 
               <div className="flex-1" />
@@ -314,7 +314,7 @@ function ModulePanel({
               {!!counts?.total && (
                 <button
                   onClick={() => onOpenComments?.(`block:${activity.id}`)}
-                  className={`inline-flex items-center gap-0.5 text-[11px] font-bold hover:underline ${
+                  className={`inline-flex items-center gap-0.5 text-lb-2xs font-bold hover:underline ${
                     counts.open ? 'text-amber-600' : 'text-emerald-600'
                   }`}
                 ><MessageSquare size={11} /> {counts.total}</button>

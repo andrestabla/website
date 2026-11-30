@@ -108,22 +108,22 @@ export function PodcastEditor({
             <button
               key={key}
               onClick={() => setTab(key)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold ${
-                tab === key ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:bg-slate-100'
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-lb-sm font-semibold ${
+                tab === key ? 'bg-lb-accent-600 text-white' : 'text-slate-500 hover:bg-slate-100'
               }`}
             >
               <Icon size={13} /> {label}
             </button>
           )
         )}
-        <div className="ml-auto flex items-center gap-3 text-[12px] text-slate-500">
+        <div className="ml-auto flex items-center gap-3 text-lb-xs text-slate-500">
           <span>{clock(podcastSeconds(content))} estimados</span>
           <span>{withAudio} de {written} con locución</span>
         </div>
       </div>
 
       {voiceError && (
-        <div className="border-b border-rose-100 bg-rose-50 px-4 py-2 text-[12.5px] font-semibold text-rose-700">
+        <div className="border-b border-rose-100 bg-rose-50 px-4 py-2 text-lb-sm font-semibold text-rose-700">
           {voiceError}
         </div>
       )}
@@ -205,13 +205,13 @@ function CueRow({
   return (
     <article className={`mb-2 rounded-xl border bg-white ${hasErrors ? 'border-rose-300' : 'border-slate-200'}`}>
       <header className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-3 py-2">
-        <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-slate-200 text-[10.5px] font-bold text-slate-500">
+        <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-slate-200 text-lb-2xs font-bold text-slate-500">
           {index + 1}
         </span>
         <select
           value={cue.speakerId || ''}
           onChange={(event) => onChange({ speakerId: event.target.value || undefined })}
-          className="rounded-md border border-slate-200 px-1.5 py-0.5 text-[12.5px] font-semibold text-slate-700"
+          className="rounded-md border border-slate-200 px-1.5 py-0.5 text-lb-sm font-semibold text-slate-700"
         >
           <option value="">Sin voz</option>
           {speakers.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
@@ -219,13 +219,13 @@ function CueRow({
         <select
           value={cue.part}
           onChange={(event) => onChange({ part: event.target.value as LbPodcastCue['part'] })}
-          className="rounded-md border border-slate-200 px-1.5 py-0.5 text-[11.5px] text-slate-600"
+          className="rounded-md border border-slate-200 px-1.5 py-0.5 text-lb-xs text-slate-600"
         >
           {LB_PODCAST_PARTS.map((part) => <option key={part} value={part}>{LB_PODCAST_PART_LABEL[part]}</option>)}
         </select>
 
         {cue.audio?.url && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-lb-2xs font-bold text-emerald-700">
             <Volume2 size={11} /> {cue.audio.seconds ? clock(cue.audio.seconds) : 'con audio'}
           </span>
         )}
@@ -235,7 +235,7 @@ function CueRow({
         {!!comments?.total && (
           <button
             onClick={onOpenComments}
-            className={`inline-flex items-center gap-0.5 text-[11px] font-bold hover:underline ${
+            className={`inline-flex items-center gap-0.5 text-lb-2xs font-bold hover:underline ${
               comments.open ? 'text-amber-600' : 'text-emerald-600'
             }`}
           >
@@ -246,7 +246,7 @@ function CueRow({
           onClick={onSpeak}
           disabled={!canSpeak || busy}
           title={canSpeak ? 'Generar la locución de esta intervención' : 'Escribe el texto y asigna una voz'}
-          className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11.5px] font-bold text-indigo-600 hover:bg-indigo-50 disabled:cursor-not-allowed disabled:text-slate-300 disabled:hover:bg-transparent"
+          className="inline-flex items-center gap-1 rounded px-2 py-1 text-lb-xs font-bold text-lb-accent-600 hover:bg-lb-accent-50 disabled:cursor-not-allowed disabled:text-slate-300 disabled:hover:bg-transparent"
         >
           {speaking ? <Loader2 size={12} className="animate-spin" /> : <Mic size={12} />}
           {cue.audio?.url ? 'Rehacer' : 'Locutar'}
@@ -259,7 +259,7 @@ function CueRow({
 
       <div className="space-y-2 p-3">
         {issues.length > 0 && (
-          <ul className="space-y-1 rounded-lg bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
+          <ul className="space-y-1 rounded-lg bg-rose-50 px-3 py-2 text-lb-xs text-rose-700">
             {issues.map((issue, position) => (
               <li key={position} className="flex items-start gap-1.5">
                 <AlertTriangle size={12} className="mt-0.5 shrink-0" /> {issue.message}
@@ -285,13 +285,13 @@ function CueRow({
           placeholder="Lo que se dice. Se locuta tal cual, así que escríbelo como se habla."
         />
 
-        <div className="flex items-center gap-3 text-[11.5px] text-slate-400">
+        <div className="flex items-center gap-3 text-lb-xs text-slate-400">
           <span>{cue.text.trim().split(/\s+/).filter(Boolean).length} palabras</span>
           <button onClick={() => setNotesOpen((value) => !value)} className="font-semibold text-slate-500 hover:text-slate-800">
             {notesOpen ? 'Ocultar' : 'Añadir'} indicación de producción
           </button>
           <div className="flex-1" />
-          <button onClick={onAddAfter} className="font-semibold text-indigo-600 hover:underline">
+          <button onClick={onAddAfter} className="font-semibold text-lb-accent-600 hover:underline">
             + Intervención debajo
           </button>
         </div>
@@ -331,16 +331,16 @@ function SpeakersPanel({
   return (
     <div className="max-w-3xl space-y-4">
       <div className="flex items-center gap-3">
-        <h3 className="text-[15px] font-black tracking-tight">Voces del episodio</h3>
+        <h3 className="text-lb-lg font-black tracking-tight">Voces del episodio</h3>
         <div className="flex-1" />
         <button
           onClick={onLoadVoices}
-          className="rounded-lg border border-slate-300 px-3 py-1.5 text-[12.5px] font-semibold text-slate-600 hover:bg-slate-100"
+          className="rounded-lg border border-slate-300 px-3 py-1.5 text-lb-sm font-semibold text-slate-600 hover:bg-slate-100"
         >
           {voices ? 'Actualizar voces' : 'Traer voces de ElevenLabs'}
         </button>
       </div>
-      <p className="text-[12.5px] text-slate-500">
+      <p className="text-lb-sm text-slate-500">
         Cada hablante se locuta siempre con su voz. Las voces salen de la cuenta de ElevenLabs
         de este workspace; si la lista viene vacía, configúrala en Integraciones.
       </p>
@@ -359,11 +359,11 @@ function SpeakersPanel({
             </button>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="text-[13px]">
+            <label className="text-lb-sm">
               <span className="mb-1 block font-semibold text-slate-600">Cómo se le nombra</span>
               <input value={speaker.name} onChange={(event) => patch(speaker.id, { name: event.target.value })} className={fieldCls} />
             </label>
-            <label className="text-[13px]">
+            <label className="text-lb-sm">
               <span className="mb-1 block font-semibold text-slate-600">Voz de ElevenLabs</span>
               {voices?.length ? (
                 <select
@@ -385,7 +385,7 @@ function SpeakersPanel({
                 />
               )}
             </label>
-            <label className="text-[13px] sm:col-span-2">
+            <label className="text-lb-sm sm:col-span-2">
               <span className="mb-1 block font-semibold text-slate-600">Qué papel cumple</span>
               <input
                 value={speaker.role || ''}
@@ -394,7 +394,7 @@ function SpeakersPanel({
                 placeholder="Conduce la conversación · Aporta el criterio disciplinar…"
               />
             </label>
-            <label className="text-[13px] sm:col-span-2">
+            <label className="text-lb-sm sm:col-span-2">
               <span className="mb-1 block font-semibold text-slate-600">Indicación de interpretación</span>
               <input
                 value={speaker.style || ''}

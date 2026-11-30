@@ -32,9 +32,9 @@ export function CoverFields({
 
   return (
     <div className="max-w-2xl space-y-4">
-      <h3 className="text-[15px] font-black tracking-tight">{title}</h3>
+      <h3 className="text-lb-lg font-black tracking-tight">{title}</h3>
 
-      <label className="block text-[13px]">
+      <label className="block text-lb-sm">
         <span className="mb-1 block font-semibold text-slate-600">Antetítulo</span>
         <input
           value={cover.kicker || ''}
@@ -44,17 +44,17 @@ export function CoverFields({
         />
       </label>
 
-      <label className="block text-[13px]">
+      <label className="block text-lb-sm">
         <span className="mb-1 block font-semibold text-slate-600">Título</span>
         <input value={cover.title || ''} onChange={(event) => patch({ title: event.target.value })} className={fieldCls} />
       </label>
 
-      <label className="block text-[13px]">
+      <label className="block text-lb-sm">
         <span className="mb-1 block font-semibold text-slate-600">Subtítulo</span>
         <input value={cover.subtitle || ''} onChange={(event) => patch({ subtitle: event.target.value })} className={fieldCls} />
       </label>
 
-      <label className="block text-[13px]">
+      <label className="block text-lb-sm">
         <span className="mb-1 block font-semibold text-slate-600">
           Presentación {rules.requireCoverSummary && <em className="not-italic text-rose-500">· obligatoria</em>}
         </span>
@@ -68,7 +68,7 @@ export function CoverFields({
 
       {withMedia && (
         <>
-          <label className="block text-[13px]">
+          <label className="block text-lb-sm">
             <span className="mb-1 block font-semibold text-slate-600">Imagen de portada (URL)</span>
             <input
               value={cover.media?.url || ''}
@@ -78,7 +78,7 @@ export function CoverFields({
             />
           </label>
           {cover.media?.url && (
-            <label className="block text-[13px]">
+            <label className="block text-lb-sm">
               <span className="mb-1 block font-semibold text-slate-600">
                 Texto alternativo {rules.requireImageAlt && <em className="not-italic text-rose-500">· obligatorio</em>}
               </span>
@@ -92,7 +92,7 @@ export function CoverFields({
         </>
       )}
 
-      <div className="text-[13px]">
+      <div className="text-lb-sm">
         <span className="mb-1 block font-semibold text-slate-600">
           Resultados de aprendizaje {rules.requireOutcomes && <em className="not-italic text-rose-500">· obligatorios</em>}
         </span>
@@ -115,7 +115,7 @@ export function CoverFields({
           ))}
           <button
             onClick={() => patch({ outcomes: [...outcomes, ''] })}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-slate-300 px-3 py-1.5 text-[12.5px] font-semibold text-slate-500 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-slate-300 px-3 py-1.5 text-lb-sm font-semibold text-slate-500 hover:bg-slate-50"
           >
             <Plus size={13} /> Añadir resultado
           </button>

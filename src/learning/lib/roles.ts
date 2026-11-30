@@ -27,7 +27,7 @@ export const LB_ROLE_HINT: Record<LbRole, string> = {
 }
 
 export const LB_ROLE_STYLE: Record<LbRole, string> = {
-  MANAGER: 'border-indigo-200 bg-indigo-50 text-indigo-700',
+  MANAGER: 'border-lb-accent-200 bg-lb-accent-50 text-lb-accent-700',
   EDITOR: 'border-sky-200 bg-sky-50 text-sky-700',
   AUDITOR: 'border-amber-200 bg-amber-50 text-amber-700',
   GUEST: 'border-slate-200 bg-slate-100 text-slate-600',

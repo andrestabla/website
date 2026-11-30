@@ -53,14 +53,14 @@ const PROVIDERS: Array<[string, string]> = [
   ['SEMANTIC_SCHOLAR', 'Semantic Scholar'],
 ]
 
-const inputCls = 'w-full rounded-lg border border-slate-300 px-3 py-2 text-[14px] disabled:bg-slate-50 disabled:text-slate-500'
+const inputCls = 'w-full rounded-lg border border-slate-300 px-3 py-2 text-lb-base disabled:bg-slate-50 disabled:text-slate-500'
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
-    <label className="block text-[13px]">
+    <label className="block text-lb-sm">
       <span className="mb-1 block font-semibold text-slate-600">{label}</span>
       {children}
-      {hint && <span className="mt-1 block text-[11.5px] leading-snug text-slate-400">{hint}</span>}
+      {hint && <span className="mt-1 block text-lb-xs leading-snug text-slate-400">{hint}</span>}
     </label>
   )
 }
@@ -69,11 +69,11 @@ function Toggle({
   checked, onChange, label, disabled,
 }: { checked: boolean; onChange: (value: boolean) => void; label: string; disabled?: boolean }) {
   return (
-    <label className={`flex items-center gap-2 text-[13px] ${disabled ? 'text-slate-400' : 'cursor-pointer text-slate-600'}`}>
+    <label className={`flex items-center gap-2 text-lb-sm ${disabled ? 'text-slate-400' : 'cursor-pointer text-slate-600'}`}>
       <input
         type="checkbox" checked={checked} disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
-        className="h-4 w-4 accent-indigo-600"
+        className="h-4 w-4 accent-lb-accent-600"
       />
       {label}
     </label>
@@ -230,9 +230,9 @@ export function WorkspacePanel({
         <header className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-200 px-5">
           <div className="min-w-0">
             <div className="truncate text-sm font-black tracking-tight">{workspace.name}</div>
-            <div className="text-[11px] text-slate-400">Directivas, equipo, fuentes e integraciones</div>
+            <div className="text-lb-2xs text-slate-400">Directivas, equipo, fuentes e integraciones</div>
           </div>
-          <span className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${LB_ROLE_STYLE[role]}`}>
+          <span className={`shrink-0 rounded-full border px-2.5 py-0.5 text-lb-2xs font-semibold ${LB_ROLE_STYLE[role]}`}>
             {LB_ROLE_LABEL[role]}
           </span>
           <div className="flex-1" />
@@ -241,9 +241,9 @@ export function WorkspacePanel({
           </button>
         </header>
 
-        {error && <div className="border-b border-rose-200 bg-rose-50 px-5 py-2 text-[13px] text-rose-700">{error}</div>}
+        {error && <div className="border-b border-rose-200 bg-rose-50 px-5 py-2 text-lb-sm text-rose-700">{error}</div>}
         {!editable && (
-          <div className="border-b border-slate-200 bg-slate-50 px-5 py-2 text-[12.5px] text-slate-500">
+          <div className="border-b border-slate-200 bg-slate-50 px-5 py-2 text-lb-sm text-slate-500">
             {LB_ROLE_HINT[role]}
           </div>
         )}
@@ -253,8 +253,8 @@ export function WorkspacePanel({
             <button
               key={key}
               onClick={() => setTab(key)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold transition ${
-                tab === key ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-500 hover:bg-slate-100'
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-lb-sm font-semibold transition ${
+                tab === key ? 'bg-lb-accent-600 text-white shadow-sm' : 'text-slate-500 hover:bg-slate-100'
               }`}
             >
               <Icon size={14} /> <span className="hidden sm:inline">{label}</span>
@@ -287,7 +287,7 @@ export function WorkspacePanel({
                 </div>
               </div>
 
-              <p className="text-[12.5px] text-slate-500">
+              <p className="text-lb-sm text-slate-500">
                 Estos valores pintan <b>todo</b> lo que se publique en el workspace: la vista previa, el enlace público,
                 la descarga HTML y el paquete SCORM salen del mismo motor.
               </p>
@@ -329,7 +329,7 @@ export function WorkspacePanel({
                 </Field>
                 <Field label={`Esquinas: ${directives.graphic.corners} px`}>
                   <input type="range" min={0} max={24} value={directives.graphic.corners} disabled={!editable}
-                    onChange={(e) => patchGraphic({ corners: Number(e.target.value) })} className="w-full accent-indigo-600" />
+                    onChange={(e) => patchGraphic({ corners: Number(e.target.value) })} className="w-full accent-lb-accent-600" />
                 </Field>
                 <Field label="Densidad" hint="Ajusta el tamaño de texto y el aire entre bloques.">
                   <select value={directives.graphic.density} disabled={!editable}
@@ -344,15 +344,15 @@ export function WorkspacePanel({
           {tab === 'instruccional' && (
             <>
               <section>
-                <h4 className="mb-2 text-[11px] font-black uppercase tracking-[0.16em] text-slate-400">Bloques habilitados</h4>
-                <p className="mb-3 text-[12.5px] text-slate-500">
+                <h4 className="mb-2 text-lb-2xs font-black uppercase tracking-[0.16em] text-slate-400">Bloques habilitados</h4>
+                <p className="mb-3 text-lb-sm text-slate-500">
                   El editor solo ofrece estos y la revisión rechaza los demás. Desactivar uno que ya se usó marca error en
                   los recursos que lo tengan, hasta que se reemplace.
                 </p>
                 <div className="grid gap-4 sm:grid-cols-2">
                   {Object.entries(byGroup).map(([group, types]) => (
                     <div key={group}>
-                      <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-400">{GROUP_LABEL[group]}</div>
+                      <div className="mb-1.5 text-lb-2xs font-bold uppercase tracking-wide text-slate-400">{GROUP_LABEL[group]}</div>
                       <div className="space-y-1">
                         {types.map((type) => (
                           <Toggle
@@ -376,7 +376,7 @@ export function WorkspacePanel({
               </section>
 
               <section className="border-t border-slate-200 pt-5">
-                <h4 className="mb-3 text-[11px] font-black uppercase tracking-[0.16em] text-slate-400">Estructura obligatoria</h4>
+                <h4 className="mb-3 text-lb-2xs font-black uppercase tracking-[0.16em] text-slate-400">Estructura obligatoria</h4>
                 <div className="grid gap-3 sm:grid-cols-3">
                   <Field label="Cómo se llama cada pantalla" hint="Lección, Tema, Momento…">
                     <input value={directives.instructional.lessonLabel} disabled={!editable}
@@ -401,7 +401,7 @@ export function WorkspacePanel({
                           sections[index] = { ...section, key: e.target.value }
                           patchInstructional({ sections })
                         }}
-                        className="rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono text-[12.5px] disabled:bg-slate-50"
+                        className="rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono text-lb-sm disabled:bg-slate-50"
                       />
                       <div className="space-y-2">
                         <input
@@ -411,7 +411,7 @@ export function WorkspacePanel({
                             sections[index] = { ...section, title: e.target.value }
                             patchInstructional({ sections })
                           }}
-                          className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-[13.5px] disabled:bg-slate-50"
+                          className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-lb-base disabled:bg-slate-50"
                         />
                         <input
                           value={section.hint || ''} disabled={!editable}
@@ -421,7 +421,7 @@ export function WorkspacePanel({
                             sections[index] = { ...section, hint: e.target.value }
                             patchInstructional({ sections })
                           }}
-                          className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-[12.5px] disabled:bg-slate-50"
+                          className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-lb-sm disabled:bg-slate-50"
                         />
                       </div>
                       <div className="flex flex-col items-end justify-between gap-2">
@@ -455,7 +455,7 @@ export function WorkspacePanel({
                           ],
                         })
                       }
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-slate-300 px-3 py-2 text-[13px] font-semibold text-slate-500 hover:bg-slate-50"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-slate-300 px-3 py-2 text-lb-sm font-semibold text-slate-500 hover:bg-slate-50"
                     >
                       <Plus size={14} /> Añadir sección
                     </button>
@@ -464,7 +464,7 @@ export function WorkspacePanel({
               </section>
 
               <section className="border-t border-slate-200 pt-5">
-                <h4 className="mb-3 text-[11px] font-black uppercase tracking-[0.16em] text-slate-400">Reglas de revisión</h4>
+                <h4 className="mb-3 text-lb-2xs font-black uppercase tracking-[0.16em] text-slate-400">Reglas de revisión</h4>
                 <div className="grid gap-3 sm:grid-cols-3">
                   <Field label="Comprobaciones por pantalla">
                     <input type="number" min={0} max={10} value={directives.instructional.rules.minChecksPerLesson} disabled={!editable}
@@ -490,7 +490,7 @@ export function WorkspacePanel({
               </section>
 
               <section className="border-t border-slate-200 pt-5">
-                <h4 className="mb-3 text-[11px] font-black uppercase tracking-[0.16em] text-slate-400">Voz de la IA</h4>
+                <h4 className="mb-3 text-lb-2xs font-black uppercase tracking-[0.16em] text-slate-400">Voz de la IA</h4>
                 <div className="grid gap-3 sm:grid-cols-4">
                   <Field label="Tono">
                     <input value={directives.instructional.ai.tone} disabled={!editable}
@@ -514,7 +514,7 @@ export function WorkspacePanel({
                     <textarea
                       value={directives.instructional.ai.instructions} disabled={!editable} rows={5}
                       onChange={(e) => patchAi({ instructions: e.target.value })}
-                      className={`${inputCls} font-mono text-[12.5px]`}
+                      className={`${inputCls} font-mono text-lb-sm`}
                     />
                   </Field>
                 </div>
@@ -561,11 +561,11 @@ export function WorkspacePanel({
 
           {tab === 'equipo' && (
             <>
-              <p className="text-[12.5px] text-slate-500">
+              <p className="text-lb-sm text-slate-500">
                 El rol decide qué puede hacer cada persona <b>en este workspace</b>. Para entrar al módulo necesita
                 además el permiso «Learning Builder», y para agregarla aquí tiene que existir como usuario:
                 ambas cosas se hacen en{' '}
-                <a href="/admin/users" target="_blank" rel="noreferrer" className="font-semibold text-indigo-600 hover:underline">
+                <a href="/admin/users" target="_blank" rel="noreferrer" className="font-semibold text-lb-accent-600 hover:underline">
                   el panel de Usuarios
                 </a>.
               </p>
@@ -574,20 +574,20 @@ export function WorkspacePanel({
                 {members.map((member) => (
                   <div key={member.id} className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 p-3">
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-[13.5px] font-semibold">{member.displayName}</div>
-                      <div className="truncate text-[11.5px] text-slate-400">{member.email || member.username}</div>
+                      <div className="truncate text-lb-base font-semibold">{member.displayName}</div>
+                      <div className="truncate text-lb-xs text-slate-400">{member.email || member.username}</div>
                     </div>
                     {can(role, 'workspace.team') ? (
                       <select
                         value={member.role}
                         onChange={(e) => changeRole(member, e.target.value as LbRole)}
-                        className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-[12.5px]"
+                        className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-lb-sm"
                         aria-label={`Rol de ${member.displayName}`}
                       >
                         {LB_ROLES.map((value) => <option key={value} value={value}>{LB_ROLE_LABEL[value]}</option>)}
                       </select>
                     ) : (
-                      <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${LB_ROLE_STYLE[member.role]}`}>
+                      <span className={`rounded-full border px-2.5 py-0.5 text-lb-2xs font-semibold ${LB_ROLE_STYLE[member.role]}`}>
                         {LB_ROLE_LABEL[member.role]}
                       </span>
                     )}
@@ -603,7 +603,7 @@ export function WorkspacePanel({
                   </div>
                 ))}
                 {members.length === 0 && (
-                  <div className="rounded-xl border border-dashed border-slate-300 p-4 text-[13px] text-slate-400">
+                  <div className="rounded-xl border border-dashed border-slate-300 p-4 text-lb-sm text-slate-400">
                     Este workspace todavía no tiene equipo.
                   </div>
                 )}
@@ -611,19 +611,19 @@ export function WorkspacePanel({
 
               {can(role, 'workspace.team') && (
                 <div className="rounded-xl border border-slate-200 p-3">
-                  <div className="mb-2 text-[11px] font-black uppercase tracking-[0.14em] text-slate-400">Agregar al equipo</div>
+                  <div className="mb-2 text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-400">Agregar al equipo</div>
                   <div className="flex flex-wrap gap-2">
                     <input
                       value={invite.identifier}
                       onChange={(e) => setInvite({ ...invite, identifier: e.target.value })}
                       onKeyDown={(e) => { if (e.key === 'Enter') void addMember() }}
                       placeholder="usuario o correo"
-                      className="min-w-[200px] flex-1 rounded-lg border border-slate-300 px-3 py-2 text-[13.5px]"
+                      className="min-w-[200px] flex-1 rounded-lg border border-slate-300 px-3 py-2 text-lb-base"
                     />
                     <select
                       value={invite.role}
                       onChange={(e) => setInvite({ ...invite, role: e.target.value as LbRole })}
-                      className="rounded-lg border border-slate-300 px-3 py-2 text-[13px]"
+                      className="rounded-lg border border-slate-300 px-3 py-2 text-lb-sm"
                       aria-label="Rol"
                     >
                       {LB_ROLES.map((value) => <option key={value} value={value}>{LB_ROLE_LABEL[value]}</option>)}
@@ -631,12 +631,12 @@ export function WorkspacePanel({
                     <button
                       onClick={addMember}
                       disabled={busy === 'invite' || !invite.identifier.trim()}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-[13px] font-bold text-white disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-lb-accent-600 px-3.5 py-2 text-lb-sm font-bold text-white disabled:opacity-50"
                     >
                       {busy === 'invite' ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Agregar
                     </button>
                   </div>
-                  <p className="mt-2 text-[11.5px] leading-snug text-slate-400">{LB_ROLE_HINT[invite.role]}</p>
+                  <p className="mt-2 text-lb-xs leading-snug text-slate-400">{LB_ROLE_HINT[invite.role]}</p>
                 </div>
               )}
             </>
@@ -648,7 +648,7 @@ export function WorkspacePanel({
 
           {tab === 'datos' && (
             <>
-              <p className="text-[12.5px] text-slate-500">
+              <p className="text-lb-sm text-slate-500">
                 Fuentes que la IA puede citar al escribir contenidos de este workspace. Se le nombran en cada petición,
                 junto con la norma de citación; las cifras concretas siguen saliendo de los insumos que subas.
               </p>
@@ -657,8 +657,8 @@ export function WorkspacePanel({
                 {dataSources.map((source) => (
                   <div key={source.id} className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 p-3">
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-[13.5px] font-semibold">{source.name}</div>
-                      <div className="truncate text-[11.5px] text-slate-400">
+                      <div className="truncate text-lb-base font-semibold">{source.name}</div>
+                      <div className="truncate text-lb-xs text-slate-400">
                         {PROVIDERS.find(([value]) => value === source.provider)?.[1] || source.provider}
                         {source.config?.endpoint ? ` · ${source.config.endpoint}` : ''}
                       </div>
@@ -673,40 +673,40 @@ export function WorkspacePanel({
                   </div>
                 ))}
                 {dataSources.length === 0 && (
-                  <div className="rounded-xl border border-dashed border-slate-300 p-4 text-[13px] text-slate-400">
+                  <div className="rounded-xl border border-dashed border-slate-300 p-4 text-lb-sm text-slate-400">
                     Todavía no hay fuentes registradas.
                   </div>
                 )}
               </div>
 
               <div className="rounded-xl border border-slate-200 p-3">
-                <div className="mb-2 text-[11px] font-black uppercase tracking-[0.14em] text-slate-400">Registrar una fuente</div>
+                <div className="mb-2 text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-400">Registrar una fuente</div>
                 <div className="grid gap-2 sm:grid-cols-2">
                   <input
                     value={newSource.name} onChange={(e) => setNewSource({ ...newSource, name: e.target.value })}
-                    placeholder="Nombre visible" className="rounded-lg border border-slate-300 px-3 py-2 text-[13.5px]"
+                    placeholder="Nombre visible" className="rounded-lg border border-slate-300 px-3 py-2 text-lb-base"
                   />
                   <select
                     value={newSource.provider} onChange={(e) => setNewSource({ ...newSource, provider: e.target.value })}
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-[13px]" aria-label="Proveedor"
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-lb-sm" aria-label="Proveedor"
                   >
                     {PROVIDERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </select>
                   <input
                     value={newSource.endpoint} onChange={(e) => setNewSource({ ...newSource, endpoint: e.target.value })}
                     placeholder="Endpoint o URL del conjunto (opcional)"
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-[13.5px] sm:col-span-2"
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-lb-base sm:col-span-2"
                   />
                   <input
                     value={newSource.notes} onChange={(e) => setNewSource({ ...newSource, notes: e.target.value })}
                     placeholder="Para qué sirve y qué se puede tomar de ella"
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-[13.5px] sm:col-span-2"
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-lb-base sm:col-span-2"
                   />
                 </div>
                 <button
                   onClick={saveSource}
                   disabled={busy === 'data' || !newSource.name.trim()}
-                  className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-[13px] font-bold text-white disabled:opacity-50"
+                  className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-lb-accent-600 px-3.5 py-2 text-lb-sm font-bold text-white disabled:opacity-50"
                 >
                   {busy === 'data' ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Registrar
                 </button>
@@ -720,12 +720,12 @@ export function WorkspacePanel({
             <button
               onClick={save}
               disabled={busy === 'save'}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-[13px] font-bold text-white disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-lb-accent-600 px-4 py-2 text-lb-sm font-bold text-white disabled:opacity-50"
             >
               {busy === 'save' ? <Loader2 size={14} className="animate-spin" /> : saved ? <Check size={14} /> : <Save size={14} />}
               {saved ? 'Guardado' : 'Guardar directivas'}
             </button>
-            <span className="text-[12px] text-slate-400">Aplica a todos los recursos del workspace.</span>
+            <span className="text-lb-xs text-slate-400">Aplica a todos los recursos del workspace.</span>
           </footer>
         )}
       </div>

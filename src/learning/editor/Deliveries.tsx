@@ -19,7 +19,7 @@ import { learningApi, timeAgo, type DeliveryRow } from '../lib/api'
 import type { DeliveryPiece } from '../lib/deliveries'
 import { eyebrowCls } from './ui'
 
-const linkCls = 'inline-flex items-center gap-1 font-semibold text-indigo-600 hover:underline'
+const linkCls = 'inline-flex items-center gap-1 font-semibold text-lb-accent-600 hover:underline'
 
 export function DeliveriesList({
   resourceId,
@@ -40,11 +40,11 @@ export function DeliveriesList({
         {deliveries.map((row) => (
           <div
             key={row.id}
-            className={`rounded-lg border px-2.5 py-2 text-[11.5px] ${row.live ? 'border-indigo-300 bg-white' : 'border-slate-200 bg-slate-50'}`}
+            className={`rounded-lg border px-2.5 py-2 text-lb-xs ${row.live ? 'border-lb-accent-300 bg-white' : 'border-slate-200 bg-slate-50'}`}
           >
             <div className="flex items-center gap-1.5">
-              <b className="text-[12.5px] text-slate-800">V{row.version}</b>
-              {row.live && <span className="rounded-full bg-indigo-600 px-1.5 py-px text-[10px] font-bold text-white">vigente</span>}
+              <b className="text-lb-sm text-slate-800">V{row.version}</b>
+              {row.live && <span className="rounded-full bg-lb-accent-600 px-1.5 py-px text-lb-2xs font-bold text-white">vigente</span>}
               <span className="ml-auto text-slate-400" title={new Date(row.createdAt).toLocaleString('es-CO')}>{timeAgo(row.createdAt)}</span>
             </div>
             <div className="truncate text-slate-500" title={row.fileName}>

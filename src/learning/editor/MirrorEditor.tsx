@@ -37,14 +37,14 @@ export function MirrorEditor({
           <button
             key={key}
             onClick={() => setTab(key)}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold ${
-              tab === key ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:bg-slate-100'
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-lb-sm font-semibold ${
+              tab === key ? 'bg-lb-accent-600 text-white' : 'text-slate-500 hover:bg-slate-100'
             }`}
           >
             <Icon size={13} /> {label}
           </button>
         ))}
-        <div className="ml-auto text-[12px] text-slate-500">
+        <div className="ml-auto text-lb-xs text-slate-500">
           {content.pages.length
             ? `${LB_MIRROR_ORIGIN_LABEL[content.origin.kind]} · ${content.pages.length} página(s)`
             : 'Sin paquete'}
@@ -52,7 +52,7 @@ export function MirrorEditor({
       </div>
 
       {errors.length > 0 && tab === 'pieza' && (
-        <ul className="border-b border-rose-100 bg-rose-50 px-4 py-2 text-[12px] text-rose-700">
+        <ul className="border-b border-rose-100 bg-rose-50 px-4 py-2 text-lb-xs text-rose-700">
           {errors.map((issue, index) => (
             <li key={index} className="flex items-start gap-1.5">
               <AlertTriangle size={12} className="mt-0.5 shrink-0" /> {issue.message}
@@ -70,7 +70,7 @@ export function MirrorEditor({
               onChange={(cover) => onChange({ ...content, cover })}
               title="Ficha de la pieza"
             />
-            <div className="mt-6 max-w-2xl rounded-xl border border-slate-200 bg-slate-50 p-4 text-[12.5px] text-slate-600">
+            <div className="mt-6 max-w-2xl rounded-xl border border-slate-200 bg-slate-50 p-4 text-lb-sm text-slate-600">
               <div className="mb-2 font-bold text-slate-700">Del archivo original</div>
               <dl className="grid grid-cols-[130px_minmax(0,1fr)] gap-y-1">
                 <dt className="text-slate-400">Archivo</dt><dd className="truncate">{content.origin.fileName || '—'}</dd>
@@ -78,7 +78,7 @@ export function MirrorEditor({
                 <dd>{content.origin.importedAt ? new Date(content.origin.importedAt).toLocaleString('es-CO') : '—'}</dd>
                 <dt className="text-slate-400">Título declarado</dt><dd>{content.origin.manifestTitle || '—'}</dd>
                 <dt className="text-slate-400">Versión SCORM</dt><dd>{content.origin.scormVersion || '—'}</dd>
-                <dt className="text-slate-400">Entrada</dt><dd className="font-mono text-[11.5px]">{content.entry || '—'}</dd>
+                <dt className="text-slate-400">Entrada</dt><dd className="font-mono text-lb-xs">{content.entry || '—'}</dd>
               </dl>
             </div>
           </div>
