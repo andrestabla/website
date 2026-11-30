@@ -136,7 +136,7 @@ export const LB_BLOCK_SPECS: Record<LbBlockType, LbBlockSpec> = {
   },
   table: {
     type: 'table', label: 'Tabla', group: 'texto', fields: ['text', 'items'], itemFields: ['title', 'description'], itemLabel: 'Fila',
-    hint: 'Dos columnas. El texto principal son los encabezados, separados por " | ".',
+    hint: 'El texto principal son los encabezados, separados por " | ". Con más de dos, la descripción de cada fila trae las demás columnas separadas por " | ".',
   },
   quote: {
     type: 'quote', label: 'Cita', group: 'texto', fields: ['text', 'caption'],

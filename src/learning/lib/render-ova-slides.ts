@@ -54,6 +54,29 @@ export type LbSlide = {
   media?: { url: string; alt?: string }
   /** Poca prosa y nada más: se compone centrada, como pantalla de foco. */
   sparse?: boolean
+  /** Texto e instrucción a la izquierda, el interactivo a la derecha, en mitades iguales. */
+  split?: boolean
+  /** Tratamiento de la foto (se alternan para que el recorrido no repita el mismo recorte). */
+  photo?: number
+}
+
+/** Interactivos que se leen bien en media pantalla junto a su texto. */
+const HALF = new Set(['tabs', 'accordion', 'flashcards', 'check', 'timeline', 'video'])
+
+/**
+ * Mitades simétricas: si una pantalla trae prosa y un solo interactivo que
+ * caben cada uno en media pantalla, el texto con su instrucción va a la
+ * izquierda y el interactivo a la derecha, como en los OVA producidos.
+ */
+function halves(slide: LbSlide): boolean {
+  if (slide.media || slide.kind !== 'content') return false
+  const side = slide.blocks.filter((block) => INTERACTIVE.has(block.type))
+  const copy = slide.blocks.filter((block) => !INTERACTIVE.has(block.type))
+  if (side.length !== 1 || !copy.length || !HALF.has(side[0].type)) return false
+  if (side[0].type === 'flashcards' && (side[0].items || []).length > 4) return false
+  const copyHeight = copy.reduce((sum, block) => sum + blockHeight(block), 0) * 2.05
+  const sideHeight = blockHeight(side[0]) * (side[0].type === 'flashcards' ? 1.2 : 1.7)
+  return copyHeight <= BUDGET && sideHeight <= BUDGET + 40
 }
 
 /** Líneas que ocupa un texto en una columna de `width` caracteres. */
@@ -208,6 +231,7 @@ export function lessonSlides(lesson: LbLesson, index: number): LbSlide[] {
   const kept = slides.filter((slide) => slide.blocks.length || slide.media)
   for (const slide of kept) {
     if (!slide.media && !hasInteraction(slide) && used(slide) < BUDGET * 0.4) slide.sparse = true
+    if (halves(slide)) slide.split = true
   }
   return kept
 }
@@ -226,6 +250,8 @@ export function deckSlides(content: LbContent): LbSlide[] {
     deck.push(...lessonSlides(lesson, i))
   })
   deck.push({ lesson: null, kind: 'closing', title: 'Terminaste el recorrido', blocks: [] })
+  let photo = 0
+  for (const slide of deck) if (slide.media) slide.photo = photo++
   return deck
 }
 
@@ -279,6 +305,16 @@ body{font-size:17px}
 .sl-photo::before{content:"";position:absolute;right:0;top:0;width:62%;height:70%;border-radius:calc(var(--lb-radius) + 6px);background:var(--lb-hl)}
 .sl-photo img{position:relative;width:100%;aspect-ratio:4/3.3;object-fit:cover;border-radius:calc(var(--lb-radius) + 6px);box-shadow:0 18px 40px -18px rgba(15,23,42,.45)}
 .sl-photo figcaption{position:relative;font-size:12px;color:var(--lb-muted);margin-top:8px}
+/* Tratamientos alternados: bloque de color desplazado, foto pegada con cinta y marco de línea. */
+.sl-photo--1{padding:18px 6px 0}
+.sl-photo--1::before{left:50%;right:auto;top:4px;width:132px;height:34px;transform:translateX(-50%) rotate(-3deg);border-radius:3px;background:color-mix(in srgb,var(--lb-hl) 70%,transparent);z-index:2}
+.sl-photo--1 img{border-radius:4px;border:10px solid #fff;transform:rotate(1.2deg);box-shadow:0 22px 44px -20px rgba(15,23,42,.5)}
+.sl-photo--2{padding:0 18px 18px 0}
+.sl-photo--2::before{left:18px;right:0;top:18px;width:auto;height:auto;bottom:0;background:none;border:3px solid var(--lb-accent)}
+.sl-split--half{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px;align-items:center}
+.sl-split--half .sl-copy,.sl-split--half .sl-int{min-width:0;max-height:100%;overflow-y:auto;padding-right:6px;scrollbar-width:thin}
+.sl-split--half .sl-int .lb-block:last-child,.sl-split--half .sl-copy .lb-block:last-child{margin-bottom:0}
+.sl-split--half .lb-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
 
 /* Pantalla de foco: poca prosa, centrada y más grande */
 .sl-screen--sparse .sl-body{display:flex;flex-direction:column;justify-content:center;padding-bottom:40px}
@@ -371,6 +407,7 @@ body{font-size:17px}
 .sl-closing__stats{display:flex;gap:18px;margin-top:28px}
 .sl-closing__stat{border-radius:16px;background:var(--lb-soft);padding:14px 22px;min-width:150px}
 .sl-closing__stat b{display:block;font-family:var(--lb-heading);font-size:28px;color:var(--lb-accent-dark)}
+.sl-closing__actions{display:flex;gap:12px;margin-top:26px}
 .sl-closing__stat span{font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--lb-muted)}
 
 /* Pie */
@@ -414,7 +451,7 @@ html.is-fluid,html.is-fluid body{overflow:auto;height:auto}
 .is-fluid .sl-body{position:static;overflow:visible;padding:0}
 .is-fluid .sl-title{font-size:26px}
 .is-fluid .sl-split,.is-fluid .sl-intro,.is-fluid .sl-cover,.is-fluid .sl-opener{grid-template-columns:minmax(0,1fr)}
-.is-fluid .sl-split .sl-copy{max-height:none;overflow:visible}
+.is-fluid .sl-split .sl-copy,.is-fluid .sl-split .sl-int{max-height:none;overflow:visible}
 .is-fluid .sl-cover,.is-fluid .sl-opener{position:static}
 .is-fluid .sl-cover__art{height:240px;clip-path:none;order:-1}
 .is-fluid .sl-cover__text{padding:28px 22px 40px 40px}
@@ -563,19 +600,25 @@ function slideHtml(slide: LbSlide, n: number, ctx: {
       return `<section class="sl-screen" ${attrs} aria-label="Cierre">
         <div class="sl-closing">
           <div class="sl-closing__badge">${ICON.check}</div>
-          <h2>${escapeHtml(slide.title)}</h2>
-          <p>Recorriste ${escapeHtml(cover.title || meta.title)}. Puedes volver al menú para repasar cualquier ${escapeHtml(label.toLowerCase())}.</p>
+          <h2>¡Excelente trabajo!</h2>
+          <p>Has finalizado la revisión de ${escapeHtml(cover.title || meta.title)}. Regresa al aula y continúa con el desarrollo de las actividades. Si quieres repasar, vuelve al menú y elige cualquier ${escapeHtml(label.toLowerCase())}.</p>
           <div class="sl-closing__stats">
             <div class="sl-closing__stat"><b class="sl-stat-seen">0</b><span>Pantallas vistas</span></div>
             <div class="sl-closing__stat"><b class="sl-stat-checks">0</b><span>Preguntas acertadas</span></div>
+          </div>
+          <div class="sl-closing__actions">
+            <button type="button" class="sl-btn" data-go-menu>${ICON.menu} Volver al menú</button>
+            <button type="button" class="sl-btn sl-btn--primary" data-go-start>Volver al inicio</button>
           </div>
         </div>
       </section>`
 
     default: {
       const body = slide.media
-        ? `<div class="sl-split"><div class="sl-copy">${blocksHtml(slide.blocks)}</div><figure class="sl-photo">${mediaTag(slide.media)}</figure></div>`
-        : blocksHtml(slide.blocks)
+        ? `<div class="sl-split"><div class="sl-copy">${blocksHtml(slide.blocks)}</div><figure class="sl-photo sl-photo--${(slide.photo || 0) % 3}">${mediaTag(slide.media)}</figure></div>`
+        : slide.split
+          ? `<div class="sl-split sl-split--half"><div class="sl-copy">${blocksHtml(slide.blocks.filter((block) => !INTERACTIVE.has(block.type)))}</div><div class="sl-int">${blocksHtml(slide.blocks.filter((block) => INTERACTIVE.has(block.type)))}</div></div>`
+          : blocksHtml(slide.blocks)
       return `<section class="sl-screen${slide.sparse ? ' sl-screen--sparse' : ''}" ${attrs}${anchor}>
         <h2 class="sl-title">${inline(cleanTitle(slide.title, label))}</h2>
         <div class="sl-body">${body}</div>
@@ -697,6 +740,7 @@ function slidesScript(mode: LbRenderMode, completion: LbDirectives['exports']['c
     if (t.closest('[data-next]')) { next(); return; }
     if (t.closest('[data-prev]')) { prev(); return; }
     if (t.closest('[data-go-menu]')) { show(MENU, true); return; }
+    if (t.closest('[data-go-start]')) { show(0, true); return; }
     if (t.closest('[data-go-help]')) { if (current !== HELP) { helpReturn = current; show(HELP); } return; }
     var topic = t.closest('[data-topic]');
     if (topic) {

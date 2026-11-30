@@ -19,12 +19,56 @@ import { kindSpec } from '../../src/learning/lib/resources.js'
 export type LbWritingStage = 'TEXTO' | 'GUION'
 
 /** Cómo se organiza el guion de cada tipo de recurso. */
+/**
+ * El guion por pantallas, como lo recibe producción: cada pantalla es la
+ * especificación completa de lo que verá el estudiante, con su mecanismo, sus
+ * textos ocultos y sus claves. De aquí salen el PowerPoint del guion
+ * (lb-doc-pptx.ts) y el OVA producido, pantalla por pantalla.
+ */
+const SCREENS_CANON = `Guion por pantallas. Cada pantalla es la especificación completa de lo que verá el estudiante: quien produce no debe redactar nada, adivinar una clave ni decidir a dónde lleva un botón.
+
+FORMA DE CADA PANTALLA
+- Un <h2> con «ID · Tipo · Título visible», por ejemplo «P04 · Pestañas · Los cuatro cruces de la matriz FODA». Los ID son P01, P02… en orden; la ayuda es «AYU» y la contraportada «FIN».
+- Debajo, una tabla de dos columnas (<tr><th>Campo</th><th>Contenido</th></tr>) solo con las filas que la pantalla necesita, con estos nombres exactos:
+  · Sección: «Inicio», «Tema N · Nombre del tema» o «Cierre». Las pantallas de un tema repiten su sección.
+  · Instrucción: qué hace el estudiante en esta pantalla («Selecciona cada pestaña para…»). Obligatoria en toda pantalla interactiva.
+  · Texto en pantalla: el texto literal y completo que se lee sin tocar nada, en párrafos <p> o viñetas <ul>.
+  · Elementos: para pestañas, acordeón, tarjetas, pasos, infografía, puntos, relacionar y menú, una lista <ol> con un <li> por elemento: «Rótulo — contenido completo que se despliega al seleccionarlo». En relacionar: «Concepto — su pareja». En el menú: «Rótulo — ID de destino».
+  · Recuadro: «Rótulo: texto», con uno de estos rótulos: «Escena del caso», «Notas del caso», «¿Sabías que…?», «Dato interesante», «Ten en cuenta», «Llévalo a tu aula».
+  · Pregunta: el enunciado (en Pregunta y Caso).
+  · Opciones: <ol> con una opción por <li>, todas terminadas en punto; la correcta termina con «(correcta)» y cada incorrecta con « — Descarte: por qué es incorrecta en su totalidad».
+  · Retroalimentación: dos párrafos, «Acierto: …» y «Error: …» (el de error orienta sin revelar la clave).
+  · Imagen sugerida: «IMGnn · foto | ilustración | esquema · qué muestra exactamente y por qué ayuda a comprender. Texto alternativo: …», o «Sin imagen: razón» (una tabla, una pregunta o un texto denso suelen ir sin foto).
+  · Fuente de la tabla: «Fuente: elaboración propia a partir de …» en las comparaciones y esquemas.
+  · Decisión pedagógica: concepto → acción del estudiante → mecanismo → por qué ese mecanismo.
+  · Interacción y estados: disparador, respuesta del sistema, qué se marca «Consultado» y qué cuenta para el avance.
+  · Accesibilidad: requisitos concretos (teclado, foco, alternativa al arrastre, transcripción).
+  · Fuente: de qué parte de la Escritura o del insumo sale el contenido.
+- En una pantalla «Comparación», después de la tabla de campos va la tabla que se verá en pantalla, con su fila de encabezado en <th>.
+
+TIPOS DE PANTALLA (usa estos nombres en el <h2>)
+Portada · Menú · Cómo navegar · Expositiva · Comparación · Pestañas · Acordeón · Tarjetas · Pasos · Infografía · Infografía con puntos · Pregunta · Relacionar · Caso · Actividad · Video · Pódcast · Cierre · Referencias · Contraportada.
+Elige el mecanismo por la relación del contenido: comparar → Comparación o Tarjetas; proceso o secuencia → Pasos (o Infografía si el orden es fijo y los textos breves); categorías independientes → Pestañas o Acordeón; partes de un todo → Infografía con puntos (máximo cinco puntos); decidir → Caso; explicación breve → Expositiva. No pongas interacciones para decorar.
+
+RECORRIDO OBLIGATORIO
+P01 Portada (título, curso y unidad, imagen) → P02 Menú «Tu recorrido por la unidad» (un elemento por sección, con su ID de destino) → AYU Cómo navegar → presentación o caso que abre la unidad (con los resultados de aprendizaje) → por cada tema, una pantalla de apertura y sus pantallas, con al menos una Pregunta de comprobación por tema → Cierre (síntesis) → Referencias (APA 7, orden alfabético, solo obras citadas) → FIN Contraportada.
+
+REGLAS DE COMPOSICIÓN
+- Una sola interacción por pantalla. La pantalla se piensa en dos mitades: texto e instrucción a la izquierda, interactivo o imagen a la derecha.
+- Cada pantalla cabe en una pantalla 16:9 sin desplazamiento: unas 110 palabras visibles como máximo. Si el contenido es más largo, divídelo en pantallas sucesivas (P10, P11…) que conserven el hilo, en lugar de resumirlo.
+- Todo el contenido de la Escritura llega a alguna pantalla, visible o en los elementos que se despliegan; no se omite ni se parafrasea para acortar.
+- Tarjetas: máximo cinco por pantalla; si algún reverso supera 260 caracteres, todas abren en ventana. Acordeón: uno abierto a la vez.
+- Opciones de respuesta plausibles, de la misma extensión y estructura, sin «todas/ninguna de las anteriores» y sin opciones parcialmente correctas.
+- Las notas técnicas (decisión, interacción, accesibilidad, fuente) nunca aparecen como texto para el estudiante.`
+
 const GUION_SHAPE: Record<string, string> = {
-  OVA: `Guion por pantallas. Para cada pantalla un <h2> con «Pantalla N · Título» y después una tabla de dos columnas (<th>Campo</th><th>Contenido</th>) con estas filas: Texto en pantalla, Interacción (acordeón, pestañas, pasos, tarjetas, comprobación…), Imagen o recurso gráfico sugerido, Nota de producción. Incluye una pantalla de presentación con resultados de aprendizaje y una de cierre con síntesis.`,
+  OVA: SCREENS_CANON,
   LECTURA: `Guion de lectura interactiva por apartados: <h2> por apartado, el texto completo en párrafos, y al final de cada apartado una «Comprobación» con una pregunta de selección única (cuatro opciones de igual extensión, la correcta marcada con «(correcta)» y su retroalimentación).`,
   VIDEO: `Guion técnico de video por escenas: una tabla con las columnas <th>Escena</th><th>Lo que se dice</th><th>Lo que se ve</th><th>Tiempo</th>. «Lo que se dice» es la locución completa; «Lo que se ve» describe plano, texto en pantalla y gráficos. Al final, la duración total estimada.`,
   PODCAST: `Guion de pódcast a varias voces: una tabla con <th>Voz</th><th>Texto</th><th>Nota (música, efecto, pausa)</th>, con apertura, desarrollo y cierre. Indica la duración estimada.`,
-  INTERACTIVE: `Guion de presentación interactiva por escenas: <h2> por escena con su fondo sugerido, y una tabla de puntos activos con <th>Punto</th><th>Qué muestra al pulsarlo</th>.`,
+  INTERACTIVE: `${SCREENS_CANON}
+
+En una presentación interactiva la mayoría de las pantallas son «Infografía con puntos»: la Imagen sugerida describe el fondo de la escena y los Elementos son sus puntos activos («Rótulo — lo que muestra al pulsarlo», máximo cinco por escena).`,
   INFOGRAFIA: `Guion de infografía: título, subtítulo, los bloques de información en el orden de lectura (una tabla con <th>Bloque</th><th>Texto</th><th>Dato o ícono</th>), la jerarquía visual y la fuente de cada dato.`,
   JUEGO: `Guion de juego: propósito de aprendizaje, mecánica, niveles o retos (tabla <th>Reto</th><th>Qué hace quien juega</th><th>Retroalimentación</th>), puntaje y condición de victoria.`,
   ROUTE: `Ruta de aprendizaje por módulos: <h2> por módulo con sus resultados, temas y una tabla de actividades (<th>Actividad</th><th>Tipo</th><th>Peso</th><th>Duración</th>).`,
