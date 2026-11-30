@@ -292,13 +292,14 @@ export function WorkspacePanel({
                 la descarga HTML y el paquete SCORM salen del mismo motor.
               </p>
 
-              <div className="grid gap-3 sm:grid-cols-5">
+              <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
                 {([
                   ['accent', 'Acento'],
                   ['accentDark', 'Acento oscuro'],
                   ['surface', 'Superficie'],
                   ['text', 'Texto'],
                   ['muted', 'Texto suave'],
+                  ['highlight', 'Resalte'],
                 ] as const).map(([key, label]) => (
                   <Field key={key} label={label}>
                     <input

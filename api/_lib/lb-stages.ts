@@ -19,6 +19,8 @@ import { OFFICE_CSS, officeToHtml } from './lb-office.js'
 import { lbComments, newReviewToken, usersByIds } from './lb-store.js'
 import { readStored, resourceFolder, type LbBucket } from './lb-storage.js'
 import { docToDocx } from './lb-doc-docx.js'
+import { guionToPptx } from './lb-doc-pptx.js'
+import type { LbDirectives } from '../../src/learning/lib/directives.js'
 import { docIsEmpty, docText, docUnits, isDoc, renderDocHtml, type LbDocNode } from '../../src/learning/lib/doc.js'
 import {
   LB_DOC_STAGES, LB_DOC_STAGE_FORMATS, LB_DOC_STAGE_LABEL, stageAnchor, stageFormatOf,
@@ -131,14 +133,24 @@ export async function ingestStageDoc(options: {
  * el JSON del editor, para seguir editándolo tal cual (documento.json, junto a
  * la lectura).
  */
+/**
+ * Los recursos que se recorren por pantallas —el OVA y la presentación
+ * interactiva— entregan su guion en PowerPoint, una diapositiva por pantalla,
+ * que es como lo espera quien produce. Los demás, en Word.
+ */
+export function guionAsSlides(stage: LbDocStage, kind?: string): boolean {
+  return stage === 'GUION' && (kind === 'OVA' || kind === 'INTERACTIVE')
+}
+
 export async function saveOnlineVersion(options: {
-  resource: { id: string; code: string; title: string }
+  resource: { id: string; code: string; title: string; kind?: string; course?: string | null; unit?: string | null }
   workspace: { code: string }
   bucket: LbBucket
   stage: LbDocStage
   doc: LbDocNode
   userId?: string
   notes?: string
+  directives?: LbDirectives
 }) {
   const { resource, workspace, bucket, stage, doc } = options
   const last = await lbStageDocs().findFirst({ where: { resourceId: resource.id, stage }, orderBy: { version: 'desc' }, select: { version: true } })
@@ -147,7 +159,17 @@ export async function saveOnlineVersion(options: {
   const fileName = `${LB_DOC_STAGE_LABEL[stage]} · ${resource.title}`.slice(0, 200)
 
   const docx = await docToDocx(doc, fileName)
-  const original = await bucket.put(`${folder}/original/${safeFileName(fileName, 'docx')}`, docx, CONTENT_TYPE.docx)
+  const word = await bucket.put(`${folder}/original/${safeFileName(fileName, 'docx')}`, docx, CONTENT_TYPE.docx)
+  const slides = guionAsSlides(stage, resource.kind)
+  const graphic = options.directives?.graphic
+  const pptx = slides
+    ? guionToPptx(doc, {
+        title: resource.title,
+        kicker: [resource.course, resource.unit].filter(Boolean).join(' · ') || resource.title,
+        brand: graphic && { accent: graphic.accent, accentDark: graphic.accentDark, highlight: graphic.highlight, text: graphic.text, muted: graphic.muted, font: graphic.headingFont },
+      })
+    : null
+  const original = pptx ? await bucket.put(`${folder}/original/${safeFileName(fileName, 'pptx')}`, pptx, CONTENT_TYPE.pptx) : word
   const html = await bucket.put(`${folder}/lectura.html`, Buffer.from(renderDocHtml(doc), 'utf8'), 'text/html; charset=utf-8')
   const json = await bucket.put(`${folder}/documento.json`, Buffer.from(JSON.stringify(doc), 'utf8'), 'application/json')
 
@@ -157,14 +179,14 @@ export async function saveOnlineVersion(options: {
       resourceId: resource.id,
       stage,
       version,
-      fileName: `${fileName}.docx`,
+      fileName: `${fileName}.${pptx ? 'pptx' : 'docx'}`,
       format: 'online',
-      bytes: docx.length,
+      bytes: (pptx || docx).length,
       fileUrl: original.url,
       htmlUrl: html.url,
       units: docUnits(doc),
       images: 0,
-      keys: [original.key, html.key, json.key],
+      keys: pptx ? [original.key, word.key, html.key, json.key] : [original.key, html.key, json.key],
       warnings: [],
       notes: options.notes?.trim().slice(0, 1000) || null,
       createdById: options.userId || null,

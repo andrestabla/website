@@ -7,6 +7,14 @@
  * paquete SCORM. Por eso lo que el diseñador ve previsualizado es exactamente
  * lo que se publica y lo que se sube al campus.
  *
+ * Tiene dos puestas en página sobre el mismo contenido:
+ *  - `rise`: lecciones que se leen hacia abajo, con índice lateral, portada
+ *    con imagen y cabecera de lección a todo el ancho (este archivo).
+ *  - `slides`: presentación por pantallas de proporción fija, con menú, ayuda,
+ *    pestañas de tema y flechas (render-ova-slides.ts).
+ * Las dos pintan cada bloque con el mismo `renderBlock` y comparten el mismo
+ * JavaScript de interacciones, así que un bloque se comporta igual en ambas.
+ *
  * No depende de red: todo el CSS y el JS van en línea.
  *
  * Vive en el dominio compartido, y no en api/, porque el editor pinta cada
@@ -16,6 +24,7 @@
  */
 import type { LbBlock, LbContent, LbItem } from './blocks.js'
 import type { LbDirectives } from './directives.js'
+import { renderOvaSlidesHtml } from './render-ova-slides.js'
 
 export type LbRenderMeta = {
   title: string
@@ -37,13 +46,13 @@ export function escapeHtml(value: unknown): string {
 }
 
 /** Markdown mínimo del editor: **negrita**, *cursiva* y saltos de párrafo. */
-function inline(value: unknown): string {
+export function inline(value: unknown): string {
   return escapeHtml(value)
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>')
 }
 
-function prose(value: unknown): string {
+export function prose(value: unknown): string {
   const text = String(value ?? '').trim()
   if (!text) return ''
   return text
@@ -52,7 +61,7 @@ function prose(value: unknown): string {
     .join('')
 }
 
-function mediaTag(media: { url: string; alt?: string } | undefined, className = ''): string {
+export function mediaTag(media: { url: string; alt?: string } | undefined, className = ''): string {
   if (!media?.url) return ''
   return `<img src="${escapeHtml(media.url)}" alt="${escapeHtml(media.alt || '')}"${className ? ` class="${className}"` : ''} loading="lazy">`
 }
@@ -74,6 +83,46 @@ function items(block: LbBlock): LbItem[] {
   return Array.isArray(block.items) ? block.items : []
 }
 
+// ── Iconos ───────────────────────────────────────────────────────────────────
+// Trazo, sin relleno, heredan el color del texto. Pocos y siempre los mismos:
+// un icono que cambia de una lección a otra deja de significar algo.
+
+const svg = (path: string, size = 18) =>
+  `<svg class="lb-i" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`
+
+export const ICON = {
+  info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'),
+  alert: svg('<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>'),
+  check: svg('<path d="M20 6 9 17l-5-5"/>'),
+  bulb: svg('<path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.3h6c0-1 .4-1.8 1-2.3A7 7 0 0 0 12 2z"/>'),
+  book: svg('<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>'),
+  flag: svg('<path d="M4 22V4"/><path d="M4 4h12l-2 4 2 4H4"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  left: svg('<path d="m15 18-6-6 6-6"/>'),
+  right: svg('<path d="m9 18 6-6-6-6"/>'),
+  menu: svg('<path d="M4 6h16M4 12h16M4 18h16"/>'),
+  help: svg('<circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/>'),
+  quote: svg('<path d="M3 21c3 0 7-1 7-8V5H3v8h4M14 21c3 0 7-1 7-8V5h-7v8h4"/>', 28),
+  flip: svg('<path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5"/>', 16),
+  home: svg('<path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
+  touch: svg('<path d="M9 11V5a2 2 0 0 1 4 0v6M13 10a2 2 0 0 1 4 0v2M17 11a2 2 0 0 1 4 0v4a7 7 0 0 1-7 7h-1a7 7 0 0 1-6-3.4L4 15a2 2 0 0 1 3.4-2L9 15"/>'),
+  play: svg('<polygon points="6 4 20 12 6 20 6 4"/>'),
+}
+
+const NOTE_ICON: Record<string, string> = {
+  info: ICON.info,
+  warning: ICON.alert,
+  success: ICON.check,
+  example: ICON.bulb,
+}
+
+const NOTE_LABEL: Record<string, string> = {
+  info: 'Dato clave',
+  warning: 'Atención',
+  success: 'Buena práctica',
+  example: 'Ejemplo',
+}
+
 // ── Bloques ──────────────────────────────────────────────────────────────────
 
 export function renderBlock(block: LbBlock, index: number): string {
@@ -83,22 +132,35 @@ export function renderBlock(block: LbBlock, index: number): string {
     case 'heading':
       return block.variant === 'h3'
         ? `<h3 class="lb-h3">${inline(block.text)}</h3>`
-        : `<h2 class="lb-h2">${inline(block.text)}</h2>`
+        : `<h2 class="lb-h2"><span class="lb-h2__mark" aria-hidden="true"></span>${inline(block.text)}</h2>`
 
     case 'paragraph':
       return `<div class="lb-prose">${prose(block.text)}</div>`
 
     case 'statement':
-      return `<div class="lb-statement lb-statement--${escapeHtml(block.variant || 'a')}">${inline(block.text)}</div>`
+      return `<div class="lb-statement lb-statement--${escapeHtml(block.variant || 'a')}"><span>${inline(block.text)}</span></div>`
 
-    case 'note':
-      return `<aside class="lb-note lb-note--${escapeHtml(block.variant || 'info')}">
-        ${block.caption ? `<div class="lb-note__title">${inline(block.caption)}</div>` : ''}
-        <div class="lb-prose">${prose(block.text)}</div>
+    case 'note': {
+      const variant = block.variant || 'info'
+      return `<aside class="lb-note lb-note--${escapeHtml(variant)}">
+        <span class="lb-note__icon">${NOTE_ICON[variant] || ICON.info}</span>
+        <div class="lb-note__body">
+          <div class="lb-note__title">${block.caption ? inline(block.caption) : NOTE_LABEL[variant] || 'Nota'}</div>
+          <div class="lb-prose">${prose(block.text)}</div>
+        </div>
       </aside>`
+    }
 
     case 'list': {
-      const rows = items(block).map((item) => `<li>${inline(item.title)}</li>`).join('')
+      const rows = items(block)
+        .map((item, i) =>
+          block.variant === 'numbered'
+            ? `<li><span class="lb-list__n">${i + 1}</span><span>${inline(item.title)}</span></li>`
+            : block.variant === 'checklist'
+              ? `<li><span class="lb-list__c">${ICON.check}</span><span>${inline(item.title)}</span></li>`
+              : `<li><span class="lb-list__b" aria-hidden="true"></span><span>${inline(item.title)}</span></li>`
+        )
+        .join('')
       if (block.variant === 'numbered') return `<ol class="lb-list lb-list--num">${rows}</ol>`
       if (block.variant === 'checklist') return `<ul class="lb-list lb-list--check">${rows}</ul>`
       return `<ul class="lb-list">${rows}</ul>`
@@ -116,27 +178,30 @@ export function renderBlock(block: LbBlock, index: number): string {
     }
 
     case 'quote':
-      return `<blockquote class="lb-quote">${inline(block.text)}${block.caption ? `<cite>${inline(block.caption)}</cite>` : ''}</blockquote>`
+      return `<blockquote class="lb-quote"><span class="lb-quote__mark">${ICON.quote}</span><div>${inline(block.text)}${block.caption ? `<cite>${inline(block.caption)}</cite>` : ''}</div></blockquote>`
 
     case 'image': {
       if (block.variant === 'aside') {
         return `<figure class="lb-figure lb-figure--aside">
-          <div class="lb-figure__media">${mediaTag(block.media)}${block.caption ? `<figcaption>${inline(block.caption)}</figcaption>` : ''}</div>
           <div class="lb-prose">${prose(block.text)}</div>
+          <div class="lb-figure__media">
+            <div class="lb-arch">${mediaTag(block.media)}<i class="lb-deco lb-deco--ring"></i><i class="lb-deco lb-deco--tri"></i><i class="lb-deco lb-deco--dot"></i></div>
+            ${block.caption ? `<figcaption>${inline(block.caption)}</figcaption>` : ''}
+          </div>
         </figure>`
       }
-      return `<figure class="lb-figure">${mediaTag(block.media)}${block.caption ? `<figcaption>${inline(block.caption)}</figcaption>` : ''}</figure>`
+      return `<figure class="lb-figure"><div class="lb-figure__frame">${mediaTag(block.media)}</div>${block.caption ? `<figcaption>${inline(block.caption)}</figcaption>` : ''}</figure>`
     }
 
     case 'video':
-      return `<figure class="lb-video">${block.media?.url ? videoEmbed(block.media.url) : ''}${block.caption ? `<figcaption>${inline(block.caption)}</figcaption>` : ''}</figure>`
+      return `<figure class="lb-video"><div class="lb-figure__frame">${block.media?.url ? videoEmbed(block.media.url) : ''}</div>${block.caption ? `<figcaption>${inline(block.caption)}</figcaption>` : ''}</figure>`
 
     case 'accordion':
       return `<div class="lb-accordion" data-lb="accordion">${items(block)
         .map(
-          (item, i) => `<details class="lb-accordion__item"${i === 0 ? '' : ''}>
-            <summary>${inline(item.title)}</summary>
-            <div class="lb-prose">${prose(item.description)}</div>
+          (item) => `<details class="lb-accordion__item">
+            <summary><span>${inline(item.title)}</span><span class="lb-accordion__sign">${ICON.plus}</span></summary>
+            <div class="lb-accordion__body">${mediaTag(item.media, 'lb-accordion__media')}<div class="lb-prose">${prose(item.description)}</div></div>
           </details>`
         )
         .join('')}</div>`
@@ -167,18 +232,19 @@ export function renderBlock(block: LbBlock, index: number): string {
         <div class="lb-process__rail">${steps
           .map((step, i) => `<button type="button" class="lb-process__dot${i === 0 ? ' is-active' : ''}" data-index="${i}" aria-label="${escapeHtml(step.title || `Paso ${i + 1}`)}">${i + 1}</button>`)
           .join('')}</div>
-        ${steps
-          .map(
-            (step, i) => `<div class="lb-process__panel${i === 0 ? ' is-active' : ''}" data-index="${i}">
-              <div class="lb-process__label">${step.kind === 'intro' ? 'Inicio' : step.kind === 'summary' ? 'Síntesis' : `Paso ${i + 1}`}</div>
-              <h4>${inline(step.title)}</h4>
-              <div class="lb-prose">${prose(step.description)}</div>
-            </div>`
-          )
-          .join('')}
-        <div class="lb-process__nav">
-          <button type="button" class="lb-btn lb-btn--ghost" data-step="prev">Anterior</button>
-          <button type="button" class="lb-btn" data-step="next">Siguiente</button>
+        <div class="lb-process__stage">
+          <button type="button" class="lb-process__arrow" data-step="prev" aria-label="Paso anterior">${ICON.left}</button>
+          <div class="lb-process__panels">${steps
+            .map(
+              (step, i) => `<div class="lb-process__panel${i === 0 ? ' is-active' : ''}" data-index="${i}">
+                <div class="lb-process__label">${step.kind === 'intro' ? 'Inicio' : step.kind === 'summary' ? 'Síntesis' : `Paso ${i + 1} de ${steps.length}`}</div>
+                <h4>${inline(step.title)}</h4>
+                ${mediaTag(step.media, 'lb-process__media')}
+                <div class="lb-prose">${prose(step.description)}</div>
+              </div>`
+            )
+            .join('')}</div>
+          <button type="button" class="lb-process__arrow" data-step="next" aria-label="Paso siguiente">${ICON.right}</button>
         </div>
       </div>`
     }
@@ -186,7 +252,7 @@ export function renderBlock(block: LbBlock, index: number): string {
     case 'timeline':
       return `<ol class="lb-timeline">${items(block)
         .map(
-          (item) => `<li><div class="lb-timeline__date">${inline(item.date)}</div>
+          (item) => `<li><span class="lb-timeline__dot" aria-hidden="true"></span><div class="lb-timeline__date">${inline(item.date)}</div>
             <div class="lb-timeline__body"><h4>${inline(item.title)}</h4><div class="lb-prose">${prose(item.description)}</div></div></li>`
         )
         .join('')}</ol>`
@@ -195,8 +261,8 @@ export function renderBlock(block: LbBlock, index: number): string {
       return `<div class="lb-cards" data-lb="flashcards">${items(block)
         .map(
           (item) => `<button type="button" class="lb-card" aria-label="Voltear tarjeta">
-            <span class="lb-card__face lb-card__face--front">${mediaTag(item.media)}<span>${inline(item.title)}</span></span>
-            <span class="lb-card__face lb-card__face--back"><span>${inline(item.back)}</span></span>
+            <span class="lb-card__face lb-card__face--front">${mediaTag(item.media)}<span class="lb-card__text">${inline(item.title)}</span><span class="lb-card__hint">${ICON.flip} Voltear</span></span>
+            <span class="lb-card__face lb-card__face--back"><span class="lb-card__text">${inline(item.back)}</span></span>
           </button>`
         )
         .join('')}</div>`
@@ -204,6 +270,7 @@ export function renderBlock(block: LbBlock, index: number): string {
     case 'sorting': {
       const piles = block.piles || []
       return `<div class="lb-sorting" data-lb="sorting" data-block="${key}">
+        <div class="lb-sorting__hint">${ICON.touch} Toca una tarjeta y luego la columna a la que pertenece.</div>
         <div class="lb-sorting__pool">${items(block)
           .map((item) => `<button type="button" class="lb-chip" data-pile="${escapeHtml(item.pileId || '')}">${inline(item.title)}</button>`)
           .join('')}</div>
@@ -223,7 +290,7 @@ export function renderBlock(block: LbBlock, index: number): string {
 
     case 'continue':
       return `<div class="lb-continue" data-lb="continue">
-        <button type="button" class="lb-btn">${inline(block.text || 'Continuar')}</button>
+        <button type="button" class="lb-continue__btn">${inline(block.text || 'Continuar')}</button>
         ${block.caption ? `<div class="lb-continue__hint">${inline(block.caption)}</div>` : ''}
       </div>`
 
@@ -238,7 +305,8 @@ export function renderBlock(block: LbBlock, index: number): string {
 function renderCheck(block: LbBlock, key: string): string {
   const variant = block.variant || 'choice'
   const list = items(block)
-  const head = `<div class="lb-check__head"><span class="lb-check__tag">Comprobación</span><div class="lb-check__prompt">${inline(block.text)}</div></div>`
+  const tag = variant === 'multiple' ? 'Selección múltiple' : variant === 'matching' ? 'Emparejar' : variant === 'fillin' ? 'Completar' : 'Pregunta'
+  const head = `<div class="lb-check__head"><span class="lb-check__tag">${ICON.flag} Comprueba lo aprendido · ${tag}</span><div class="lb-check__prompt">${inline(block.text)}</div></div>`
 
   let body = ''
   if (variant === 'matching') {
@@ -267,8 +335,9 @@ function renderCheck(block: LbBlock, key: string): string {
       .map(
         (item, i) => `<label class="lb-option">
           <input type="${type}" name="${key}" value="${i}" data-correct="${item.correct ? '1' : '0'}">
-          <span>${inline(item.title)}</span>
-          ${item.feedback ? `<span class="lb-option__fb" hidden>${inline(item.feedback)}</span>` : ''}
+          <span class="lb-option__mark lb-option__mark--${type}" aria-hidden="true"></span>
+          <span class="lb-option__text">${inline(item.title)}
+          ${item.feedback ? `<span class="lb-option__fb" hidden>${inline(item.feedback)}</span>` : ''}</span>
         </label>`
       )
       .join('')}</div>`
@@ -285,280 +354,378 @@ function renderCheck(block: LbBlock, key: string): string {
   </div>`
 }
 
-// ── Documento ────────────────────────────────────────────────────────────────
+// ── Hoja de estilo de los bloques ────────────────────────────────────────────
 
-function renderCover(content: LbContent, meta: LbRenderMeta): string {
-  const cover = content.cover || {}
-  const outcomes = cover.outcomes || []
-  return `<section class="lb-screen lb-cover" data-screen="0" id="lb-screen-0" data-lb-anchor="cover">
-    <div class="lb-cover__inner">
-      ${cover.kicker || meta.course ? `<div class="lb-cover__kicker">${inline(cover.kicker || meta.course)}</div>` : ''}
-      <h1>${inline(cover.title || meta.title)}</h1>
-      ${cover.subtitle || meta.subtitle ? `<p class="lb-cover__sub">${inline(cover.subtitle || meta.subtitle)}</p>` : ''}
-      ${cover.media ? `<div class="lb-cover__media">${mediaTag(cover.media)}</div>` : ''}
-      ${cover.summary ? `<div class="lb-prose lb-cover__summary">${prose(cover.summary)}</div>` : ''}
-      ${outcomes.length
-        ? `<div class="lb-outcomes"><h2>Resultados de aprendizaje</h2><ul>${outcomes.map((outcome) => `<li>${inline(outcome)}</li>`).join('')}</ul></div>`
-        : ''}
-      <button type="button" class="lb-btn lb-btn--lg" data-go="1">Comenzar</button>
-    </div>
-  </section>`
-}
-
-export function ovaCss(directives: LbDirectives): string {
+/** Variables de marca, compartidas por las dos puestas en página. */
+export function brandVars(directives: LbDirectives): string {
   const brand = directives.graphic
-  // La densidad ajusta el tamaño base y el aire de la composición.
   const scale = brand.density === 'compact' ? 16 : brand.density === 'airy' ? 18 : 17
-  const gap = brand.density === 'compact' ? 16 : brand.density === 'airy' ? 30 : 22
+  const gap = brand.density === 'compact' ? 18 : brand.density === 'airy' ? 34 : 26
   return `
-:root{
+:root,:host{
   --lb-accent:${brand.accent};
   --lb-accent-dark:${brand.accentDark};
+  --lb-hl:${brand.highlight || '#f5b301'};
   --lb-surface:${brand.surface};
   --lb-text:${brand.text};
   --lb-muted:${brand.muted};
   --lb-radius:${brand.corners}px;
   --lb-heading:${brand.headingFont};
   --lb-body:${brand.bodyFont};
-  --lb-line:#e2e8f0;
+  --lb-line:#e3e7ee;
+  --lb-soft:#f5f7fb;
+  --lb-tint:color-mix(in srgb,var(--lb-accent) 9%,#fff);
+  --lb-tint-2:color-mix(in srgb,var(--lb-accent) 18%,#fff);
   --lb-gap:${gap}px;
+  --lb-size:${scale}px;
+  --lb-stripe:linear-gradient(90deg,var(--lb-accent-dark) 0 20%,var(--lb-accent) 20% 40%,color-mix(in srgb,var(--lb-accent) 45%,#fff) 40% 60%,var(--lb-hl) 60% 80%,color-mix(in srgb,var(--lb-hl) 55%,var(--lb-accent-dark)) 80%);
+  --lb-shadow:0 1px 2px rgba(15,23,42,.05),0 10px 30px -14px rgba(15,23,42,.22);
 }
 *,*::before,*::after{box-sizing:border-box}
 html,body{margin:0;padding:0}
-body{background:#f1f5f9;color:var(--lb-text);font-family:var(--lb-body);font-size:${scale}px;line-height:1.7;-webkit-font-smoothing:antialiased}
-h1,h2,h3,h4{font-family:var(--lb-heading);line-height:1.2;letter-spacing:-.01em;margin:0}
+body{color:var(--lb-text);font-family:var(--lb-body);font-size:var(--lb-size);line-height:1.72;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+h1,h2,h3,h4{font-family:var(--lb-heading);line-height:1.18;letter-spacing:-.015em;margin:0}
 img{max-width:100%;height:auto;display:block}
-button{font:inherit}
+button{font:inherit;color:inherit}
+.lb-i{flex:none;display:inline-block;vertical-align:middle}
+[hidden]{display:none !important}
+:focus-visible{outline:3px solid color-mix(in srgb,var(--lb-accent) 55%,transparent);outline-offset:2px}
+`
+}
 
-.lb-app{display:grid;grid-template-columns:288px minmax(0,1fr);min-height:100vh}
-.lb-nav{position:sticky;top:0;height:100vh;overflow-y:auto;background:#0f172a;color:#cbd5e1;padding:20px 16px;display:flex;flex-direction:column;gap:6px}
-.lb-nav__brand{display:flex;align-items:center;gap:10px;padding:0 6px 14px;border-bottom:1px solid rgba(255,255,255,.12);margin-bottom:10px}
-.lb-nav__brand img{max-height:34px;width:auto}
-.lb-nav__title{font-family:var(--lb-heading);font-weight:800;font-size:14px;color:#fff;line-height:1.25}
-.lb-nav__client{font-size:11px;text-transform:uppercase;letter-spacing:.14em;color:#64748b}
-.lb-nav__item{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;background:none;border:0;color:#cbd5e1;padding:9px 10px;border-radius:calc(var(--lb-radius) * .7);cursor:pointer;font-size:14px;line-height:1.4}
-.lb-nav__item:hover{background:rgba(255,255,255,.07);color:#fff}
-.lb-nav__item.is-active{background:var(--lb-accent);color:#fff;font-weight:600}
-.lb-nav__num{flex:none;width:22px;height:22px;border-radius:999px;display:grid;place-items:center;font-size:11px;font-weight:700;background:rgba(255,255,255,.12)}
-.lb-nav__item.is-done .lb-nav__num{background:#22c55e;color:#04240f}
-.lb-nav__progress{margin-top:auto;padding-top:16px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#64748b}
-.lb-nav__bar{height:4px;border-radius:999px;background:rgba(255,255,255,.14);margin-top:8px;overflow:hidden}
-.lb-nav__bar span{display:block;height:100%;width:0;background:var(--lb-accent);transition:width .3s ease}
-
-.lb-main{background:#f1f5f9;padding:0 0 80px}
-.lb-topbar{display:none;position:sticky;top:0;z-index:20;align-items:center;gap:10px;background:#0f172a;color:#fff;padding:10px 14px}
-.lb-topbar button{background:rgba(255,255,255,.12);border:0;color:#fff;border-radius:8px;padding:7px 10px;cursor:pointer}
-
-.lb-screen{display:none;max-width:820px;margin:0 auto;padding:44px 24px 0}
-.lb-screen.is-active{display:block;animation:lb-in .25s ease}
-@keyframes lb-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-.lb-screen__head{margin-bottom:26px;padding-bottom:18px;border-bottom:1px solid var(--lb-line)}
-.lb-screen__kicker{font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--lb-accent)}
-.lb-screen__head h1{font-size:34px;margin-top:8px}
-.lb-block{margin:0 0 var(--lb-gap)}
-
-.lb-cover{padding-top:0}
-.lb-cover__inner{background:var(--lb-surface);border-radius:var(--lb-radius);padding:48px 40px;margin-top:44px;box-shadow:0 1px 2px rgba(15,23,42,.06)}
-.lb-cover__kicker{font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--lb-accent)}
-.lb-cover h1{font-size:40px;margin:10px 0 0}
-.lb-cover__sub{color:var(--lb-muted);font-size:19px;margin:10px 0 0}
-.lb-cover__media{margin:26px 0}
-.lb-cover__media img{border-radius:var(--lb-radius)}
-.lb-cover__summary{margin-top:22px}
-.lb-outcomes{margin-top:26px;border-left:3px solid var(--lb-accent);padding-left:18px}
-.lb-outcomes h2{font-size:14px;text-transform:uppercase;letter-spacing:.12em;color:var(--lb-muted)}
-.lb-outcomes ul{margin:10px 0 0;padding-left:18px}
-
-.lb-h2{font-size:26px;margin:34px 0 12px}
-.lb-h3{font-size:20px;margin:26px 0 10px}
-.lb-prose p{margin:0 0 14px}
+/** Estilo de cada bloque. Lo comparten el OVA, la presentación y el editor. */
+export function blocksCss(): string {
+  return `
+.lb-h2{display:flex;align-items:center;gap:14px;font-size:1.65em;font-weight:800;color:var(--lb-accent-dark);margin:.4em 0 .55em}
+.lb-h2__mark{flex:none;width:34px;height:34px;border-radius:10px;background:var(--lb-tint-2);position:relative}
+.lb-h2__mark::after{content:"";position:absolute;inset:10px;border-radius:4px;background:var(--lb-accent)}
+.lb-h3{font-size:1.22em;font-weight:800;color:var(--lb-text);margin:.6em 0 .4em}
+.lb-prose{color:color-mix(in srgb,var(--lb-text) 82%,#fff)}
+.lb-prose p{margin:0 0 1em}
 .lb-prose p:last-child{margin-bottom:0}
-.lb-statement{font-family:var(--lb-heading);font-size:24px;line-height:1.4;font-weight:700;margin:30px 0;text-align:center}
-.lb-statement--b{text-align:left;border-left:4px solid var(--lb-accent);padding-left:18px}
-.lb-statement--c{background:var(--lb-accent);color:#fff;border-radius:var(--lb-radius);padding:28px 26px}
-.lb-note{border-radius:var(--lb-radius);padding:18px 20px;margin:22px 0;border-left:4px solid var(--lb-accent);background:var(--lb-surface)}
-.lb-note--warning{border-left-color:#f59e0b;background:#fffbeb}
-.lb-note--success{border-left-color:#10b981;background:#ecfdf5}
-.lb-note--example{border-left-color:#64748b;background:#f8fafc}
-.lb-note__title{font-family:var(--lb-heading);font-weight:800;font-size:13px;text-transform:uppercase;letter-spacing:.1em;margin-bottom:6px}
-.lb-list{margin:0 0 18px;padding-left:22px}
-.lb-list--check{list-style:none;padding-left:0}
-.lb-list--check li{position:relative;padding-left:28px;margin-bottom:8px}
-.lb-list--check li::before{content:"";position:absolute;left:0;top:7px;width:16px;height:16px;border:2px solid var(--lb-accent);border-radius:4px}
-.lb-tablewrap{overflow-x:auto;margin:20px 0}
-.lb-table{width:100%;border-collapse:collapse;background:var(--lb-surface);border-radius:var(--lb-radius);overflow:hidden;font-size:15px}
-.lb-table th,.lb-table td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--lb-line)}
-.lb-table th{background:#f8fafc;font-family:var(--lb-heading);font-size:12px;text-transform:uppercase;letter-spacing:.08em}
-.lb-quote{margin:26px 0;padding:0 0 0 20px;border-left:3px solid var(--lb-accent);font-size:19px;font-style:italic;color:var(--lb-muted)}
-.lb-quote cite{display:block;margin-top:10px;font-size:13px;font-style:normal;color:#94a3b8}
-.lb-figure{margin:24px 0}
-.lb-figure img{border-radius:var(--lb-radius)}
-.lb-figure figcaption{font-size:13px;color:var(--lb-muted);margin-top:8px}
-.lb-figure--aside{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:22px;align-items:start}
-.lb-video{margin:24px 0}
-.lb-video iframe,.lb-video video{width:100%;aspect-ratio:16/9;border:0;border-radius:var(--lb-radius);background:#000}
+.lb-prose strong{color:var(--lb-text);font-weight:700}
 
-.lb-accordion{margin:22px 0;display:grid;gap:8px}
-.lb-accordion__item{background:var(--lb-surface);border:1px solid var(--lb-line);border-radius:var(--lb-radius);padding:0}
-.lb-accordion__item summary{cursor:pointer;padding:15px 18px;font-family:var(--lb-heading);font-weight:700;list-style:none}
+.lb-statement{font-family:var(--lb-heading);font-size:1.6em;line-height:1.38;font-weight:700;text-align:center;color:var(--lb-text);padding:.5em 0}
+.lb-statement--a span{display:block;position:relative;padding:.7em 0}
+.lb-statement--a span::before,.lb-statement--a span::after{content:"";display:block;width:64px;height:4px;border-radius:4px;background:var(--lb-accent);margin:0 auto}
+.lb-statement--a span::before{margin-bottom:.7em}
+.lb-statement--a span::after{margin-top:.7em;background:var(--lb-hl)}
+.lb-statement--b{text-align:left;border-left:6px solid var(--lb-accent);padding:.3em 0 .3em 26px;font-size:1.45em}
+.lb-statement--c{background:linear-gradient(120deg,var(--lb-accent-dark),var(--lb-accent));color:#fff;border-radius:var(--lb-radius);padding:1.4em 1.3em;text-align:left;position:relative;overflow:hidden}
+.lb-statement--c::after{content:"";position:absolute;right:-60px;bottom:-80px;width:220px;height:220px;border-radius:999px;background:rgba(255,255,255,.08)}
+
+.lb-note{display:flex;gap:16px;align-items:flex-start;border-radius:var(--lb-radius);padding:20px 22px;background:var(--lb-tint);border:1px solid color-mix(in srgb,var(--lb-accent) 18%,#fff)}
+.lb-note__icon{flex:none;width:40px;height:40px;border-radius:999px;display:grid;place-items:center;background:var(--lb-accent);color:#fff}
+.lb-note__body{min-width:0;flex:1}
+.lb-note__title{font-family:var(--lb-heading);font-weight:800;font-size:.78em;text-transform:uppercase;letter-spacing:.12em;color:var(--lb-accent-dark);margin:6px 0 6px}
+.lb-note--warning{background:#fff8e6;border-color:#fde7ad}
+.lb-note--warning .lb-note__icon{background:#e59a00}
+.lb-note--warning .lb-note__title{color:#8a5a00}
+.lb-note--success{background:#ecfbf3;border-color:#bfeed4}
+.lb-note--success .lb-note__icon{background:#109e5c}
+.lb-note--success .lb-note__title{color:#0b6b3f}
+.lb-note--example{background:var(--lb-soft);border-color:var(--lb-line)}
+.lb-note--example .lb-note__icon{background:var(--lb-hl);color:#1f2937}
+.lb-note--example .lb-note__title{color:var(--lb-muted)}
+
+.lb-list{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.lb-list li{display:flex;gap:14px;align-items:flex-start}
+.lb-list__b{flex:none;width:9px;height:9px;border-radius:999px;background:var(--lb-accent);margin-top:.62em}
+.lb-list__n{flex:none;width:30px;height:30px;border-radius:999px;display:grid;place-items:center;background:var(--lb-accent);color:#fff;font-weight:800;font-size:.82em;font-family:var(--lb-heading);margin-top:.05em}
+.lb-list__c{flex:none;width:26px;height:26px;border-radius:8px;display:grid;place-items:center;background:var(--lb-tint-2);color:var(--lb-accent-dark);margin-top:.1em}
+.lb-list__c .lb-i{width:15px;height:15px}
+
+.lb-tablewrap{overflow-x:auto;border-radius:var(--lb-radius);box-shadow:var(--lb-shadow)}
+.lb-table{width:100%;border-collapse:collapse;background:var(--lb-surface);font-size:.92em}
+.lb-table th,.lb-table td{text-align:left;padding:14px 18px;vertical-align:top}
+.lb-table th{background:var(--lb-accent-dark);color:#fff;font-family:var(--lb-heading);font-size:.8em;text-transform:uppercase;letter-spacing:.08em}
+.lb-table tbody tr:nth-child(even) td{background:var(--lb-soft)}
+.lb-table td:first-child{font-weight:700;color:var(--lb-accent-dark);width:34%}
+
+.lb-quote{margin:0;display:flex;gap:18px;align-items:flex-start;font-family:var(--lb-heading);font-size:1.28em;line-height:1.5;font-weight:600;color:var(--lb-text)}
+.lb-quote__mark{flex:none;color:var(--lb-accent);opacity:.9;margin-top:.1em}
+.lb-quote cite{display:block;margin-top:14px;font-family:var(--lb-body);font-size:.68em;font-style:normal;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--lb-muted)}
+
+.lb-figure,.lb-video{margin:0}
+.lb-figure__frame{position:relative;border-radius:calc(var(--lb-radius) + 4px);overflow:hidden;background:var(--lb-soft);box-shadow:var(--lb-shadow)}
+.lb-figure__frame::after{content:"";position:absolute;left:0;right:0;bottom:0;height:5px;background:var(--lb-stripe)}
+.lb-figure__frame img{width:100%}
+.lb-figure figcaption,.lb-video figcaption{font-size:.8em;color:var(--lb-muted);margin-top:12px;text-align:center;font-style:italic}
+.lb-figure--aside{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.9fr);gap:40px;align-items:center}
+.lb-arch{position:relative;padding:18px}
+.lb-arch img{border-radius:999px 999px 18px 18px;aspect-ratio:4/5;object-fit:cover;width:100%;box-shadow:var(--lb-shadow)}
+.lb-deco{position:absolute;pointer-events:none}
+.lb-deco--ring{left:0;top:0;width:30px;height:30px;border-radius:999px;border:3px solid var(--lb-accent)}
+.lb-deco--tri{right:4px;top:10px;width:0;height:0;border-left:14px solid transparent;border-right:14px solid transparent;border-bottom:24px solid color-mix(in srgb,var(--lb-accent) 55%,#fff)}
+.lb-deco--dot{right:10px;bottom:6px;width:26px;height:26px;border-radius:999px;background:var(--lb-hl)}
+.lb-video iframe,.lb-video video{width:100%;aspect-ratio:16/9;border:0;display:block;background:#000}
+
+.lb-accordion{border-top:1px solid var(--lb-line)}
+.lb-accordion__item{border-bottom:1px solid var(--lb-line)}
+.lb-accordion__item summary{cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px 4px;font-family:var(--lb-heading);font-weight:700;font-size:1.02em;list-style:none;color:var(--lb-text)}
 .lb-accordion__item summary::-webkit-details-marker{display:none}
-.lb-accordion__item summary::after{content:"+";float:right;color:var(--lb-accent);font-weight:800}
-.lb-accordion__item[open] summary::after{content:"–"}
-.lb-accordion__item .lb-prose{padding:0 18px 16px}
+.lb-accordion__item summary:hover{color:var(--lb-accent-dark)}
+.lb-accordion__sign{flex:none;width:32px;height:32px;border-radius:999px;display:grid;place-items:center;background:var(--lb-tint-2);color:var(--lb-accent-dark);transition:transform .25s ease,background .25s}
+.lb-accordion__item[open] .lb-accordion__sign{transform:rotate(45deg);background:var(--lb-accent);color:#fff}
+.lb-accordion__body{padding:0 4px 22px}
+.lb-accordion__media{border-radius:var(--lb-radius);margin-bottom:14px}
 
-.lb-tabs{margin:22px 0;background:var(--lb-surface);border:1px solid var(--lb-line);border-radius:var(--lb-radius);overflow:hidden}
-.lb-tabs__bar{display:flex;flex-wrap:wrap;gap:2px;background:#f8fafc;border-bottom:1px solid var(--lb-line);padding:6px}
-.lb-tabs__tab{border:0;background:none;padding:9px 14px;border-radius:calc(var(--lb-radius) * .6);cursor:pointer;font-weight:600;font-size:14px;color:var(--lb-muted)}
-.lb-tabs__tab.is-active{background:var(--lb-accent);color:#fff}
-.lb-tabs__panel{display:none;padding:20px}
-.lb-tabs__panel.is-active{display:block}
-.lb-tabs__media{border-radius:var(--lb-radius);margin-bottom:14px}
+.lb-tabs{background:var(--lb-surface);border-radius:calc(var(--lb-radius) + 4px);box-shadow:var(--lb-shadow);overflow:hidden}
+.lb-tabs__bar{display:flex;flex-wrap:wrap;border-bottom:1px solid var(--lb-line);padding:0 10px}
+.lb-tabs__tab{border:0;background:none;padding:16px 16px 14px;cursor:pointer;font-family:var(--lb-heading);font-weight:700;font-size:.9em;color:var(--lb-muted);border-bottom:3px solid transparent;margin-bottom:-1px}
+.lb-tabs__tab:hover{color:var(--lb-text)}
+.lb-tabs__tab.is-active{color:var(--lb-accent-dark);border-bottom-color:var(--lb-accent)}
+.lb-tabs__panel{display:none;padding:26px 28px}
+.lb-tabs__panel.is-active{display:block;animation:lb-fade .3s ease}
+.lb-tabs__media{border-radius:var(--lb-radius);margin-bottom:16px}
 
-.lb-process{margin:22px 0;background:var(--lb-surface);border:1px solid var(--lb-line);border-radius:var(--lb-radius);padding:20px}
-.lb-process__rail{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
-.lb-process__dot{width:32px;height:32px;border-radius:999px;border:2px solid var(--lb-line);background:#fff;color:var(--lb-muted);font-weight:800;cursor:pointer}
-.lb-process__dot.is-active{background:var(--lb-accent);border-color:var(--lb-accent);color:#fff}
-.lb-process__panel{display:none}
-.lb-process__panel.is-active{display:block}
-.lb-process__label{font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--lb-accent)}
-.lb-process__panel h4{font-size:19px;margin:6px 0 10px}
-.lb-process__nav{display:flex;gap:8px;margin-top:16px}
+.lb-process{background:var(--lb-surface);border-radius:calc(var(--lb-radius) + 4px);box-shadow:var(--lb-shadow);padding:24px 18px 26px;position:relative;overflow:hidden}
+.lb-process::before{content:"";position:absolute;left:0;right:0;top:0;height:5px;background:var(--lb-stripe)}
+.lb-process__rail{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin:6px 0 18px}
+.lb-process__dot{width:34px;height:34px;border-radius:999px;border:2px solid var(--lb-line);background:#fff;color:var(--lb-muted);font-weight:800;cursor:pointer;font-size:.82em;transition:all .2s}
+.lb-process__dot.is-active{background:var(--lb-accent);border-color:var(--lb-accent);color:#fff;transform:scale(1.08)}
+.lb-process__stage{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:10px;align-items:center}
+.lb-process__arrow{width:44px;height:44px;border-radius:999px;border:0;background:var(--lb-tint-2);color:var(--lb-accent-dark);display:grid;place-items:center;cursor:pointer;transition:background .2s}
+.lb-process__arrow:hover{background:var(--lb-accent);color:#fff}
+.lb-process__panel{display:none;text-align:center;padding:4px 10px}
+.lb-process__panel.is-active{display:block;animation:lb-fade .3s ease}
+.lb-process__panel .lb-prose{text-align:left}
+.lb-process__label{font-size:.72em;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--lb-accent)}
+.lb-process__panel h4{font-size:1.3em;margin:8px 0 14px;color:var(--lb-text)}
+.lb-process__media{border-radius:var(--lb-radius);margin:0 auto 14px;max-height:260px;object-fit:cover}
 
-.lb-timeline{list-style:none;margin:22px 0;padding:0 0 0 22px;border-left:2px solid var(--lb-line)}
-.lb-timeline li{position:relative;padding:0 0 22px 20px}
-.lb-timeline li::before{content:"";position:absolute;left:-29px;top:6px;width:12px;height:12px;border-radius:999px;background:var(--lb-accent);border:3px solid #f1f5f9}
-.lb-timeline__date{font-size:12px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--lb-accent)}
-.lb-timeline__body h4{font-size:18px;margin:4px 0 6px}
+.lb-timeline{list-style:none;margin:0;padding:0;position:relative}
+.lb-timeline::before{content:"";position:absolute;left:11px;top:6px;bottom:6px;width:2px;background:linear-gradient(var(--lb-accent),var(--lb-hl))}
+.lb-timeline li{position:relative;padding:0 0 26px 46px}
+.lb-timeline li:last-child{padding-bottom:0}
+.lb-timeline__dot{position:absolute;left:3px;top:4px;width:18px;height:18px;border-radius:999px;background:#fff;border:4px solid var(--lb-accent)}
+.lb-timeline__date{display:inline-block;font-size:.72em;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--lb-accent-dark);background:var(--lb-tint-2);border-radius:999px;padding:3px 10px}
+.lb-timeline__body h4{font-size:1.12em;margin:8px 0 6px}
 
-.lb-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin:22px 0}
-.lb-card{position:relative;min-height:150px;border:0;padding:0;background:none;cursor:pointer;perspective:900px}
-.lb-card__face{position:absolute;inset:0;display:grid;place-items:center;padding:18px;text-align:center;border-radius:var(--lb-radius);backface-visibility:hidden;transition:transform .45s;font-weight:600}
-.lb-card__face--front{background:var(--lb-surface);border:1px solid var(--lb-line)}
-.lb-card__face--back{background:var(--lb-accent);color:#fff;transform:rotateY(180deg)}
+.lb-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px}
+.lb-card{position:relative;min-height:190px;border:0;padding:0;background:none;cursor:pointer;perspective:1000px;text-align:center}
+.lb-card__face{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:22px;border-radius:calc(var(--lb-radius) + 4px);backface-visibility:hidden;-webkit-backface-visibility:hidden;transition:transform .55s cubic-bezier(.2,.7,.2,1);font-weight:600;line-height:1.45}
+.lb-card__face--front{background:var(--lb-surface);box-shadow:var(--lb-shadow);border-top:5px solid var(--lb-accent)}
+.lb-card__face--front img{max-height:80px;width:auto;border-radius:10px}
+.lb-card__face--front .lb-card__text{font-family:var(--lb-heading);font-weight:800;font-size:1.02em;color:var(--lb-text)}
+.lb-card__hint{display:inline-flex;align-items:center;gap:6px;font-size:.7em;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--lb-accent)}
+.lb-card__face--back{background:linear-gradient(140deg,var(--lb-accent-dark),var(--lb-accent));color:#fff;transform:rotateY(180deg);font-size:.92em;font-weight:500}
 .lb-card.is-flipped .lb-card__face--front{transform:rotateY(-180deg)}
 .lb-card.is-flipped .lb-card__face--back{transform:rotateY(0)}
 
-.lb-sorting{margin:22px 0;background:var(--lb-surface);border:1px solid var(--lb-line);border-radius:var(--lb-radius);padding:18px}
-.lb-sorting__pool{display:flex;flex-wrap:wrap;gap:8px;min-height:44px;padding:8px;border:1px dashed var(--lb-line);border-radius:var(--lb-radius)}
-.lb-chip{border:1px solid var(--lb-line);background:#f8fafc;border-radius:999px;padding:7px 14px;cursor:pointer;font-size:14px}
+.lb-sorting{background:var(--lb-surface);border-radius:calc(var(--lb-radius) + 4px);box-shadow:var(--lb-shadow);padding:24px}
+.lb-sorting__hint{display:flex;align-items:center;gap:8px;font-size:.82em;color:var(--lb-muted);margin-bottom:12px}
+.lb-sorting__pool{display:flex;flex-wrap:wrap;gap:8px;min-height:52px;padding:12px;border:2px dashed var(--lb-line);border-radius:var(--lb-radius);background:var(--lb-soft)}
+.lb-chip{border:1px solid var(--lb-line);background:#fff;border-radius:999px;padding:8px 16px;cursor:pointer;font-size:.88em;font-weight:600;box-shadow:0 1px 2px rgba(15,23,42,.06);transition:transform .15s}
+.lb-chip:hover{transform:translateY(-1px);border-color:var(--lb-accent)}
 .lb-chip.is-ok{border-color:#10b981;background:#ecfdf5}
 .lb-chip.is-bad{border-color:#ef4444;background:#fef2f2}
-.lb-sorting__piles{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:12px}
-.lb-pile{border:1px solid var(--lb-line);border-radius:var(--lb-radius);padding:10px}
-.lb-pile.is-target{border-color:var(--lb-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--lb-accent) 25%,transparent)}
-.lb-pile__title{font-family:var(--lb-heading);font-weight:800;font-size:13px;margin-bottom:8px}
-.lb-pile__drop{display:flex;flex-wrap:wrap;gap:6px;min-height:40px}
-.lb-sorting__foot{display:flex;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap}
+.lb-sorting__piles{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-top:14px}
+.lb-pile{border:1px solid var(--lb-line);border-radius:var(--lb-radius);padding:12px;background:#fff;cursor:pointer;transition:box-shadow .2s,border-color .2s}
+.lb-pile.is-target{border-color:var(--lb-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--lb-accent) 22%,transparent)}
+.lb-pile__title{font-family:var(--lb-heading);font-weight:800;font-size:.8em;text-transform:uppercase;letter-spacing:.08em;color:var(--lb-accent-dark);margin-bottom:10px}
+.lb-pile__drop{display:flex;flex-wrap:wrap;gap:6px;min-height:46px}
+.lb-sorting__foot{display:flex;align-items:center;gap:10px;margin-top:16px;flex-wrap:wrap}
 
-.lb-check{margin:26px 0;background:var(--lb-surface);border:1px solid var(--lb-line);border-radius:var(--lb-radius);padding:22px}
-.lb-check__tag{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--lb-accent)}
-.lb-check__prompt{font-family:var(--lb-heading);font-size:19px;font-weight:700;margin:8px 0 16px}
-.lb-options{display:grid;gap:8px}
-.lb-option{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--lb-line);border-radius:var(--lb-radius);padding:12px 14px;cursor:pointer}
-.lb-option:hover{border-color:var(--lb-accent)}
+.lb-check{background:var(--lb-surface);border-radius:calc(var(--lb-radius) + 4px);box-shadow:var(--lb-shadow);padding:30px 30px 26px;position:relative;overflow:hidden}
+.lb-check::before{content:"";position:absolute;left:0;right:0;top:0;height:5px;background:var(--lb-stripe)}
+.lb-check__tag{display:inline-flex;align-items:center;gap:8px;font-size:.7em;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--lb-accent)}
+.lb-check__tag .lb-i{width:15px;height:15px}
+.lb-check__prompt{font-family:var(--lb-heading);font-size:1.2em;font-weight:700;line-height:1.42;margin:12px 0 20px;color:var(--lb-text)}
+.lb-options{display:grid;gap:10px}
+.lb-option{display:flex;gap:14px;align-items:flex-start;border:1.5px solid var(--lb-line);border-radius:var(--lb-radius);padding:14px 16px;cursor:pointer;transition:border-color .15s,background .15s}
+.lb-option:hover{border-color:var(--lb-accent);background:var(--lb-tint)}
+.lb-option input{position:absolute;opacity:0;pointer-events:none}
+.lb-option__mark{flex:none;width:22px;height:22px;border:2px solid #b8c0cc;margin-top:.12em;display:grid;place-items:center;transition:all .15s}
+.lb-option__mark--radio{border-radius:999px}
+.lb-option__mark--checkbox{border-radius:6px}
+.lb-option input:checked + .lb-option__mark{border-color:var(--lb-accent);background:var(--lb-accent);box-shadow:inset 0 0 0 4px #fff}
+.lb-option input:focus-visible + .lb-option__mark{outline:3px solid color-mix(in srgb,var(--lb-accent) 45%,transparent)}
+.lb-option__text{flex:1;min-width:0}
 .lb-option.is-ok{border-color:#10b981;background:#ecfdf5}
 .lb-option.is-bad{border-color:#ef4444;background:#fef2f2}
-.lb-option__fb{display:block;width:100%;font-size:13px;color:var(--lb-muted);margin-top:6px}
-.lb-match__row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,220px);gap:10px;align-items:center;margin-bottom:8px}
-.lb-match__select,.lb-input{border:1px solid var(--lb-line);border-radius:calc(var(--lb-radius) * .7);padding:10px 12px;font-size:15px;width:100%;background:#fff;color:inherit}
-.lb-check__foot{display:flex;align-items:center;gap:10px;margin-top:16px;flex-wrap:wrap}
-.lb-feedback{font-size:14px;font-weight:600}
+.lb-option__fb{display:block;width:100%;font-size:.86em;color:var(--lb-muted);margin-top:6px}
+.lb-match__row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,240px);gap:12px;align-items:center;margin-bottom:10px;padding:10px 14px;border-radius:var(--lb-radius);background:var(--lb-soft)}
+.lb-match__left{font-weight:600}
+.lb-match__select,.lb-input{border:1.5px solid var(--lb-line);border-radius:calc(var(--lb-radius) * .7);padding:11px 13px;font-size:.92em;width:100%;background:#fff;color:inherit;font-family:inherit}
+.lb-check__foot{display:flex;align-items:center;gap:12px;margin-top:20px;flex-wrap:wrap}
+.lb-feedback{font-size:.9em;font-weight:700}
 .lb-feedback.is-ok{color:#047857}
 .lb-feedback.is-bad{color:#b91c1c}
 
-.lb-continue{margin:28px 0;text-align:center}
-.lb-continue__hint{font-size:13px;color:var(--lb-muted);margin-top:8px}
-.lb-rule{border:0;border-top:1px solid var(--lb-line);margin:30px 0}
-.lb-space{height:26px}
+.lb-continue{text-align:center}
+.lb-continue__btn{width:100%;border:0;background:var(--lb-accent);color:#fff;font-family:var(--lb-heading);font-weight:800;letter-spacing:.16em;text-transform:uppercase;font-size:.85em;padding:20px;border-radius:var(--lb-radius);cursor:pointer;transition:background .2s,transform .2s}
+.lb-continue__btn:hover{background:var(--lb-accent-dark)}
+.lb-continue__hint{font-size:.82em;color:var(--lb-muted);margin-top:10px}
+.lb-rule{border:0;height:4px;width:80px;border-radius:4px;background:var(--lb-stripe);margin:10px auto}
+.lb-space{height:20px}
 
-.lb-btn{background:var(--lb-accent);color:#fff;border:0;border-radius:calc(var(--lb-radius) * .7);padding:11px 20px;font-weight:700;cursor:pointer}
+.lb-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:var(--lb-accent);color:#fff;border:0;border-radius:999px;padding:12px 24px;font-weight:800;font-size:.86em;letter-spacing:.04em;cursor:pointer;transition:background .2s,transform .15s}
 .lb-btn:hover{background:var(--lb-accent-dark)}
-.lb-btn--ghost{background:transparent;color:var(--lb-muted);border:1px solid var(--lb-line)}
-.lb-btn--ghost:hover{background:#f1f5f9;color:var(--lb-text)}
-.lb-btn--lg{padding:14px 30px;font-size:17px;margin-top:26px}
-.lb-btn[disabled]{opacity:.5;cursor:not-allowed}
-
-.lb-foot{max-width:820px;margin:44px auto 0;padding:22px 24px 0;border-top:1px solid var(--lb-line);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
-.lb-foot__note{font-size:12px;color:#94a3b8}
-
-@media (max-width:900px){
-  .lb-app{grid-template-columns:minmax(0,1fr)}
-  .lb-topbar{display:flex}
-  .lb-nav{position:fixed;inset:0 auto 0 0;width:280px;transform:translateX(-100%);transition:transform .25s;z-index:30}
-  .lb-nav.is-open{transform:none}
-  .lb-screen{padding:24px 18px 0}
-  .lb-cover__inner{padding:30px 22px;margin-top:20px}
-  .lb-cover h1{font-size:30px}
-  .lb-screen__head h1{font-size:26px}
-  .lb-figure--aside{grid-template-columns:minmax(0,1fr)}
+.lb-btn:active{transform:translateY(1px)}
+.lb-btn--ghost{background:transparent;color:var(--lb-muted);border:1.5px solid var(--lb-line)}
+.lb-btn--ghost:hover{background:var(--lb-soft);color:var(--lb-text)}
+.lb-btn[disabled]{opacity:.45;cursor:not-allowed}
+@keyframes lb-fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (max-width:760px){
+  .lb-figure--aside{grid-template-columns:minmax(0,1fr);gap:18px}
   .lb-match__row{grid-template-columns:minmax(0,1fr)}
+  .lb-check{padding:24px 18px 20px}
+  .lb-process__stage{grid-template-columns:minmax(0,1fr)}
+  .lb-process__arrow{display:none}
+}
+`
+}
+
+/**
+ * Hoja completa del OVA tipo Rise. El editor la usa también para pintar cada
+ * bloque suelto, por eso los bloques no dependen del armazón de lección.
+ */
+export function ovaCss(directives: LbDirectives): string {
+  return brandVars(directives) + blocksCss() + riseCss()
+}
+
+function riseCss(): string {
+  return `
+body{background:#fff}
+.lb-app{display:grid;grid-template-columns:340px minmax(0,1fr);min-height:100vh;transition:grid-template-columns .3s ease}
+.lb-app.is-collapsed{grid-template-columns:0 minmax(0,1fr)}
+.lb-app.is-collapsed .lb-nav{visibility:hidden}
+
+/* Índice lateral */
+.lb-nav{position:sticky;top:0;height:100vh;overflow-y:auto;background:#f4f5f8;border-right:1px solid var(--lb-line);display:flex;flex-direction:column}
+.lb-nav__hero{position:relative;padding:26px 24px 22px;color:#fff;background:linear-gradient(150deg,var(--lb-accent-dark),var(--lb-accent));overflow:hidden;flex:none}
+.lb-nav__hero>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.lb-nav__hero.has-media::before{content:"";position:absolute;inset:0;z-index:1;background:linear-gradient(180deg,rgba(10,16,30,.35),rgba(10,16,30,.82))}
+.lb-nav__hero>*:not(img){position:relative;z-index:2}
+.lb-nav__brand{display:flex;align-items:center;gap:10px;margin-bottom:18px}
+.lb-nav__brand img{max-height:30px;width:auto}
+.lb-nav__client{font-size:.62em;text-transform:uppercase;letter-spacing:.16em;opacity:.85;font-weight:700}
+.lb-nav__title{font-family:var(--lb-heading);font-weight:800;font-size:1.12em;line-height:1.25}
+.lb-nav__progress{margin-top:16px;font-size:.62em;font-weight:800;letter-spacing:.16em;text-transform:uppercase}
+.lb-nav__bar{height:6px;border-radius:999px;background:rgba(255,255,255,.28);margin-top:8px;overflow:hidden}
+.lb-nav__bar span{display:block;height:100%;width:0;background:#fff;border-radius:999px;transition:width .4s ease}
+.lb-nav__list{display:flex;flex-direction:column}
+.lb-nav__item{position:relative;display:flex;gap:12px;align-items:flex-start;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--lb-line);color:var(--lb-text);padding:16px 22px 16px 24px;cursor:pointer;font-size:.86em;line-height:1.4;transition:background .2s}
+.lb-nav__item:hover{background:#fff}
+.lb-nav__item.is-active{background:#fff;font-weight:700}
+.lb-nav__item.is-active::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--lb-accent)}
+.lb-nav__label{flex:1;min-width:0}
+.lb-nav__kicker{display:block;font-size:.72em;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--lb-muted);margin-bottom:3px}
+.lb-status{flex:none;width:20px;height:20px;border-radius:999px;border:2px solid #c3cad5;display:grid;place-items:center;margin-top:2px;transition:all .25s;background:#fff}
+.lb-status .lb-i{width:12px;height:12px;opacity:0;color:#fff;stroke-width:3}
+.is-done>.lb-status,.is-done .lb-status{background:var(--lb-accent);border-color:var(--lb-accent)}
+.is-done>.lb-status .lb-i,.is-done .lb-status .lb-i{opacity:1}
+.lb-nav__foot{margin-top:auto;padding:18px 24px;font-size:.7em;color:var(--lb-muted)}
+
+.lb-main{position:relative;min-width:0;background:#fff}
+.lb-toggle{position:fixed;z-index:25;top:14px;margin-left:14px;width:40px;height:40px;border-radius:12px;border:0;background:rgba(255,255,255,.92);color:var(--lb-text);display:grid;place-items:center;cursor:pointer;box-shadow:0 2px 10px rgba(15,23,42,.18)}
+
+.lb-screen{display:none}
+.lb-screen.is-active{display:block;animation:lb-fade .35s ease}
+.lb-col{max-width:820px;margin:0 auto;padding:0 40px}
+.lb-block{padding:calc(var(--lb-gap) * .5) 0}
+.lb-block--first{padding-top:calc(var(--lb-gap) * 1.6)}
+
+/* Bandas a todo el ancho: lo que Rise llama bloques de impacto */
+.lb-block--band{padding:calc(var(--lb-gap) * 1.7) 0;margin:calc(var(--lb-gap) * .6) 0;background:linear-gradient(120deg,var(--lb-accent-dark),var(--lb-accent));position:relative;overflow:hidden}
+.lb-block--band::before{content:"";position:absolute;left:-80px;bottom:-120px;width:300px;height:300px;border-radius:999px;background:rgba(255,255,255,.07)}
+.lb-block--band .lb-statement--c{background:none;padding:0;border-radius:0;font-size:1.5em;position:relative}
+.lb-block--band .lb-statement--c::after{display:none}
+.lb-block--soft{padding:calc(var(--lb-gap) * 1.4) 0;margin:calc(var(--lb-gap) * .6) 0;background:var(--lb-soft)}
+.lb-block--wide .lb-col{max-width:1040px}
+
+/* Portada */
+.lb-cover__hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;min-height:86vh;gap:24px;padding:40px 0 40px 8vw;position:relative;overflow:hidden}
+.lb-cover__text{position:relative;z-index:2;max-width:620px}
+.lb-cover__kicker{display:inline-flex;align-items:center;gap:10px;font-size:.72em;font-weight:800;letter-spacing:.18em;text-transform:uppercase;color:var(--lb-accent)}
+.lb-cover__kicker::before{content:"";width:28px;height:3px;border-radius:3px;background:var(--lb-hl)}
+.lb-cover h1{font-size:clamp(2.2em,4.4vw,3.5em);font-weight:800;margin:16px 0 0;color:var(--lb-text)}
+.lb-cover__sub{color:var(--lb-muted);font-size:1.15em;margin:16px 0 0}
+.lb-cover__start{margin-top:34px;display:inline-flex;align-items:center;gap:10px;border:0;cursor:pointer;background:var(--lb-accent);color:#fff;border-radius:999px;padding:16px 34px;font-family:var(--lb-heading);font-weight:800;font-size:.8em;letter-spacing:.16em;text-transform:uppercase;box-shadow:0 12px 24px -12px color-mix(in srgb,var(--lb-accent) 80%,transparent);transition:transform .2s,background .2s}
+.lb-cover__start:hover{background:var(--lb-accent-dark);transform:translateY(-2px)}
+.lb-cover__meta{display:flex;gap:18px;flex-wrap:wrap;margin-top:22px;font-size:.8em;color:var(--lb-muted)}
+.lb-cover__meta b{color:var(--lb-text)}
+.lb-cover__art{position:relative;height:100%;min-height:440px}
+.lb-cover__blob{position:absolute;inset:0 -6vw 0 0;border-radius:52% 0 0 48% / 60% 0 0 40%;overflow:hidden;background:linear-gradient(150deg,var(--lb-accent),var(--lb-accent-dark))}
+.lb-cover__blob img{width:100%;height:100%;object-fit:cover}
+.lb-cover__blob.is-empty::before{content:"";position:absolute;width:62%;aspect-ratio:1;border-radius:999px;left:12%;top:16%;background:rgba(255,255,255,.1)}
+.lb-cover__blob.is-empty::after{content:"";position:absolute;width:34%;aspect-ratio:1;border-radius:999px;right:12%;bottom:10%;background:color-mix(in srgb,var(--lb-hl) 80%,transparent)}
+.lb-cover__dots{position:absolute;left:-28px;bottom:14%;width:84px;height:84px;background-image:radial-gradient(var(--lb-hl) 2.4px,transparent 2.6px);background-size:14px 14px;z-index:2}
+.lb-cover__ring{position:absolute;left:-10px;top:12%;width:46px;height:46px;border-radius:999px;border:4px solid var(--lb-accent);z-index:2;background:#fff}
+.lb-cover__body{padding:20px 0 90px}
+.lb-cover__summary{font-size:1.06em}
+.lb-outcomes{margin-top:40px;background:var(--lb-soft);border-radius:calc(var(--lb-radius) + 4px);padding:28px 30px}
+.lb-outcomes h2{font-size:.74em;text-transform:uppercase;letter-spacing:.16em;color:var(--lb-accent-dark);margin-bottom:16px}
+.lb-outcomes ul{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.lb-outcomes li{display:flex;gap:12px;align-items:flex-start}
+.lb-outcomes li .lb-list__c{background:var(--lb-accent);color:#fff}
+.lb-toc{margin-top:44px}
+.lb-toc h2{font-size:.74em;text-transform:uppercase;letter-spacing:.16em;color:var(--lb-muted);margin-bottom:10px}
+.lb-toc__row{display:flex;align-items:center;gap:16px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--lb-line);background:none;padding:18px 6px;cursor:pointer;transition:background .2s,padding .2s}
+.lb-toc__row:hover{background:var(--lb-soft);padding-left:14px}
+.lb-toc__n{flex:none;font-family:var(--lb-heading);font-weight:800;font-size:.8em;color:var(--lb-accent);width:26px}
+.lb-toc__t{flex:1;min-width:0;font-weight:600}
+
+/* Lección */
+.lb-lesson__hero{position:relative;background:linear-gradient(160deg,var(--lb-accent-dark) 10%,var(--lb-accent));color:#fff;padding:96px 0 120px;overflow:hidden;text-align:center}
+.lb-lesson__hero>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.22;mix-blend-mode:luminosity}
+.lb-lesson__hero .lb-col{position:relative;z-index:2}
+.lb-lesson__kicker{display:inline-flex;align-items:center;gap:12px;font-size:.72em;font-weight:800;letter-spacing:.22em;text-transform:uppercase;opacity:.92}
+.lb-lesson__num{font-family:var(--lb-heading);font-size:2.6em;font-weight:300;line-height:1;color:var(--lb-hl);letter-spacing:0}
+.lb-lesson__hero h1{font-size:clamp(1.9em,3.6vw,2.9em);font-weight:800;margin:18px auto 0;max-width:760px}
+.lb-lesson__stripe{width:150px;height:5px;margin:28px auto 0;border-radius:5px;background:var(--lb-stripe)}
+.lb-lesson__wave{position:absolute;left:0;right:0;bottom:-1px;width:100%;height:80px;display:block;z-index:1}
+.lb-lesson__circle{position:absolute;right:-90px;top:-90px;width:300px;height:300px;border-radius:999px;background:rgba(255,255,255,.06)}
+
+/* Cierre de lección */
+.lb-next{padding:calc(var(--lb-gap) * 1.6) 0 100px}
+.lb-next__card{display:flex;align-items:center;gap:20px;width:100%;text-align:left;border:0;cursor:pointer;border-radius:calc(var(--lb-radius) + 6px);background:linear-gradient(120deg,var(--lb-accent-dark),var(--lb-accent));color:#fff;padding:26px 28px;box-shadow:var(--lb-shadow);transition:transform .2s}
+.lb-next__card:hover{transform:translateY(-2px)}
+.lb-next__card small{display:block;font-size:.66em;font-weight:800;letter-spacing:.18em;text-transform:uppercase;opacity:.85;margin-bottom:4px}
+.lb-next__card strong{font-family:var(--lb-heading);font-size:1.15em;line-height:1.3}
+.lb-next__card .lb-next__go{margin-left:auto;flex:none;width:46px;height:46px;border-radius:999px;background:rgba(255,255,255,.16);display:grid;place-items:center}
+.lb-next__hint{color:var(--lb-muted);margin:0 0 16px;text-align:center;font-size:.95em}
+.lb-next__back{display:inline-flex;align-items:center;gap:6px;margin-top:16px;border:0;background:none;color:var(--lb-muted);cursor:pointer;font-size:.86em;font-weight:700}
+.lb-next__back:hover{color:var(--lb-text)}
+.lb-next__end{text-align:center;padding:34px 20px;border-radius:calc(var(--lb-radius) + 6px);background:var(--lb-soft)}
+.lb-next__end strong{display:block;font-family:var(--lb-heading);font-size:1.3em;margin:10px 0 6px}
+.lb-next__badge{width:58px;height:58px;border-radius:999px;margin:0 auto;background:var(--lb-accent);color:#fff;display:grid;place-items:center}
+.lb-next__badge .lb-i{width:28px;height:28px;stroke-width:3}
+.lb-footnote{font-size:.72em;color:#94a3b8;text-align:center;padding:0 20px 30px}
+
+@media (max-width:980px){
+  .lb-app,.lb-app.is-collapsed{grid-template-columns:minmax(0,1fr)}
+  .lb-nav{position:fixed;inset:0 auto 0 0;width:320px;max-width:88vw;transform:translateX(-100%);transition:transform .3s ease;z-index:30;visibility:visible !important}
+  .lb-nav.is-open{transform:none;box-shadow:0 0 40px rgba(15,23,42,.3)}
+  .lb-cover__hero{grid-template-columns:minmax(0,1fr);padding:84px 24px 20px;min-height:0}
+  .lb-cover__art{min-height:260px;order:-1}
+  .lb-cover__blob{inset:0;border-radius:calc(var(--lb-radius) + 10px)}
+  .lb-cover__dots,.lb-cover__ring{display:none}
+  .lb-col{padding:0 22px}
+  .lb-lesson__hero{padding:84px 0 96px}
 }
 @media print{
-  .lb-nav,.lb-topbar,.lb-check__foot,.lb-process__nav,.lb-sorting__foot{display:none}
+  .lb-nav,.lb-toggle,.lb-check__foot,.lb-process__arrow,.lb-sorting__foot,.lb-next{display:none}
+  .lb-app{display:block}
   .lb-screen{display:block !important;page-break-after:always}
   .lb-tabs__panel,.lb-process__panel{display:block !important}
 }
 `
 }
 
-/** JS del reproductor. Sin dependencias: navegación, interacciones y progreso. */
-function playerScript(mode: LbRenderMode, completion: LbDirectives['exports']['completion']): string {
-  const scorm = mode === 'scorm'
+// ── JavaScript ───────────────────────────────────────────────────────────────
+
+/**
+ * Interacciones de los bloques: pestañas, proceso, tarjetas, clasificación y
+ * comprobaciones. No sabe nada de navegación: avisa con eventos al documento
+ * (`lb:pass` cuando se acierta una comprobación, `lb:continue` cuando se pulsa
+ * «Continuar») y cada puesta en página decide qué hacer con ellos.
+ */
+export function widgetsScript(): string {
   return `
 (function(){
-  var screens = Array.prototype.slice.call(document.querySelectorAll('.lb-screen'));
-  var navItems = Array.prototype.slice.call(document.querySelectorAll('.lb-nav__item'));
-  var visited = {};
-  var checksTotal = document.querySelectorAll('.lb-check').length;
-  var checksPassed = {};
-  var completed = false;
-
-  function setProgress(){
-    var done = Object.keys(visited).length;
-    var pct = screens.length ? Math.round(done / screens.length * 100) : 0;
-    var bar = document.querySelector('.lb-nav__bar span');
-    var label = document.querySelector('.lb-nav__progress b');
-    if (bar) bar.style.width = pct + '%';
-    if (label) label.textContent = pct + '%';
-    maybeComplete();
-  }
-
-  function maybeComplete(){
-    if (completed) return;
-    var rule = ${JSON.stringify(completion)};
-    var ok = false;
-    if (rule === 'immediate') ok = true;
-    else if (rule === 'checks-passed') ok = checksTotal === 0 ? Object.keys(visited).length === screens.length : Object.keys(checksPassed).length >= checksTotal;
-    else ok = Object.keys(visited).length === screens.length;
-    if (!ok) return;
-    completed = true;
-    if (window.LBSCORM) window.LBSCORM.complete();
-  }
-
-  function show(index){
-    if (index < 0 || index >= screens.length) return;
-    screens.forEach(function(screen, i){ screen.classList.toggle('is-active', i === index); });
-    navItems.forEach(function(item, i){ item.classList.toggle('is-active', i === index); });
-    visited[index] = true;
-    var item = navItems[index];
-    if (item) item.classList.add('is-done');
-    setProgress();
-    var nav = document.querySelector('.lb-nav');
-    if (nav) nav.classList.remove('is-open');
-    window.scrollTo({ top: 0, behavior: 'auto' });
-    if (window.LBSCORM) window.LBSCORM.bookmark(String(index));
-  }
-
-  navItems.forEach(function(item, i){ item.addEventListener('click', function(){ show(i); }); });
-  document.addEventListener('click', function(event){
-    var go = event.target.closest('[data-go]');
-    if (go) show(parseInt(go.getAttribute('data-go'), 10));
-    var toggle = event.target.closest('[data-nav-toggle]');
-    if (toggle) {
-      var nav = document.querySelector('.lb-nav');
-      if (nav) nav.classList.toggle('is-open');
-    }
-  });
+  function emit(name, detail){ document.dispatchEvent(new CustomEvent(name, { detail: detail })); }
 
   // ── Pestañas ──
   document.querySelectorAll('[data-lb="tabs"]').forEach(function(root){
@@ -611,7 +778,7 @@ function playerScript(mode: LbRenderMode, completion: LbDirectives['exports']['c
       if (selected) selected.style.outline = '2px solid var(--lb-accent)';
     }
     root.querySelectorAll('.lb-chip').forEach(function(chip){
-      chip.addEventListener('click', function(){ select(chip); });
+      chip.addEventListener('click', function(event){ event.stopPropagation(); select(chip); });
     });
     root.querySelectorAll('.lb-pile').forEach(function(pile){
       pile.addEventListener('click', function(){
@@ -664,7 +831,7 @@ function playerScript(mode: LbRenderMode, completion: LbDirectives['exports']['c
         feedback.textContent = message;
         feedback.className = 'lb-feedback ' + (ok ? 'is-ok' : 'is-bad');
       }
-      if (ok) { checksPassed[index] = true; maybeComplete(); }
+      if (ok) { root.setAttribute('data-passed', '1'); emit('lb:pass', { index: index, root: root }); }
       if (submit) submit.hidden = true;
       if (retry) retry.hidden = false;
     }
@@ -728,19 +895,196 @@ function playerScript(mode: LbRenderMode, completion: LbDirectives['exports']['c
 
   // ── Continuar ──
   document.querySelectorAll('[data-lb="continue"]').forEach(function(root){
-    var button = root.querySelector('.lb-btn');
-    if (!button) return;
-    button.addEventListener('click', function(){
-      var screen = root.closest('.lb-screen');
-      var index = screens.indexOf(screen);
-      show(index + 1);
-    });
+    var button = root.querySelector('button');
+    if (button) button.addEventListener('click', function(){ emit('lb:continue', { root: root }); });
   });
+})();
+`
+}
+
+/** Navegación del OVA tipo Rise: índice, avance y finalización. */
+function riseScript(mode: LbRenderMode, completion: LbDirectives['exports']['completion']): string {
+  const scorm = mode === 'scorm'
+  return `
+(function(){
+  var app = document.querySelector('.lb-app');
+  var screens = Array.prototype.slice.call(document.querySelectorAll('.lb-screen'));
+  var navItems = Array.prototype.slice.call(document.querySelectorAll('.lb-nav__item'));
+  var visited = {};
+  var checksTotal = document.querySelectorAll('.lb-check').length;
+  var checksPassed = {};
+  var completed = false;
+  var current = 0;
+
+  function setProgress(){
+    var done = Object.keys(visited).length;
+    var pct = screens.length ? Math.round(done / screens.length * 100) : 0;
+    var bar = document.querySelector('.lb-nav__bar span');
+    var label = document.querySelector('.lb-nav__progress b');
+    if (bar) bar.style.width = pct + '%';
+    if (label) label.textContent = pct + '%';
+    maybeComplete();
+  }
+
+  function maybeComplete(){
+    if (completed) return;
+    var rule = ${JSON.stringify(completion)};
+    var ok = false;
+    if (rule === 'immediate') ok = true;
+    else if (rule === 'checks-passed') ok = checksTotal === 0 ? Object.keys(visited).length === screens.length : Object.keys(checksPassed).length >= checksTotal;
+    else ok = Object.keys(visited).length === screens.length;
+    if (!ok) return;
+    completed = true;
+    if (window.LBSCORM) window.LBSCORM.complete();
+  }
+
+  function mark(index){
+    visited[index] = true;
+    if (navItems[index]) navItems[index].classList.add('is-done');
+    document.querySelectorAll('[data-toc="' + index + '"]').forEach(function(row){ row.classList.add('is-done'); });
+  }
+
+  function show(index){
+    if (index < 0 || index >= screens.length) return;
+    current = index;
+    screens.forEach(function(screen, i){ screen.classList.toggle('is-active', i === index); });
+    navItems.forEach(function(item, i){ item.classList.toggle('is-active', i === index); });
+    mark(index);
+    setProgress();
+    var nav = document.querySelector('.lb-nav');
+    if (nav) nav.classList.remove('is-open');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    if (window.LBSCORM) window.LBSCORM.bookmark(String(index));
+  }
+
+  navItems.forEach(function(item, i){ item.addEventListener('click', function(){ show(i); }); });
+  document.addEventListener('click', function(event){
+    var go = event.target.closest('[data-go]');
+    if (go) show(parseInt(go.getAttribute('data-go'), 10));
+    var toggle = event.target.closest('[data-nav-toggle]');
+    if (toggle) {
+      var nav = document.querySelector('.lb-nav');
+      if (window.matchMedia('(max-width:980px)').matches) { if (nav) nav.classList.toggle('is-open'); }
+      else if (app) app.classList.toggle('is-collapsed');
+    }
+  });
+  document.addEventListener('lb:pass', function(event){ checksPassed[event.detail.index] = true; maybeComplete(); });
+  document.addEventListener('lb:continue', function(){ show(current + 1); });
 
   ${scorm ? 'var resume = window.LBSCORM ? window.LBSCORM.start() : ""; show(resume ? parseInt(resume, 10) || 0 : 0);' : 'show(0);'}
   ${scorm ? "window.addEventListener('beforeunload', function(){ if (window.LBSCORM) window.LBSCORM.finish(); });" : ''}
 })();
 `
+}
+
+// ── Documento tipo Rise ──────────────────────────────────────────────────────
+
+const WAVE = `<svg class="lb-lesson__wave" viewBox="0 0 1440 80" preserveAspectRatio="none" aria-hidden="true"><path d="M0 46c160-34 320-40 480-18s300 44 480 30 320-52 480-40v62H0z" fill="#fff"/><path d="M0 62c200-26 380-26 560-6s340 24 520 6 260-30 360-26v44H0z" fill="#fff" opacity=".45"/></svg>`
+
+/** Bloques que se pintan como banda a todo el ancho o con más ancho. */
+function rowClass(block: LbBlock): string {
+  if (block.type === 'statement' && block.variant === 'c') return ' lb-block--band'
+  if (block.type === 'quote') return ' lb-block--soft'
+  if (block.type === 'image' && block.variant !== 'aside') return ' lb-block--wide'
+  if (block.type === 'video' || block.type === 'flashcards' || block.type === 'sorting') return ' lb-block--wide'
+  return ''
+}
+
+/**
+ * El título sin el rótulo que ya pone el diseño: «Lección 5 · Las cinco
+ * fuerzas» se muestra «Las cinco fuerzas» bajo el antetítulo «Lección 5».
+ */
+export function cleanTitle(title: unknown, label: string): string {
+  const text = String(title ?? '').trim()
+  const words = [label, 'Lección', 'Leccion', 'Tema', 'Unidad', 'Módulo', 'Modulo', 'Momento', 'Sesión']
+    .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('|')
+  const stripped = text.replace(new RegExp(`^(?:${words})\\s*\\d+\\s*[·:.\\-–—]\\s*`, 'i'), '')
+  return stripped || text
+}
+
+/** «Lección» → «Lecciones», «Tema» → «Temas». */
+export function plural(label: string, count: number): string {
+  if (count === 1) return label
+  return /[aeiouáéíóú]$/i.test(label) ? `${label}s` : `${label.replace(/ó(n)$/i, 'o$1')}es`
+}
+
+function renderRiseCover(content: LbContent, meta: LbRenderMeta, label: string): string {
+  const cover = content.cover || {}
+  const outcomes = cover.outcomes || []
+  const lessons = content.lessons || []
+  const art = cover.media?.url
+    ? `<div class="lb-cover__blob">${mediaTag(cover.media)}</div>`
+    : '<div class="lb-cover__blob is-empty"></div>'
+  return `<section class="lb-screen lb-cover" data-screen="0" id="lb-screen-0" data-lb-anchor="cover">
+    <div class="lb-cover__hero">
+      <div class="lb-cover__text">
+        ${cover.kicker || meta.course ? `<div class="lb-cover__kicker">${inline(cover.kicker || meta.course)}</div>` : ''}
+        <h1>${inline(cover.title || meta.title)}</h1>
+        ${cover.subtitle || meta.subtitle ? `<p class="lb-cover__sub">${inline(cover.subtitle || meta.subtitle)}</p>` : ''}
+        <button type="button" class="lb-cover__start" data-go="1">Comenzar ${ICON.right}</button>
+        ${lessons.length ? `<div class="lb-cover__meta"><span><b>${lessons.length}</b> ${escapeHtml(plural(label, lessons.length).toLowerCase())}</span></div>` : ''}
+      </div>
+      <div class="lb-cover__art">${art}<i class="lb-cover__ring"></i><i class="lb-cover__dots"></i></div>
+    </div>
+    <div class="lb-cover__body"><div class="lb-col">
+      ${cover.summary ? `<div class="lb-prose lb-cover__summary">${prose(cover.summary)}</div>` : ''}
+      ${outcomes.length
+        ? `<div class="lb-outcomes"><h2>Lo que lograrás</h2><ul>${outcomes.map((outcome) => `<li><span class="lb-list__c">${ICON.check}</span><span>${inline(outcome)}</span></li>`).join('')}</ul></div>`
+        : ''}
+      ${lessons.length
+        ? `<div class="lb-toc"><h2>Contenido</h2>${lessons
+            .map(
+              (lesson, i) =>
+                `<button type="button" class="lb-toc__row" data-go="${i + 1}" data-toc="${i + 1}"><span class="lb-toc__n">${String(i + 1).padStart(2, '0')}</span><span class="lb-toc__t">${inline(cleanTitle(lesson.title, label))}</span><span class="lb-status">${ICON.check}</span></button>`
+            )
+            .join('')}</div>`
+        : ''}
+    </div></div>
+  </section>`
+}
+
+function renderRiseLesson(content: LbContent, index: number, label: string): string {
+  const lessons = content.lessons
+  const lesson = lessons[index]
+  const n = index + 1
+  // La primera imagen de la lección da textura a su cabecera.
+  const firstImage = lesson.blocks.find((block) => block.type === 'image' && block.media?.url)?.media
+  // Un «Continuar» al final sobra: la tarjeta de la lección siguiente hace lo
+  // mismo. Su pista, si la tiene, se queda como entrada de esa tarjeta.
+  const last = lesson.blocks[lesson.blocks.length - 1]
+  const trailing = last?.type === 'continue' ? last : null
+  const body = trailing ? lesson.blocks.slice(0, -1) : lesson.blocks
+  const rows = body
+    .map((block, j) => {
+      const inner = renderBlock(block, j)
+      if (!inner) return ''
+      const cls = rowClass(block) + (j === 0 ? ' lb-block--first' : '')
+      return `<div class="lb-block lb-block--${escapeHtml(block.type)}${cls}" data-lb-anchor="block:${escapeHtml(block.id || '')}"><div class="lb-col">${inner}</div></div>`
+    })
+    .join('')
+  const next = lessons[index + 1]
+  const ending = next
+    ? `<button type="button" class="lb-next__card" data-go="${n + 1}"><span><small>Siguiente · ${escapeHtml(label)} ${n + 1}</small><strong>${inline(cleanTitle(next.title, label))}</strong></span><span class="lb-next__go">${ICON.right}</span></button>`
+    : `<div class="lb-next__end"><div class="lb-next__badge">${ICON.check}</div><strong>Terminaste el recorrido</strong><span class="lb-prose">Puedes volver a cualquier ${escapeHtml(label.toLowerCase())} desde el índice.</span></div>`
+  return `<section class="lb-screen lb-lesson" data-screen="${n}" id="lb-screen-${n}" data-lb-anchor="lesson:${escapeHtml(lesson.id)}">
+    <header class="lb-lesson__hero">
+      ${firstImage ? mediaTag(firstImage) : ''}
+      <i class="lb-lesson__circle"></i>
+      <div class="lb-col">
+        <div class="lb-lesson__kicker"><span class="lb-lesson__num">${n}</span><span>${escapeHtml(label)} ${n} de ${lessons.length}</span></div>
+        <h1>${inline(cleanTitle(lesson.title, label))}</h1>
+        <div class="lb-lesson__stripe"></div>
+      </div>
+      ${WAVE}
+    </header>
+    ${rows}
+    <div class="lb-next"><div class="lb-col">
+      ${trailing?.caption ? `<p class="lb-next__hint">${inline(trailing.caption)}</p>` : ''}
+      ${ending}
+      <button type="button" class="lb-next__back" data-go="${index}">${ICON.left} ${index === 0 ? 'Volver a la portada' : 'Lección anterior'}</button>
+    </div></div>
+  </section>`
 }
 
 export function renderOvaHtml(options: {
@@ -749,38 +1093,26 @@ export function renderOvaHtml(options: {
   directives: LbDirectives
   mode: LbRenderMode
 }): string {
+  if (options.content.layout === 'slides') return renderOvaSlidesHtml(options)
   const { meta, content, directives, mode } = options
   const lessons = content.lessons || []
   const label = directives.instructional.lessonLabel
+  const cover = content.cover || {}
 
   const nav = [
-    `<button type="button" class="lb-nav__item is-active"><span class="lb-nav__num">0</span><span>Portada</span></button>`,
+    `<button type="button" class="lb-nav__item is-active"><span class="lb-nav__label"><span class="lb-nav__kicker">Inicio</span>Portada</span><span class="lb-status">${ICON.check}</span></button>`,
     ...lessons.map(
       (lesson, i) =>
-        `<button type="button" class="lb-nav__item"><span class="lb-nav__num">${i + 1}</span><span>${escapeHtml(lesson.title)}</span></button>`
+        `<button type="button" class="lb-nav__item"><span class="lb-nav__label"><span class="lb-nav__kicker">${escapeHtml(label)} ${i + 1}</span>${escapeHtml(cleanTitle(lesson.title, label))}</span><span class="lb-status">${ICON.check}</span></button>`
     ),
   ].join('')
 
-  const screens = [
-    renderCover(content, meta),
-    ...lessons.map(
-      (lesson, i) => `<section class="lb-screen" data-screen="${i + 1}" id="lb-screen-${i + 1}" data-lb-anchor="lesson:${escapeHtml(lesson.id)}">
-        <header class="lb-screen__head">
-          <div class="lb-screen__kicker">${escapeHtml(label)} ${i + 1}</div>
-          <h1>${inline(lesson.title)}</h1>
-        </header>
-        ${lesson.blocks.map((block, j) => `<div class="lb-block" data-lb-anchor="block:${escapeHtml(block.id || '')}">${renderBlock(block, j)}</div>`).join('')}
-        <div class="lb-foot">
-          ${i > 0 ? `<button type="button" class="lb-btn lb-btn--ghost" data-go="${i}">Anterior</button>` : '<span></span>'}
-          ${i + 1 < lessons.length ? `<button type="button" class="lb-btn" data-go="${i + 2}">Siguiente</button>` : '<span class="lb-foot__note">Fin de la unidad</span>'}
-        </div>
-      </section>`
-    ),
-  ].join('')
+  const screens = [renderRiseCover(content, meta, label), ...lessons.map((_, i) => renderRiseLesson(content, i, label))].join('')
 
-  const docTitle = content.cover?.title || meta.title
+  const docTitle = cover.title || meta.title
   const scormShim = mode === 'scorm' ? '<script src="scorm-api.js"></script>' : ''
   const noindex = mode === 'public' ? '' : '<meta name="robots" content="noindex">'
+  const heroMedia = cover.media?.url ? mediaTag(cover.media) : ''
 
   return `<!DOCTYPE html>
 <html lang="es">
@@ -789,33 +1121,32 @@ export function renderOvaHtml(options: {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(docTitle)}</title>
 ${noindex}
-<meta name="description" content="${escapeHtml(content.cover?.summary || meta.subtitle || '')}">
+<meta name="description" content="${escapeHtml(cover.summary || meta.subtitle || '')}">
 <style>${ovaCss(directives)}</style>
 </head>
 <body>
-<div class="lb-topbar">
-  <button type="button" data-nav-toggle aria-label="Abrir el índice">☰ Índice</button>
-  <strong>${escapeHtml(docTitle)}</strong>
-</div>
 <div class="lb-app">
   <nav class="lb-nav" aria-label="Índice del objeto de aprendizaje">
-    <div class="lb-nav__brand">
-      ${directives.graphic.logoUrl ? `<img src="${escapeHtml(directives.graphic.logoUrl)}" alt="${escapeHtml(meta.workspaceName)}">` : ''}
-      <div>
+    <div class="lb-nav__hero${heroMedia ? ' has-media' : ''}">
+      ${heroMedia}
+      <div class="lb-nav__brand">
+        ${directives.graphic.logoUrl ? `<img src="${escapeHtml(directives.graphic.logoUrl)}" alt="${escapeHtml(meta.workspaceName)}">` : ''}
         <div class="lb-nav__client">${escapeHtml(meta.workspaceName)}</div>
-        <div class="lb-nav__title">${escapeHtml(meta.course || docTitle)}</div>
       </div>
+      <div class="lb-nav__title">${escapeHtml(docTitle)}</div>
+      <div class="lb-nav__progress"><b>0%</b> completado<div class="lb-nav__bar"><span></span></div></div>
     </div>
-    ${nav}
-    <div class="lb-nav__progress">Avance <b>0%</b><div class="lb-nav__bar"><span></span></div></div>
+    <div class="lb-nav__list">${nav}</div>
+    ${directives.graphic.footerText ? `<div class="lb-nav__foot">${escapeHtml(directives.graphic.footerText)}</div>` : ''}
   </nav>
   <main class="lb-main">
+    <button type="button" class="lb-toggle" data-nav-toggle aria-label="Mostrar u ocultar el índice">${ICON.menu}</button>
     ${screens}
-    ${directives.graphic.footerText ? `<div class="lb-foot"><span class="lb-foot__note">${escapeHtml(directives.graphic.footerText)}</span></div>` : ''}
   </main>
 </div>
 ${scormShim}
-<script>${playerScript(mode, directives.exports.completion)}</script>
+<script>${widgetsScript()}</script>
+<script>${riseScript(mode, directives.exports.completion)}</script>
 </body>
 </html>`
 }

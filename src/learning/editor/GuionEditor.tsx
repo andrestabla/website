@@ -14,8 +14,9 @@
 import { useMemo, useState } from 'react'
 import {
   ChevronDown, ChevronUp, Copy, GripVertical, Plus, Trash2, AlertTriangle, Image as ImageIcon,
-  MessageSquare, Pencil, Eye,
+  MessageSquare, Pencil, Eye, Rows3, Presentation,
 } from 'lucide-react'
+import { Segmented } from '../ui'
 import { BlockPreview } from './BlockPreview'
 import {
   LB_BLOCK_SPECS, defaultVariant, newId,
@@ -319,6 +320,22 @@ function CoverEditor({
   return (
     <div className="max-w-2xl space-y-4">
       <h3 className="text-lb-lg font-black tracking-tight">Portada</h3>
+      <div className="text-lb-sm">
+        <span className="mb-1 block font-semibold text-slate-600">Diseño del recurso</span>
+        <Segmented
+          items={[
+            { key: 'rise', label: 'Lecciones (tipo Rise)', icon: Rows3 },
+            { key: 'slides', label: 'Presentación por pantallas', icon: Presentation },
+          ]}
+          value={content.layout === 'slides' ? 'slides' : 'rise'}
+          onChange={(layout) => onChange({ ...content, layout: layout === 'slides' ? 'slides' : undefined })}
+        />
+        <p className="mt-1.5 text-lb-xs text-slate-500">
+          {content.layout === 'slides'
+            ? 'Pantallas 16:9 con menú, ayuda, pestañas de tema y flechas. Cada título y cada interacción abre su pantalla.'
+            : 'Lecciones que se leen hacia abajo, con índice lateral y avance.'}
+        </p>
+      </div>
       <label className="block text-lb-sm">
         <span className="mb-1 block font-semibold text-slate-600">Antetítulo</span>
         <input value={cover.kicker || ''} onChange={(e) => patch({ kicker: e.target.value })} className={inputCls} placeholder="Nombre del curso o de la unidad" />

@@ -101,7 +101,10 @@ export function keepMedia(kind: string, previous: LbResourceContent, next: LbRes
       }
       break
     }
-    default: break
+    default:
+      // El diseño (Rise o presentación) lo elige quien produce, no la IA.
+      if (before.layout && !after.layout) after.layout = before.layout
+      break
   }
   if (before.cover?.media && after.cover && !after.cover.media) after.cover.media = before.cover.media
   return after as LbResourceContent

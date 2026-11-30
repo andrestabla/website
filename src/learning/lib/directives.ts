@@ -26,6 +26,8 @@ export type LbGraphicDirectives = {
   surface: string
   text: string
   muted: string
+  /** Color de resalte: botones de inicio, marcas de avance, filetes de portada. */
+  highlight: string
   headingFont: string
   bodyFont: string
   logoUrl?: string
@@ -91,6 +93,7 @@ export const LB_DEFAULT_DIRECTIVES: LbDirectives = {
     surface: '#ffffff',
     text: '#0f172a',
     muted: '#475569',
+    highlight: '#f5b301',
     headingFont: 'Montserrat, system-ui, sans-serif',
     bodyFont: 'system-ui, -apple-system, Segoe UI, sans-serif',
     footerText: '',
@@ -201,6 +204,7 @@ export function sanitizeDirectives(value: unknown): LbDirectives {
       surface: color(rawGraphic.surface, base.graphic.surface),
       text: color(rawGraphic.text, base.graphic.text),
       muted: color(rawGraphic.muted, base.graphic.muted),
+      highlight: color(rawGraphic.highlight, base.graphic.highlight),
       headingFont: str(rawGraphic.headingFont, 200) || base.graphic.headingFont,
       bodyFont: str(rawGraphic.bodyFont, 200) || base.graphic.bodyFont,
       logoUrl: url(rawGraphic.logoUrl),
