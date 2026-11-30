@@ -142,7 +142,9 @@ export function renderBlock(block: LbBlock, index: number): string {
 
     case 'note': {
       const variant = block.variant || 'info'
-      return `<aside class="lb-note lb-note--${escapeHtml(variant)}">
+      // La escena o las notas del caso se leen como una ficha manuscrita pegada a la pantalla.
+      const scene = /\b(caso|escena)\b/i.test(String(block.caption || '')) ? ' lb-note--case' : ''
+      return `<aside class="lb-note lb-note--${escapeHtml(variant)}${scene}">
         <span class="lb-note__icon">${NOTE_ICON[variant] || ICON.info}</span>
         <div class="lb-note__body">
           <div class="lb-note__title">${block.caption ? inline(block.caption) : NOTE_LABEL[variant] || 'Nota'}</div>
@@ -171,8 +173,14 @@ export function renderBlock(block: LbBlock, index: number): string {
       const head = headers.filter(Boolean).length
         ? `<thead><tr>${headers.map((cell) => `<th>${inline(cell)}</th>`).join('')}</tr></thead>`
         : ''
+      // Con más de dos encabezados, la descripción trae el resto de las columnas separadas por «|».
+      const extra = Math.max(1, headers.filter(Boolean).length - 1)
       const body = items(block)
-        .map((item) => `<tr><td>${inline(item.title)}</td><td>${inline(item.description)}</td></tr>`)
+        .map((item) => {
+          const rest = String(item.description || '').split('|').map((cell) => cell.trim())
+          const cells = extra > 1 ? Array.from({ length: extra }, (_, i) => (i === extra - 1 ? rest.slice(i).join(' | ') : rest[i] || '')) : [String(item.description || '')]
+          return `<tr><td>${inline(item.title)}</td>${cells.map((cell) => `<td>${inline(cell)}</td>`).join('')}</tr>`
+        })
         .join('')
       return `<div class="lb-tablewrap"><table class="lb-table">${head}<tbody>${body}</tbody></table></div>`
     }
@@ -415,6 +423,10 @@ export function blocksCss(): string {
 .lb-statement--c::after{content:"";position:absolute;right:-60px;bottom:-80px;width:220px;height:220px;border-radius:999px;background:rgba(255,255,255,.08)}
 
 .lb-note{display:flex;gap:16px;align-items:flex-start;border-radius:var(--lb-radius);padding:20px 22px;background:var(--lb-tint);border:1px solid color-mix(in srgb,var(--lb-accent) 18%,#fff)}
+.lb-note--case{position:relative;background:color-mix(in srgb,var(--lb-hl) 22%,#fffdf6);border:0;border-radius:4px;transform:rotate(-.6deg);box-shadow:0 14px 28px -18px rgba(15,23,42,.45)}
+.lb-note--case::before{content:"";position:absolute;left:50%;top:-9px;width:90px;height:20px;transform:translateX(-50%) rotate(2deg);background:color-mix(in srgb,var(--lb-hl) 55%,transparent);border-radius:2px}
+.lb-note--case .lb-note__icon{display:none}
+.lb-note--case .lb-note__title{font-family:"Caveat","Segoe Print","Bradley Hand","Comic Neue",cursive;font-size:1.45em;font-weight:700;color:var(--lb-accent-dark);letter-spacing:0;text-transform:none}
 .lb-note__icon{flex:none;width:40px;height:40px;border-radius:999px;display:grid;place-items:center;background:var(--lb-accent);color:#fff}
 .lb-note__body{min-width:0;flex:1}
 .lb-note__title{font-family:var(--lb-heading);font-weight:800;font-size:.78em;text-transform:uppercase;letter-spacing:.12em;color:var(--lb-accent-dark);margin:6px 0 6px}

@@ -19,7 +19,7 @@ import { OFFICE_CSS, officeToHtml } from './lb-office.js'
 import { lbComments, newReviewToken, usersByIds } from './lb-store.js'
 import { readStored, resourceFolder, type LbBucket } from './lb-storage.js'
 import { docToDocx } from './lb-doc-docx.js'
-import { guionToPptx } from './lb-doc-pptx.js'
+import { guionToPptx, imageSize } from './lb-doc-pptx.js'
 import type { LbDirectives } from '../../src/learning/lib/directives.js'
 import { docIsEmpty, docText, docUnits, isDoc, renderDocHtml, type LbDocNode } from '../../src/learning/lib/doc.js'
 import {
@@ -142,6 +142,22 @@ export function guionAsSlides(stage: LbDocStage, kind?: string): boolean {
   return stage === 'GUION' && (kind === 'OVA' || kind === 'INTERACTIVE')
 }
 
+/**
+ * El logo del workspace para el encabezado del guion en PowerPoint. Solo PNG o
+ * JPEG (PowerPoint no pinta SVG sin su versión de respaldo); si no se puede
+ * traer, el guion sale sin logo.
+ */
+async function fetchLogo(url: string): Promise<Buffer | null> {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(6000) })
+    if (!response.ok) return null
+    const data = Buffer.from(await response.arrayBuffer())
+    return data.length < 3_000_000 && imageSize(data) ? data : null
+  } catch {
+    return null
+  }
+}
+
 export async function saveOnlineVersion(options: {
   resource: { id: string; code: string; title: string; kind?: string; course?: string | null; unit?: string | null }
   workspace: { code: string }
@@ -165,7 +181,10 @@ export async function saveOnlineVersion(options: {
   const pptx = slides
     ? guionToPptx(doc, {
         title: resource.title,
+        code: resource.code,
         kicker: [resource.course, resource.unit].filter(Boolean).join(' · ') || resource.title,
+        footer: graphic?.footerText || '',
+        logo: graphic?.logoUrl ? await fetchLogo(graphic.logoUrl) : null,
         brand: graphic && { accent: graphic.accent, accentDark: graphic.accentDark, highlight: graphic.highlight, text: graphic.text, muted: graphic.muted, font: graphic.headingFont },
       })
     : null

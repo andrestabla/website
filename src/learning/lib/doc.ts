@@ -144,12 +144,25 @@ export function docText(doc: LbDocNode, max = 120_000): string {
   const lines: string[] = []
   const inline = (node: LbDocNode): string =>
     node.type === 'text' ? String(node.text ?? '') : node.type === 'hardBreak' ? '\n' : (node.content || []).map(inline).join('')
-  const walk = (node: LbDocNode, prefix = '') => {
+  // Una celda con varios párrafos o una lista conserva sus partes: en el guion
+  // por pantallas cada elemento de una lista es un elemento del interactivo.
+  const cellText = (node: LbDocNode): string =>
+    (node.content || [])
+      .map((child) => {
+        if (child.type === 'bulletList' || child.type === 'orderedList' || child.type === 'taskList') {
+          return (child.content || []).map((item, i) => `\n  ${child.type === 'orderedList' ? `${i + 1}.` : '•'} ${cellText(item)}`).join('')
+        }
+        return inline(child).trim()
+      })
+      .filter(Boolean)
+      .join(' / ')
+      .trim()
+  const walk =(node: LbDocNode, prefix = '') => {
     switch (node.type) {
       case 'heading': lines.push(`${'#'.repeat(Math.min(4, Number(node.attrs?.level) || 2))} ${inline(node)}`); return
       case 'paragraph': { const text = inline(node).trim(); if (text) lines.push(prefix + text); return }
       case 'listItem': (node.content || []).forEach((child) => walk(child, '- ')); return
-      case 'tableRow': lines.push(`| ${(node.content || []).map((cell) => inline(cell).trim()).join(' | ')} |`); return
+      case 'tableRow': lines.push(`| ${(node.content || []).map((cell) => cellText(cell)).join(' | ')} |`); return
       default: (node.content || []).forEach((child) => walk(child, prefix))
     }
   }

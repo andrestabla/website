@@ -87,6 +87,22 @@ En el texto puedes usar **negrita** y *cursiva*; nada de HTML.
 No inventes cifras, fuentes ni citas que no estén en los insumos.`
 
 /**
+ * Cómo se produce un OVA desde su guion por pantallas: cada pantalla del guion
+ * es una pantalla del OVA, con el mismo título, el mismo texto y el mismo
+ * mecanismo. El motor ya dibuja la portada, el menú, la ayuda y el cierre.
+ */
+const GUION_TO_BLOCKS = `CÓMO PASAR EL GUION AL OVA (una pantalla del guion = una pantalla del OVA)
+- Portada → "cover": title, subtitle (curso y unidad) y summary; los resultados de aprendizaje de la presentación van a "outcomes". Menú, Cómo navegar y Contraportada no se producen: el OVA ya los genera.
+- Cada Sección es una lección: la de «Inicio» (caso o presentación) es la primera; cada «Tema N · …» es una lección con el nombre del tema como "title" (sin «Tema N»); «Cierre» (síntesis y referencias) es la última.
+- Cada pantalla empieza con un bloque "heading" (variant "h2") con su título exacto. Si tiene Instrucción, sigue un "paragraph" con ella. Luego su contenido, en este orden: el Texto en pantalla en "paragraph" (o "list" si son viñetas), el mecanismo en UN solo bloque y el Recuadro al final.
+- Mecanismo → bloque:
+  Expositiva → solo los párrafos · Comparación → "table" (encabezados en "text" separados por " | ", una fila por item: title = primera columna, description = el resto separado por " | ") · Pestañas → "tabs" · Acordeón → "accordion" · Tarjetas → "flashcards" (title = anverso, back = reverso) · Pasos → "process" · Infografía → "process" · Infografía con puntos → "tabs" (un item por punto) · Pregunta y Caso → "check" variant "choice" ("text" = enunciado; items = opciones con "correct" true en la clave y en "feedback" la retroalimentación de acierto en la clave y el descarte más la de error en las demás) · Relacionar → "check" variant "matching" (title = concepto, match = su pareja) · Actividad → "note" variant "example" con caption «Actividad» y la consigna completa en "text" · Video → "video" · Referencias → "list" variant "bulleted", una referencia por item.
+- Elementos «Rótulo — contenido»: el rótulo va a "title" y el contenido a "description" (o "back" en tarjetas), completo.
+- Recuadro → "note": «Escena del caso» y «Notas del caso» variant "example" con ese caption; «¿Sabías que…?» y «Dato interesante» variant "info"; «Ten en cuenta» variant "warning"; «Llévalo a tu aula» variant "success". El caption es el rótulo del recuadro.
+- No produzcas los campos técnicos (Decisión pedagógica, Interacción y estados, Accesibilidad, Fuente, Imagen sugerida): son para el equipo, no para el estudiante.
+- Conserva el texto del guion literal y completo; no resumas ni fusiones pantallas.`
+
+/**
  * Lo que propuso la IA, saneado con el motor de su formato, con el audio, el
  * video y las imágenes que ya existían, y revisado; null si no sirve.
  */
@@ -186,7 +202,8 @@ ${SHAPE}`
         take: 8,
       })
       // Lo que se aprobó para producir es el Guion; si no hay, la Escritura.
-      const guion = await stageDocText(resourceId, workspace, 'GUION').catch(() => '')
+      // El guion por pantallas trae, además del texto, sus campos de producción: cabe más.
+      const guion = await stageDocText(resourceId, workspace, 'GUION', 110_000).catch(() => '')
       const escritura = guion ? '' : await stageDocText(resourceId, workspace, 'TEXTO').catch(() => '')
       if (!sources.length && !guion && !escritura) {
         return res.status(400).json({ ok: false, error: 'Para producir hace falta el Guion, la Escritura o al menos un insumo' })
@@ -199,6 +216,7 @@ ${SHAPE}`
       prompt = `${header}
 
 ${guion ? `GUION APROBADO (fuente principal: produce lo que dice, en su orden y con su texto; adáptalo a la forma del recurso sin cambiar su contenido):\n${guion}\n` : ''}
+${guion && !shape ? `${GUION_TO_BLOCKS}\n` : ''}
 ${escritura ? `ESCRITURA DEL RECURSO (fuente principal de contenido):\n${escritura}\n` : ''}
 ${corpus ? `INSUMOS DEL EXPERTO DISCIPLINAR${guion || escritura ? ' (para completar y verificar)' : ' (única fuente de contenido)'}:\n${corpus}\n` : ''}
 ${text(body.instruction, 2000) ? `INDICACIÓN ADICIONAL:\n${text(body.instruction, 2000)}\n` : ''}
