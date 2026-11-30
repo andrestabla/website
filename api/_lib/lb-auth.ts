@@ -14,7 +14,7 @@
  */
 import { getLiveAdminSession } from './admin-auth.js'
 import { prisma } from './prisma.js'
-import { can, effectiveRole, isLbRole, type LbCapability, type LbRole } from '../../src/learning/lib/roles.js'
+import { can, effectiveRole, normalizeRole, type LbCapability, type LbRole } from '../../src/learning/lib/roles.js'
 
 type VercelRequest = any
 type VercelResponse = any
@@ -43,7 +43,7 @@ export async function roleInWorkspace(session: LbSession, workspaceId: string): 
     where: { workspaceId_userId: { workspaceId, userId: session.userId } },
     select: { role: true },
   })
-  const memberRole = isLbRole(membership?.role) ? membership.role : null
+  const memberRole = normalizeRole(membership?.role)
   return effectiveRole(session.role, memberRole)
 }
 
@@ -60,8 +60,8 @@ export async function visibleWorkspaces(session: LbSession): Promise<Array<{ wor
     orderBy: { workspace: { name: 'asc' } },
   })
   return memberships
-    .filter((membership: any) => membership.workspace && isLbRole(membership.role))
-    .map((membership: any) => ({ workspace: membership.workspace, role: membership.role as LbRole }))
+    .filter((membership: any) => membership.workspace && normalizeRole(membership.role))
+    .map((membership: any) => ({ workspace: membership.workspace, role: normalizeRole(membership.role) as LbRole }))
 }
 
 export type Denial = { ok: false; status: number; error: string }

@@ -49,8 +49,7 @@ export function StageStatusBar({ stage, progress, role, busy, onSet, onOpenNext,
   const writes = canEditStage(role, stage)
   const approves = canApproveStage(role)
   const next = LB_STAGE_KEYS[LB_STAGE_KEYS.indexOf(stage) + 1] as LbStageKey | undefined
-  // El editor de antes escribe en todas: nombrarlo en cada etapa no dice nada.
-  const writers = LB_STAGE_WRITERS[stage].filter((value) => value !== 'EDITOR').map((value) => `el ${LB_ROLE_LABEL[value].toLowerCase()}`)
+  const writers = LB_STAGE_WRITERS[stage].map((value) => `el ${LB_ROLE_LABEL[value].toLowerCase()}`)
   const whoWrites = writers.length > 1 ? `${writers.slice(0, -1).join(', ')} y ${writers[writers.length - 1]}` : writers[0]
 
   return (
