@@ -6,7 +6,7 @@
  * «en revisión» para pedir comentarios; el gestor la aprueba y, con eso, el
  * flujo sigue en la etapa siguiente.
  */
-import { ArrowRight, CheckCircle2, Eye, MessageSquare, RotateCcw, Undo2 } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Copy, Eye, Link2, MessageSquare, RotateCcw, Undo2 } from 'lucide-react'
 import {
   LB_ROLE_LABEL, LB_STAGE_WRITERS, canApproveStage, canEditStage, type LbRole,
 } from '../lib/roles'
@@ -22,13 +22,28 @@ const TONE: Record<LbStageStatus, string> = {
   APROBADA: 'bg-emerald-100 text-emerald-800',
 }
 
-export function StageStatusBar({ stage, progress, role, busy, onSet, onOpenNext }: {
+/**
+ * El enlace de revisión externa del recurso producido: el que reciben
+ * clientes y pares para señalar y comentar la pieza, aunque no esté publicada.
+ */
+export type StageReviewLink = {
+  url: string | null
+  /** Quien puede abrirlo (el gestor); los demás solo lo copian si ya existe. */
+  canOpen: boolean
+  busy: boolean
+  copied: boolean
+  onOpen: () => void
+  onCopy: () => void
+}
+
+export function StageStatusBar({ stage, progress, role, busy, onSet, onOpenNext, review }: {
   stage: LbStageKey
   progress: LbStageProgress | undefined
   role: LbRole
   busy: boolean
   onSet: (status: LbStageStatus) => void
   onOpenNext: (key: LbStageKey) => void
+  review?: StageReviewLink
 }) {
   const status: LbStageStatus = progress?.status ?? 'EN_CURSO'
   const writes = canEditStage(role, stage)
@@ -52,6 +67,15 @@ export function StageStatusBar({ stage, progress, role, busy, onSet, onOpenNext 
       </span>
 
       <div className="flex flex-wrap items-center gap-1.5">
+        {review?.url ? (
+          <Button size="xs" variant="ghost" icon={review.copied ? CheckCircle2 : Copy} onClick={review.onCopy} title="Enlace para que clientes y pares señalen y comenten la pieza">
+            {review.copied ? 'Enlace copiado' : 'Enlace de revisión'}
+          </Button>
+        ) : review?.canOpen ? (
+          <Button size="xs" variant="ghost" icon={Link2} loading={review.busy} onClick={review.onOpen} title="Crea un enlace para que clientes y pares comenten la pieza, aunque no esté publicada">
+            Abrir revisión externa
+          </Button>
+        ) : null}
         {writes && status === 'EN_CURSO' && (
           <Button size="xs" icon={MessageSquare} loading={busy} onClick={() => onSet('EN_REVISION')} title="Avisa que está lista para que otros la miren y comenten">
             Pedir revisión

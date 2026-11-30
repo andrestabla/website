@@ -240,3 +240,11 @@ const UNKNOWN_KIND: LbResourceKindSpec = {
 export function kindSpec(kind: string | null | undefined): LbResourceKindSpec {
   return LB_RESOURCE_KIND_SPECS[kind as LbResourceKind] ?? UNKNOWN_KIND
 }
+
+/**
+ * El nombre del tipo dentro de una frase: «un video», «una lectura
+ * interactiva», pero «un OVA navegable» (las siglas no se ponen en minúscula).
+ */
+export function kindNoun(label: string): string {
+  return /^[A-ZÁÉÍÓÚÑ]{2,}/.test(label) ? label : label.charAt(0).toLowerCase() + label.slice(1)
+}

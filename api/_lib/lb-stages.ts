@@ -19,7 +19,7 @@ import { OFFICE_CSS, officeToHtml } from './lb-office.js'
 import { lbComments, newReviewToken, usersByIds } from './lb-store.js'
 import { readStored, resourceFolder, type LbBucket } from './lb-storage.js'
 import { docToDocx } from './lb-doc-docx.js'
-import { docUnits, renderDocHtml, type LbDocNode } from '../../src/learning/lib/doc.js'
+import { docIsEmpty, docText, docUnits, isDoc, renderDocHtml, type LbDocNode } from '../../src/learning/lib/doc.js'
 import {
   LB_DOC_STAGES, LB_DOC_STAGE_FORMATS, LB_DOC_STAGE_LABEL, stageAnchor, stageFormatOf,
   type LbDocStage, type LbStageDocRow, type LbStageState,
@@ -187,6 +187,24 @@ export async function versionForEditing(
     try { return { doc: JSON.parse(await response.text()) } } catch { return null }
   }
   return { html: await response.text() }
+}
+
+/**
+ * El texto de una etapa para dárselo a la IA: su borrador en línea si lo hay,
+ * o su versión vigente (el JSON del editor o la lectura de un Word subido).
+ */
+export async function stageDocText(
+  resourceId: string,
+  workspace: { id?: string; integrations?: unknown } | null,
+  stage: LbDocStage,
+  max = 60_000
+): Promise<string> {
+  const row = await lbStages().findUnique({ where: { resourceId_stage: { resourceId, stage } } })
+  if (row?.draft && isDoc(row.draft) && !docIsEmpty(row.draft)) return docText(row.draft, max)
+  const live = await stageDocAt(resourceId, stage)
+  const loaded = live ? await versionForEditing(workspace, live) : null
+  if (loaded?.doc) return docText(loaded.doc, max)
+  return (loaded?.html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
 }
 
 /** Borra del almacenamiento lo que subieron estas versiones. */

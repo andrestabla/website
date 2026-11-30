@@ -24,7 +24,7 @@ import { lbComments, loadResource, newReviewToken } from '../_lib/lb-store.js'
 import { resourceFolder, uploadPartKey, workspaceBucket } from '../_lib/lb-storage.js'
 import {
   LbStageError, ensureStage, ingestStageDoc, lbStageDocs, lbStages, removeStageFiles, saveOnlineVersion, stageCommentTally,
-  stageDocAt, stagePage, stageStates, versionForEditing,
+  stageDocAt, stageDocText, stagePage, stageStates, versionForEditing,
 } from '../_lib/lb-stages.js'
 import { LB_DOC_MAX_CHARS, docIsEmpty, docText, isDoc } from '../../src/learning/lib/doc.js'
 import { finishWriting, writingPrompt } from '../_lib/lb-writing.js'
@@ -259,16 +259,7 @@ async function api(req: VercelRequest, res: VercelResponse) {
     ])
     const current = isDoc(body.doc) ? docText(body.doc, 80_000) : ''
     // El guion parte de la Escritura: su borrador, o su última versión.
-    let escritura = ''
-    if (stage === 'GUION') {
-      const textoRow = await lbStages().findUnique({ where: { resourceId_stage: { resourceId, stage: 'TEXTO' } } })
-      if (textoRow?.draft && isDoc(textoRow.draft)) escritura = docText(textoRow.draft, 60_000)
-      else {
-        const textoLive = await stageDocAt(resourceId, 'TEXTO')
-        const loadedDoc = textoLive ? await versionForEditing(workspace, textoLive) : null
-        escritura = loadedDoc?.doc ? docText(loadedDoc.doc, 60_000) : (loadedDoc?.html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 60_000)
-      }
-    }
+    const escritura = stage === 'GUION' ? await stageDocText(resourceId, workspace, 'TEXTO') : ''
 
     const prompt = writingPrompt({
       stage,

@@ -3,11 +3,13 @@
  *
  * Dos trabajos, ambos gobernados por las directivas del workspace:
  *
- *  - `draft`: a partir de los insumos del experto disciplinar propone el guion
- *    completo (portada y lecciones en bloques). Solo puede usar los bloques que
- *    el workspace habilita y debe cubrir sus secciones obligatorias.
- *  - `revise`: una petición puntual sobre el guion ya escrito (reescribir un
- *    apartado, añadir una comprobación, resumir un cierre).
+ *  - `draft`: produce el recurso completo. Parte del Guion de la etapa 2 si
+ *    existe —es lo que se aprobó para producir—, de la Escritura si no, y de
+ *    los insumos del experto. En un OVA o una lectura solo usa los bloques que
+ *    el workspace habilita; en los demás formatos (interactiva, pódcast, video,
+ *    ruta) la forma la describe lb-produce.ts.
+ *  - `revise`: una petición puntual sobre lo ya producido (reescribir un
+ *    apartado, añadir una comprobación, acortar un plano).
  *
  * La IA nunca escribe directo en la base de datos: devuelve una propuesta que
  * el editor muestra para aceptar o descartar. Todo lo que vuelve pasa por el
@@ -19,7 +21,11 @@ import { lbDataSources, lbSources, loadResource } from '../_lib/lb-store.js'
 import { planningContextFor, planningPrompt } from '../_lib/lb-planning.js'
 import { canEditStage } from '../../src/learning/lib/roles.js'
 import { enqueueAiJob, localWorkerOnline, readAiJob } from '../_lib/lb-ai-queue.js'
-import { LB_BLOCK_SPECS, sanitizeContent, validateOva, type LbBlockType } from '../../src/learning/lib/blocks.js'
+import { LB_BLOCK_SPECS, type LbBlockType } from '../../src/learning/lib/blocks.js'
+import { familyOf, sanitizeResourceContent, validateResourceContent, type LbResourceContent } from '../../src/learning/lib/content.js'
+import { kindSpec } from '../../src/learning/lib/resources.js'
+import { stageDocText } from '../_lib/lb-stages.js'
+import { hasSubstance, keepMedia, produceShape } from '../_lib/lb-produce.js'
 import type { LbDirectives } from '../../src/learning/lib/directives.js'
 
 type VercelRequest = any
@@ -80,11 +86,14 @@ Reglas del JSON: sin comentarios, sin campos fuera de los descritos, sin Markdow
 En el texto puedes usar **negrita** y *cursiva*; nada de HTML.
 No inventes cifras, fuentes ni citas que no estén en los insumos.`
 
-/** El guion que propuso la IA, saneado y revisado; null si no sirve. */
-function finishContent(data: any, directives: LbDirectives) {
-  const proposal = sanitizeContent(data, directives)
-  if (!proposal.lessons.length) return null
-  return { content: proposal, issues: validateOva(proposal, directives) }
+/**
+ * Lo que propuso la IA, saneado con el motor de su formato, con el audio, el
+ * video y las imágenes que ya existían, y revisado; null si no sirve.
+ */
+function finishContent(kind: string, data: any, directives: LbDirectives, previous: LbResourceContent) {
+  const proposal = keepMedia(kind, previous, sanitizeResourceContent(kind, data, directives))
+  if (!hasSubstance(kind, proposal)) return null
+  return { content: proposal, issues: validateResourceContent(kind, proposal, directives) }
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -119,8 +128,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!job || job.resourceId !== resourceId) return res.status(404).json({ ok: false, error: 'Ese trabajo no existe' })
       if (job.status === 'ERROR') return res.status(200).json({ ok: true, status: 'ERROR', error: job.error })
       if (job.status !== 'DONE') return res.status(200).json({ ok: true, status: job.status })
-      const finished = finishContent(job.result?.data, directives)
-      if (!finished) return res.status(200).json({ ok: true, status: 'ERROR', error: 'La IA no devolvió un guion utilizable. Reintenta o ajusta la indicación.' })
+      const finished = finishContent(resource.kind, job.result?.data, directives, content)
+      if (!finished) return res.status(200).json({ ok: true, status: 'ERROR', error: 'La IA no devolvió un recurso utilizable. Reintenta o ajusta la indicación.' })
       return res.status(200).json({ ok: true, status: 'DONE', providerUsed: 'claude-mac', ...finished })
     }
 
@@ -138,7 +147,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // La planeación del curso y del programa donde vive el recurso, si existe.
     const planningGuide = planningPrompt(await planningContextFor(resource.workspaceId, resource.folderId).catch(() => []))
 
-    const header = `Eres diseñador instruccional de ${workspace.name}. Construyes un objeto virtual de aprendizaje (OVA) para el curso «${resource.course || '—'}», unidad «${resource.unit || '—'}», titulado «${resource.title}».
+    // Una pieza importada se corrige sobre el original, no se reescribe.
+    if (familyOf(resource.kind) === 'mirror') {
+      return res.status(400).json({ ok: false, error: 'Una pieza importada se edita sobre el original; el asistente no la reescribe.' })
+    }
+    const spec = kindSpec(resource.kind)
+    const shape = produceShape(resource.kind)
+    const ai = directives.instructional.ai
+    const header = shape
+      ? `Eres productor de recursos educativos digitales de ${workspace.name}. Produces un recurso de tipo «${spec.label}» para el curso «${resource.course || '—'}», unidad «${resource.unit || '—'}», titulado «${resource.title}».
+
+ESTILO DEL WORKSPACE:
+Tono: ${ai.tone}
+Nivel de lectura: ${ai.readingLevel}
+Norma de citación: ${ai.citationStyle}
+${ai.instructions ? `Manual de estilo del cliente:\n${ai.instructions}` : ''}${dataGuide}${planningGuide}
+
+FORMA DEL RECURSO (devuelve SOLO este JSON, sin Markdown alrededor ni campos fuera de los descritos):
+${shape}
+Conserva el "id" de cada pieza que ya exista; usa ids nuevos y cortos para las nuevas. En el texto puedes usar **negrita** y *cursiva*; nada de HTML. No inventes cifras, fuentes ni citas.`
+      : `Eres diseñador instruccional de ${workspace.name}. Construyes un objeto virtual de aprendizaje (${spec.label}) para el curso «${resource.course || '—'}», unidad «${resource.unit || '—'}», titulado «${resource.title}».
 
 BLOQUES DISPONIBLES (no uses ningún otro "type"):
 ${blockGuide(directives.instructional.blocks)}
@@ -157,33 +185,36 @@ ${SHAPE}`
         orderBy: { createdAt: 'asc' },
         take: 8,
       })
-      if (!sources.length) {
-        return res.status(400).json({ ok: false, error: 'Sube al menos un insumo antes de pedir el guion' })
+      // Lo que se aprobó para producir es el Guion; si no hay, la Escritura.
+      const guion = await stageDocText(resourceId, workspace, 'GUION').catch(() => '')
+      const escritura = guion ? '' : await stageDocText(resourceId, workspace, 'TEXTO').catch(() => '')
+      if (!sources.length && !guion && !escritura) {
+        return res.status(400).json({ ok: false, error: 'Para producir hace falta el Guion, la Escritura o al menos un insumo' })
       }
-      const perSource = Math.max(4000, Math.floor(SOURCE_BUDGET / sources.length))
+      const perSource = sources.length ? Math.max(4000, Math.floor(SOURCE_BUDGET / sources.length)) : 0
       const corpus = sources
         .map((source: any) => `### INSUMO: ${source.name}\n${String(source.text).slice(0, perSource)}`)
         .join('\n\n')
 
       prompt = `${header}
 
-INSUMOS DEL EXPERTO DISCIPLINAR (única fuente de contenido):
-${corpus}
-
-${text(body.instruction, 2000) ? `INDICACIÓN ADICIONAL DEL DISEÑADOR:\n${text(body.instruction, 2000)}\n` : ''}
-Escribe el guion completo del OVA a partir de esos insumos: respeta su contenido, reordénalo para que se aprenda y reparte las ideas entre los bloques disponibles. Prefiere prosa completa antes que listas de frases sueltas.`
+${guion ? `GUION APROBADO (fuente principal: produce lo que dice, en su orden y con su texto; adáptalo a la forma del recurso sin cambiar su contenido):\n${guion}\n` : ''}
+${escritura ? `ESCRITURA DEL RECURSO (fuente principal de contenido):\n${escritura}\n` : ''}
+${corpus ? `INSUMOS DEL EXPERTO DISCIPLINAR${guion || escritura ? ' (para completar y verificar)' : ' (única fuente de contenido)'}:\n${corpus}\n` : ''}
+${text(body.instruction, 2000) ? `INDICACIÓN ADICIONAL:\n${text(body.instruction, 2000)}\n` : ''}
+Produce el recurso completo. Prefiere prosa completa antes que listas de frases sueltas.`
     } else if (op === 'revise') {
       const instruction = text(body.instruction, 2000)
       if (!instruction) return res.status(400).json({ ok: false, error: 'Dime qué quieres cambiar' })
       prompt = `${header}
 
-GUION ACTUAL:
+CONTENIDO ACTUAL:
 ${JSON.stringify(content).slice(0, 90_000)}
 
-PETICIÓN DEL DISEÑADOR:
+PETICIÓN:
 ${instruction}
 
-Devuelve el guion completo ya modificado, conservando intacto todo lo que la petición no toca.`
+Devuelve el contenido completo ya modificado, conservando intacto (con sus ids) todo lo que la petición no toca.`
     } else {
       return res.status(400).json({ ok: false, error: `Operación desconocida: ${op}` })
     }
@@ -202,9 +233,9 @@ Devuelve el guion completo ya modificado, conservando intacto todo lo que la pet
     }
 
     const { providerUsed, data } = await generateJsonWithAI({ prompt, provider: 'claude-first', temperature: 0.4, maxTokens: 16_000 })
-    const finished = finishContent(data, directives)
+    const finished = finishContent(resource.kind, data, directives, content)
     if (!finished) {
-      return res.status(502).json({ ok: false, error: 'La IA no devolvió un guion utilizable. Reintenta o ajusta la indicación.' })
+      return res.status(502).json({ ok: false, error: 'La IA no devolvió un recurso utilizable. Reintenta o ajusta la indicación.' })
     }
     return res.status(200).json({ ok: true, providerUsed, ...finished })
   } catch (error: any) {
