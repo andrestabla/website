@@ -1,9 +1,12 @@
 /**
  * Learning Builder · carpetas de la biblioteca.
  *
- * Cada workspace ordena sus recursos en carpetas que se anidan sin límite. Las
- * gobierna el gestor ('folder.manage'): crear, renombrar, mover una carpeta
- * dentro de otra, borrarla y mover recursos entre ellas.
+ * Cada workspace ordena sus recursos en carpetas, hasta cinco niveles. Cada
+ * carpeta dice lo que representa —facultad, programa, curso o genérica— y las
+ * reglas de qué va dentro de qué viven en src/learning/lib/folders.ts, las
+ * mismas que aplica la interfaz. Las gobierna el gestor ('folder.manage'):
+ * crear, renombrar, cambiar de tipo, mover una carpeta dentro de otra,
+ * borrarla y mover recursos entre ellas.
  *
  * Borrar una carpeta nunca borra recursos: lo que tenía dentro —recursos y
  * subcarpetas— sube a la carpeta madre. Así un clic equivocado no se lleva por
@@ -12,6 +15,7 @@
 import { denied, guard, requireModule } from '../_lib/lb-auth.js'
 import { prisma } from '../_lib/prisma.js'
 import { lbFolders } from '../_lib/lb-store.js'
+import { isFolderType, moveError, placementError, retypeError, type LbFolderNode } from '../../src/learning/lib/folders.js'
 
 type VercelRequest = any
 type VercelResponse = any
@@ -71,15 +75,34 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return folder
     }
 
+    /** El árbol entero del workspace, para validar niveles y tipos. */
+    const tree = async (): Promise<LbFolderNode[]> =>
+      lbFolders().findMany({ where: { workspaceId }, select: { id: true, parentId: true, type: true, name: true } })
+
     if (op === 'create') {
       const name = text(body.name, MAX_NAME)
       if (!name) return res.status(400).json({ ok: false, error: 'Escribe el nombre de la carpeta' })
+      const type = isFolderType(body.type) ? body.type : 'CARPETA'
       const parent = await folderIn(body.parentId)
+      const placement = placementError(await tree(), parent?.id ?? null, type)
+      if (placement) return res.status(400).json({ ok: false, error: placement })
       if (await nameTaken(workspaceId, parent?.id ?? null, name)) {
         return res.status(400).json({ ok: false, error: `Ya hay una carpeta «${name}» en ese lugar` })
       }
-      const folder = await lbFolders().create({ data: { workspaceId, parentId: parent?.id ?? null, name } })
-      return res.status(200).json({ ok: true, folder: { id: folder.id, parentId: folder.parentId, name: folder.name } })
+      const folder = await lbFolders().create({ data: { workspaceId, parentId: parent?.id ?? null, name, type } })
+      return res.status(200).json({ ok: true, folder: { id: folder.id, parentId: folder.parentId, name: folder.name, type: folder.type } })
+    }
+
+    if (op === 'retype') {
+      const folder = await folderIn(body.folderId)
+      if (!folder) return res.status(400).json({ ok: false, error: 'Falta la carpeta' })
+      if (!isFolderType(body.type)) return res.status(400).json({ ok: false, error: 'Ese tipo de carpeta no existe' })
+      const problem = retypeError(await tree(), folder.id, body.type)
+      if (problem) return res.status(400).json({ ok: false, error: problem })
+      // La planeación se conserva aunque el tipo ya no la muestre: volver a
+      // «Curso» la recupera tal como estaba.
+      await lbFolders().update({ where: { id: folder.id }, data: { type: body.type } })
+      return res.status(200).json({ ok: true })
     }
 
     if (op === 'rename') {
@@ -99,14 +122,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!folder) return res.status(400).json({ ok: false, error: 'Falta la carpeta' })
       const target = await folderIn(body.parentId)
 
-      // No se puede meter una carpeta dentro de sí misma ni de una de sus hijas.
-      const all = await lbFolders().findMany({ where: { workspaceId }, select: { id: true, parentId: true } })
-      const parentOf = new Map<string, string | null>(all.map((row: any) => [row.id, row.parentId]))
-      for (let at: string | null = target?.id ?? null; at; at = parentOf.get(at) ?? null) {
-        if (at === folder.id) {
-          return res.status(400).json({ ok: false, error: 'Una carpeta no puede ir dentro de sí misma' })
-        }
-      }
+      // Ni dentro de sí misma, ni pasando de cinco niveles, ni un programa dentro de un curso.
+      const problem = moveError(await tree(), folder.id, target?.id ?? null)
+      if (problem) return res.status(400).json({ ok: false, error: problem })
       if (await nameTaken(workspaceId, target?.id ?? null, folder.name, folder.id)) {
         return res.status(400).json({ ok: false, error: `Ya hay una carpeta «${folder.name}» en el destino` })
       }

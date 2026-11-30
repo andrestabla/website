@@ -74,6 +74,12 @@ export const LB_CAPABILITIES = [
   'workspace.manage',
   /** Crear, renombrar, anidar y borrar carpetas, y mover recursos entre ellas. */
   'folder.manage',
+  /**
+   * Escribir la planeación pedagógica de un programa o un curso: a mano, con
+   * su archivo base o con la IA. Es del gestor, el autor y el diseñador
+   * instruccional; mientras esos dos roles llegan (fase 2), la tiene el editor.
+   */
+  'planning.manage',
 ] as const
 
 export type LbCapability = (typeof LB_CAPABILITIES)[number]
@@ -97,6 +103,7 @@ const EDITOR_CAPS: LbCapability[] = [
   'resource.share',
   'ai.use',
   'sources.manage',
+  'planning.manage',
 ]
 
 const MANAGER_CAPS: LbCapability[] = [

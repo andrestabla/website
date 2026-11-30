@@ -11,7 +11,7 @@
  */
 import { denied, guard, lbSessionState, requireModule, visibleWorkspaces } from '../_lib/lb-auth.js'
 import {
-  lbComments, lbFiles, lbFolders, lbResources, lbVersions, lbWorkspaces, loadResource, newPublicId, newReviewToken, newShareCode,
+  lbComments, lbFiles, lbFolders, lbPlannings, lbResources, lbVersions, lbWorkspaces, loadResource, newPublicId, newReviewToken, newShareCode,
   snapshot, summarize, usersByIds,
 } from '../_lib/lb-store.js'
 import { resourceFolder, workspaceBucket } from '../_lib/lb-storage.js'
@@ -25,8 +25,11 @@ import { sanitizeDirectives } from '../../src/learning/lib/directives.js'
 import { can } from '../../src/learning/lib/roles.js'
 import { resourceCodeFor, takenResourceCodes } from '../_lib/lb-codes.js'
 import {
-  LB_RESOURCE_KIND_SPECS, LB_SHARE_MODES, LB_STATUSES, isResourceKind, type LbShareMode,
+  LB_RESOURCE_KIND_SPECS, LB_SHARE_MODES, LB_STATUSES, canCreateKind, isResourceKind, type LbShareMode,
 } from '../../src/learning/lib/resources.js'
+
+import { planningProgress, sanitizePlanning } from '../../src/learning/lib/planning.js'
+import { planningContextFor } from '../_lib/lb-planning.js'
 
 type VercelRequest = any
 type VercelResponse = any
@@ -134,9 +137,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // Las carpetas solo tienen sentido dentro de un workspace concreto.
       const folders = scope.length === 1
         ? await lbFolders()
-            .findMany({ where: { workspaceId: scope[0].workspace.id }, select: { id: true, parentId: true, name: true } })
+            .findMany({ where: { workspaceId: scope[0].workspace.id }, select: { id: true, parentId: true, name: true, type: true } })
             .catch(() => [])
         : []
+      // Cuánto tiene escrita la planeación de cada programa o curso, para
+      // decirlo en su tarjeta sin abrirla.
+      if (folders.length) {
+        const plannings = await lbPlannings()
+          .findMany({ where: { workspaceId: scope[0].workspace.id }, select: { folderId: true, data: true } })
+          .catch(() => [])
+        const progressBy = new Map<string, { filled: number; total: number }>(
+          (plannings as any[]).map((row) => [row.folderId, planningProgress(sanitizePlanning(row.data))])
+        )
+        for (const folder of folders as any[]) folder.planning = progressBy.get(folder.id) || null
+      }
 
       return res.status(200).json({ ok: true, resources, folders })
     }
@@ -148,7 +162,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       const kind = isResourceKind(body.kind) ? body.kind : 'OVA'
       const spec = LB_RESOURCE_KIND_SPECS[kind]
-      if (!spec.available) {
+      if (!canCreateKind(spec)) {
         return res.status(400).json({ ok: false, error: `${spec.label}: ${spec.pending || 'todavía no está disponible'}` })
       }
 
@@ -274,6 +288,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         issues: validateResourceContent(resource.kind, content, directives),
         shareCode: can(check.role, 'resource.share') ? resource.shareCode : null,
         reviewToken: can(check.role, 'resource.share') ? resource.reviewToken : null,
+        // De qué curso y programa parte: lo dice el builder y lo usa la IA.
+        planning: (await planningContextFor(resource.workspaceId, resource.folderId).catch(() => []))
+          .map((row) => ({ folderId: row.folderId, name: row.name, type: row.type })),
       })
     }
 

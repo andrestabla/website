@@ -11,6 +11,8 @@ import type { LbCapability, LbRole } from './roles.js'
 import type { LbResourceKind, LbShareMode, LbStatus } from './resources.js'
 import type { LbReviewTarget } from './review.js'
 import type { LbDocStage, LbStageState } from './stages.js'
+import type { LbFolderType } from './folders.js'
+import type { LbPlanning, LbPlanningField, LbPlanningPayload } from './planning.js'
 
 export type WorkspaceRow = {
   id: string
@@ -75,7 +77,16 @@ export type FolderRow = {
   id: string
   parentId: string | null
   name: string
+  /** FACULTAD | PROGRAMA | CURSO | CARPETA; las anteriores a la fase 1 llegan como CARPETA. */
+  type?: LbFolderType | string
+  /** Cuánto tiene escrita su planeación, si tiene. */
+  planning?: { filled: number; total: number } | null
 }
+
+/** La planeación de una carpeta madre, que la de esta debe respetar. */
+export type InheritedPlanning = { folderId: string; name: string; type: string; data: LbPlanning }
+
+export type PlanningResponse = { planning: LbPlanningPayload; inherited: InheritedPlanning[] }
 
 export type ResourceRow = {
   id: string
@@ -246,8 +257,10 @@ export const learningApi = {
       post('/api/learning/workspaces', { op: 'integrations-test', workspaceId, provider }),
   },
   folders: {
-    create: (workspaceId: string, name: string, parentId: string | null): Promise<{ folder: FolderRow }> =>
-      post('/api/learning/folders', { op: 'create', workspaceId, name, parentId }),
+    create: (workspaceId: string, name: string, parentId: string | null, type: LbFolderType = 'CARPETA'): Promise<{ folder: FolderRow }> =>
+      post('/api/learning/folders', { op: 'create', workspaceId, name, parentId, type }),
+    retype: (workspaceId: string, folderId: string, type: LbFolderType) =>
+      post('/api/learning/folders', { op: 'retype', workspaceId, folderId, type }),
     rename: (workspaceId: string, folderId: string, name: string) =>
       post('/api/learning/folders', { op: 'rename', workspaceId, folderId, name }),
     move: (workspaceId: string, folderId: string, parentId: string | null) =>
@@ -269,6 +282,8 @@ export const learningApi = {
       issues: LbIssue[]
       shareCode: string | null
       reviewToken?: string | null
+      /** El curso y el programa con planeación de los que parte el recurso, del más cercano al más lejano. */
+      planning?: Array<{ folderId: string; name: string; type: string }>
     }> =>
       post('/api/learning/resources', /^[A-Z0-9]+-[A-Z]{3}-\d{3}$/i.test(resourceIdOrCode)
         ? { op: 'get', code: resourceIdOrCode }
@@ -304,6 +319,19 @@ export const learningApi = {
       post('/api/learning/resources', { op: 'versions', resourceId }),
     restore: (resourceId: string, versionId: string): Promise<{ content: LbResourceContent; issues: LbIssue[] }> =>
       post('/api/learning/resources', { op: 'restore', resourceId, versionId }),
+  },
+  planning: {
+    get: (folderId: string): Promise<PlanningResponse> => post('/api/learning/planning', { op: 'get', folderId }),
+    save: (folderId: string, data: LbPlanning): Promise<PlanningResponse> =>
+      post('/api/learning/planning', { op: 'save', folderId, data }),
+    upload: (folderId: string, file: { fileBase64: string; fileName: string; mimeType: string }): Promise<PlanningResponse> =>
+      post('/api/learning/planning', { op: 'upload', folderId, ...file }),
+    removeSource: (folderId: string, sourceId: string): Promise<PlanningResponse> =>
+      post('/api/learning/planning', { op: 'remove-source', folderId, sourceId }),
+    /** El asistente propone; no guarda. `data` es lo que hay en pantalla, guardado o no. */
+    propose: (folderId: string, data: LbPlanning, instruction: string): Promise<{
+      proposal: LbPlanning; changed: LbPlanningField[]; notes: string; providerUsed: string
+    }> => post('/api/learning/planning', { op: 'propose', folderId, data, instruction }),
   },
   sources: {
     list: (resourceId: string): Promise<{ sources: SourceRow[] }> =>

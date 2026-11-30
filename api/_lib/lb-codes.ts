@@ -21,6 +21,10 @@ const KIND_PREFIX: Record<string, string> = {
   VIDEO: 'VID',
   ROUTE: 'RUT',
   IMPORT: 'IMP',
+  INFOGRAFIA: 'INF',
+  JUEGO: 'JUE',
+  CUESTIONARIO: 'CUE',
+  TAREA: 'TAR',
 }
 
 /** Código raíz a partir del nombre o el slug del workspace. */

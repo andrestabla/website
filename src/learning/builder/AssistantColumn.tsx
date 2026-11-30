@@ -6,7 +6,8 @@
  * La IA nunca escribe directo: propone, y quien edita decide si lo aplica.
  */
 import { useRef } from 'react'
-import { Check, FileText, Paperclip, RotateCcw, Sparkles, Trash2 } from 'lucide-react'
+import { Check, ClipboardCheck, FileText, Paperclip, RotateCcw, Sparkles, Trash2 } from 'lucide-react'
+import { folderSpec } from '../lib/folders'
 import type { LbDirectives } from '../lib/directives'
 import type { SourceRow } from '../lib/api'
 import { fieldCls } from '../editor/ui'
@@ -17,11 +18,13 @@ const SOURCE_ACCEPT = '.docx,.pdf,.md,.markdown,.txt,.html,.htm'
 export type AiEntry = { role: 'user' | 'assistant'; text: string }
 
 export function AssistantColumn({
-  workspaceName, directives, sources, uploading, onUpload, onRemoveSource,
+  workspaceName, directives, planning, sources, uploading, onUpload, onRemoveSource,
   log, busy, hasProposal, onApply, onDiscard, instruction, onInstruction, onAsk,
 }: {
   workspaceName: string
   directives: LbDirectives
+  /** Las planeaciones de las que parte el recurso: la IA ya las recibe. */
+  planning: Array<{ folderId: string; name: string; type: string }>
   sources: SourceRow[]
   uploading: boolean
   onUpload: (file: File) => void
@@ -48,6 +51,14 @@ export function AssistantColumn({
         <p className="mt-1 text-lb-xs leading-snug text-slate-500">
           De aquí sale el contenido. La IA no inventa: reorganiza lo que subas según las directivas de {workspaceName}.
         </p>
+        {planning.length > 0 && (
+          <div className="mt-3 rounded-lg border border-lb-accent-100 bg-lb-accent-50/60 px-2.5 py-2 text-lb-xs text-lb-accent-900">
+            <div className="flex items-center gap-1.5 font-semibold"><ClipboardCheck size={13} /> Parte de la planeación</div>
+            <p className="mt-0.5 leading-snug text-lb-accent-900/80">
+              {planning.map((row) => `${folderSpec(row.type).label} «${row.name}»`).join(' y ')}. La IA la tiene en cuenta al proponer.
+            </p>
+          </div>
+        )}
         {sources.length > 0 && (
           <ul className="mt-3 space-y-1.5">
             {sources.map((source) => (

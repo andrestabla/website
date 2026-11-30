@@ -20,6 +20,8 @@ export const lbFiles = () => (prisma as any).lbResourceFile
 export const lbDataSources = () => (prisma as any).lbDataSource
 export const lbComments = () => (prisma as any).lbComment
 export const lbFolders = () => (prisma as any).lbFolder
+export const lbPlannings = () => (prisma as any).lbPlanning
+export const lbPlanningSources = () => (prisma as any).lbPlanningSource
 
 /** Id público de la URL /ova/:publicId — no adivinable y corto de leer. */
 export function newPublicId(): string {
