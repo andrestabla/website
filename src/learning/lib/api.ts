@@ -203,28 +203,91 @@ export type CommentRow = {
   canEdit: boolean
 }
 
+export type AiResourceAnswer = { content: LbResourceContent; issues: LbIssue[]; providerUsed: string }
+export type AiPlanningAnswer = { proposal: LbPlanning; changed: LbPlanningField[]; notes: string; providerUsed: string }
+export type AiWriteAnswer = { html: string; notes: string; sources: Array<{ title: string; url: string }>; web: boolean; providerUsed: string }
+
 /** Cómo va un trabajo de IA que atiende la Mac: en la cola o escribiéndose. */
 export type AiWaitStatus = (status: 'QUEUED' | 'RUNNING') => void
+
+// ── Trabajos de IA que sobreviven a una recarga ──────────────────────────────
+// Un trabajo que atiende la Mac tarda minutos. Si mientras tanto se recarga la
+// página o se cambia de pestaña, el trabajo sigue en la cola y su resultado
+// queda guardado; lo que se perdía era saber cuál esperar. Por eso su id se
+// apunta en este navegador por sitio (un recurso, una carpeta, una etapa) y se
+// borra solo cuando quien lo pidió aplica o descarta la propuesta.
+
+/** Cuánto se intenta retomar un trabajo apuntado: lo que tarda en vencer en la cola, y algo más. */
+const AI_PENDING_MS = 20 * 60_000
+
+/** Dónde se apunta el trabajo de cada sitio. */
+export const aiJobKey = {
+  resource: (resourceId: string) => `lb-ai:resource:${resourceId}`,
+  planning: (folderId: string) => `lb-ai:planning:${folderId}`,
+  write: (resourceId: string, stage: string) => `lb-ai:write:${resourceId}:${stage}`,
+}
+
+function rememberAiJob(key: string, jobId: string) {
+  try { localStorage.setItem(key, JSON.stringify({ jobId, at: Date.now() })) } catch { /* sin almacenamiento: no se retoma */ }
+}
+
+function pendingAiJob(key: string): string | null {
+  try {
+    const raw = JSON.parse(localStorage.getItem(key) || 'null')
+    if (raw?.jobId && Date.now() - Number(raw.at) < AI_PENDING_MS) return String(raw.jobId)
+    if (raw) localStorage.removeItem(key)
+  } catch { /* nada que retomar */ }
+  return null
+}
+
+/** Ya se decidió qué hacer con la propuesta: no hay que volver a mostrarla. */
+export function forgetAiJob(key: string) {
+  try { localStorage.removeItem(key) } catch { /* nada que borrar */ }
+}
+
+async function pollAiJob<T>(key: string | undefined, jobId: string, poll: (jobId: string) => Promise<any>, onStatus?: AiWaitStatus): Promise<T> {
+  const deadline = Date.now() + 13 * 60_000
+  while (Date.now() < deadline) {
+    const job = await poll(jobId).catch((error) => {
+      // El trabajo ya no existe (o no es de este sitio): no se insiste.
+      if (key && /no existe/i.test(String(error?.message))) forgetAiJob(key)
+      throw error
+    })
+    if (job.status === 'DONE') return job as T
+    if (job.status === 'ERROR') {
+      if (key) forgetAiJob(key)
+      throw new Error(job.error || 'El asistente no pudo completar el trabajo')
+    }
+    onStatus?.(job.status)
+    await new Promise((resolve) => setTimeout(resolve, 2500))
+  }
+  throw new Error('El asistente tardó demasiado. Vuelve a intentarlo.')
+}
 
 /**
  * Las llamadas de IA pueden responder al momento (proveedor de respaldo) o
  * dejar el trabajo en la cola de la Mac ({ queued, jobId }). En ese caso se
- * consulta cada pocos segundos hasta que termine; quien llama recibe lo mismo
- * en los dos casos.
+ * apunta (si hay `key`) y se consulta cada pocos segundos hasta que termine;
+ * quien llama recibe lo mismo en los dos casos.
  */
-async function waitForAi<T>(first: Promise<any>, poll: (jobId: string) => Promise<any>, onStatus?: AiWaitStatus): Promise<T> {
+async function waitForAi<T>(first: Promise<any>, poll: (jobId: string) => Promise<any>, onStatus?: AiWaitStatus, key?: string): Promise<T> {
   const answer = await first
   if (!answer?.queued) return answer as T
+  if (key) rememberAiJob(key, answer.jobId)
   onStatus?.('QUEUED')
-  const deadline = Date.now() + 13 * 60_000
-  while (Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 2500))
-    const job = await poll(answer.jobId)
-    if (job.status === 'DONE') return job as T
-    if (job.status === 'ERROR') throw new Error(job.error || 'El asistente no pudo completar el trabajo')
-    onStatus?.(job.status)
-  }
-  throw new Error('El asistente tardó demasiado. Vuelve a intentarlo.')
+  await new Promise((resolve) => setTimeout(resolve, 2500))
+  return pollAiJob<T>(key, answer.jobId, poll, onStatus)
+}
+
+/**
+ * Si este sitio tenía un trabajo apuntado, lo retoma: devuelve la espera de su
+ * resultado (o el resultado, si ya terminó), o null si no había nada.
+ */
+function resumeAi<T>(key: string, poll: (jobId: string) => Promise<any>, onStatus?: AiWaitStatus): Promise<T> | null {
+  const jobId = pendingAiJob(key)
+  if (!jobId) return null
+  onStatus?.('QUEUED')
+  return pollAiJob<T>(key, jobId, poll, onStatus)
 }
 
 async function post(path: string, body: Record<string, unknown>) {
@@ -357,10 +420,11 @@ export const learningApi = {
     removeSource: (folderId: string, sourceId: string): Promise<PlanningResponse> =>
       post('/api/learning/planning', { op: 'remove-source', folderId, sourceId }),
     /** El asistente propone; no guarda. `data` es lo que hay en pantalla, guardado o no. */
-    propose: (folderId: string, data: LbPlanning, instruction: string, onStatus?: AiWaitStatus): Promise<{
-      proposal: LbPlanning; changed: LbPlanningField[]; notes: string; providerUsed: string
-    }> => waitForAi(post('/api/learning/planning', { op: 'propose', folderId, data, instruction }),
-      (jobId) => post('/api/learning/planning', { op: 'job', folderId, jobId }), onStatus),
+    propose: (folderId: string, data: LbPlanning, instruction: string, onStatus?: AiWaitStatus): Promise<AiPlanningAnswer> =>
+      waitForAi(post('/api/learning/planning', { op: 'propose', folderId, data, instruction }),
+        (jobId) => post('/api/learning/planning', { op: 'job', folderId, jobId }), onStatus, aiJobKey.planning(folderId)),
+    resume: (folderId: string, onStatus?: AiWaitStatus): Promise<AiPlanningAnswer> | null =>
+      resumeAi(aiJobKey.planning(folderId), (jobId) => post('/api/learning/planning', { op: 'job', folderId, jobId }), onStatus),
   },
   sources: {
     list: (resourceId: string): Promise<{ sources: SourceRow[] }> =>
@@ -384,12 +448,15 @@ export const learningApi = {
       post('/api/learning/comments', { op: 'delete', resourceId, commentId }),
   },
   ai: {
-    draft: (resourceId: string, sourceIds: string[], instruction?: string, onStatus?: AiWaitStatus): Promise<{ content: LbResourceContent; issues: LbIssue[]; providerUsed: string }> =>
+    draft: (resourceId: string, sourceIds: string[], instruction?: string, onStatus?: AiWaitStatus): Promise<AiResourceAnswer> =>
       waitForAi(post('/api/learning/ai', { op: 'draft', resourceId, sourceIds, instruction }),
-        (jobId) => post('/api/learning/ai', { op: 'job', resourceId, jobId }), onStatus),
-    revise: (resourceId: string, instruction: string, onStatus?: AiWaitStatus): Promise<{ content: LbResourceContent; issues: LbIssue[]; providerUsed: string }> =>
+        (jobId) => post('/api/learning/ai', { op: 'job', resourceId, jobId }), onStatus, aiJobKey.resource(resourceId)),
+    revise: (resourceId: string, instruction: string, onStatus?: AiWaitStatus): Promise<AiResourceAnswer> =>
       waitForAi(post('/api/learning/ai', { op: 'revise', resourceId, instruction }),
-        (jobId) => post('/api/learning/ai', { op: 'job', resourceId, jobId }), onStatus),
+        (jobId) => post('/api/learning/ai', { op: 'job', resourceId, jobId }), onStatus, aiJobKey.resource(resourceId)),
+    /** El trabajo que quedó en curso al recargar, si lo hay. */
+    resume: (resourceId: string, onStatus?: AiWaitStatus): Promise<AiResourceAnswer> | null =>
+      resumeAi(aiJobKey.resource(resourceId), (jobId) => post('/api/learning/ai', { op: 'job', resourceId, jobId }), onStatus),
   },
   voice: {
     list: (resourceId: string): Promise<{ voices: VoiceRow[]; defaultVoiceId: string }> =>
@@ -457,10 +524,11 @@ export const learningApi = {
     saveVersion: (resourceId: string, stage: LbDocStage, doc: LbDocNode, notes?: string): Promise<StagesPayload> =>
       post('/api/learning/stages', { op: 'save-version', resourceId, stage, doc, notes }),
     /** El agente de escritura propone; no guarda. */
-    write: (resourceId: string, stage: LbDocStage, input: { mode: 'draft' | 'revise'; instruction: string; web: boolean; doc: LbDocNode | null }, onStatus?: AiWaitStatus): Promise<{
-      html: string; notes: string; sources: Array<{ title: string; url: string }>; web: boolean; providerUsed: string
-    }> => waitForAi(post('/api/learning/stages', { op: 'write', resourceId, stage, ...input }),
-      (jobId) => post('/api/learning/stages', { op: 'write-job', resourceId, stage, jobId }), onStatus),
+    write: (resourceId: string, stage: LbDocStage, input: { mode: 'draft' | 'revise'; instruction: string; web: boolean; doc: LbDocNode | null }, onStatus?: AiWaitStatus): Promise<AiWriteAnswer> =>
+      waitForAi(post('/api/learning/stages', { op: 'write', resourceId, stage, ...input }),
+        (jobId) => post('/api/learning/stages', { op: 'write-job', resourceId, stage, jobId }), onStatus, aiJobKey.write(resourceId, stage)),
+    resumeWrite: (resourceId: string, stage: LbDocStage, onStatus?: AiWaitStatus): Promise<AiWriteAnswer> | null =>
+      resumeAi(aiJobKey.write(resourceId, stage), (jobId) => post('/api/learning/stages', { op: 'write-job', resourceId, stage, jobId }), onStatus),
     previewUrl: (resourceId: string, stage: LbDocStage, version?: number) =>
       `/api/learning/stages?preview=${encodeURIComponent(resourceId)}&stage=${stage}${version ? `&v=${version}` : ''}`,
     downloadUrl: (resourceId: string, stage: LbDocStage, version?: number) =>

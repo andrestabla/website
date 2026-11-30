@@ -29,7 +29,7 @@ import type { LbDirectives } from './lib/directives'
 import { can, canEditStage, type LbRole } from './lib/roles'
 import { kindSpec, LB_STATUS_LABEL, type LbShareMode } from './lib/resources'
 import {
-  learningApi, readAsDataUrl,
+  aiJobKey, forgetAiJob, learningApi, readAsDataUrl,
   type ResourceDetail, type SourceRow, type VersionRow,
 } from './lib/api'
 import { GuionEditor } from './editor/GuionEditor'
@@ -446,8 +446,34 @@ export function ResourceBuilder() {
     if (!proposal) return
     onContentChange(proposal)
     setProposal(null)
+    forgetAiJob(aiJobKey.resource(resourceId))
     setTab('guion')
   }
+
+  const discardProposal = () => {
+    setProposal(null)
+    forgetAiJob(aiJobKey.resource(resourceId))
+  }
+
+  // Si al abrir quedaba un trabajo de la Mac en curso (se recargó la página a
+  // mitad), se retoma: su resultado no se pierde.
+  const resumed = useRef('')
+  useEffect(() => {
+    if (!resourceId || !editProduced || resumed.current === resourceId) return
+    resumed.current = resourceId
+    const pending = learningApi.ai.resume(resourceId, setAiWait)
+    if (!pending) return
+    setAiBusy(true)
+    setTab('guion')
+    setAiLog((prev) => [...prev, { role: 'assistant', text: 'Retomo la propuesta que quedó en curso.' }])
+    pending
+      .then((payload) => {
+        setProposal(payload.content)
+        setAiLog((prev) => [...prev, { role: 'assistant', text: 'Propuesta lista. Revísala y decide si la aplicas.' }])
+      })
+      .catch((e: any) => setAiLog((prev) => [...prev, { role: 'assistant', text: `No pude retomarla: ${e.message}` }]))
+      .finally(() => { setAiBusy(false); setAiWait('') })
+  }, [resourceId, editProduced])
 
   if (loading) return <BuilderSkeleton />
   if (!resource || !directives || !content || !role) {
@@ -683,7 +709,7 @@ export function ResourceBuilder() {
             busyText={aiWait === 'QUEUED' ? 'En la cola del asistente de la Mac…' : aiWait === 'RUNNING' ? 'Claude está escribiendo en la Mac…' : ''}
             hasProposal={!!proposal}
             onApply={applyProposal}
-            onDiscard={() => setProposal(null)}
+            onDiscard={discardProposal}
             instruction={instruction}
             onInstruction={setInstruction}
             onAsk={(mode) => void askAi(mode)}

@@ -20,7 +20,7 @@ import {
   LB_PLANNING_FIELDS, LB_PLANNING_MAX_SOURCES, emptyPlanning, fieldFilled, planningProgress, sameField,
   type LbPlanning, type LbPlanningField, type LbPlanningFieldSpec, type LbPlanningSource,
 } from './lib/planning'
-import { learningApi, readAsDataUrl, timeAgo, type FolderRow, type InheritedPlanning } from './lib/api'
+import { aiJobKey, forgetAiJob, learningApi, readAsDataUrl, timeAgo, type FolderRow, type InheritedPlanning } from './lib/api'
 import { eyebrowCls, fieldCls, labelCls, textareaCls } from './editor/ui'
 import { Button, IconButton, Notice, Skeleton } from './ui'
 
@@ -177,8 +177,23 @@ export function PlanningPanel({ folder, workspaceName, canEdit, onClose, onSaved
       .then((payload) => { if (alive) take(payload) })
       .catch((e) => { if (alive) setError(e.message) })
       .finally(() => { if (alive) setLoading(false) })
+    // Una propuesta que quedó en curso (la página se recargó a mitad) se retoma.
+    const pending = canEdit ? learningApi.planning.resume(folder.id, (status) => { if (alive) setAiWait(status) }) : null
+    if (pending) {
+      setBusy('ai')
+      pending
+        .then((payload) => {
+          if (!alive) return
+          if (payload.changed.length) {
+            setProposal({ data: payload.proposal, changed: payload.changed, notes: payload.notes })
+            setPicked(new Set(payload.changed))
+          } else forgetAiJob(aiJobKey.planning(folder.id))
+        })
+        .catch((e) => { if (alive) setError(e.message) })
+        .finally(() => { if (alive) { setBusy(''); setAiWait('') } })
+    }
     return () => { alive = false }
-  }, [folder.id, take])
+  }, [folder.id, take, canEdit])
 
   const dirty = useMemo(() => LB_PLANNING_FIELDS.some((field) => !sameField(data, saved, field.key)), [data, saved])
   const progress = planningProgress(data)
@@ -241,6 +256,12 @@ export function PlanningPanel({ folder, workspaceName, canEdit, onClose, onSaved
     setJustApplied(new Set(picked))
     setProposal(null)
     setInstruction('')
+    forgetAiJob(aiJobKey.planning(folder.id))
+  }
+
+  const discardProposal = () => {
+    setProposal(null)
+    forgetAiJob(aiJobKey.planning(folder.id))
   }
 
   const togglePick = (key: LbPlanningField) =>
@@ -398,7 +419,7 @@ export function PlanningPanel({ folder, workspaceName, canEdit, onClose, onSaved
                     <Button variant="success" icon={Check} disabled={!picked.size} onClick={applyProposal}>
                       Tomar {picked.size} campo{picked.size === 1 ? '' : 's'}
                     </Button>
-                    <Button variant="ghost" onClick={() => setProposal(null)}>Descartar</Button>
+                    <Button variant="ghost" onClick={discardProposal}>Descartar</Button>
                   </div>
                 </section>
               )}
