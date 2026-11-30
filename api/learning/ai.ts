@@ -18,6 +18,7 @@ import { denied, guard, requireModule } from '../_lib/lb-auth.js'
 import { lbDataSources, lbSources, loadResource } from '../_lib/lb-store.js'
 import { planningContextFor, planningPrompt } from '../_lib/lb-planning.js'
 import { canEditStage } from '../../src/learning/lib/roles.js'
+import { enqueueAiJob, localWorkerOnline, readAiJob } from '../_lib/lb-ai-queue.js'
 import { LB_BLOCK_SPECS, sanitizeContent, validateOva, type LbBlockType } from '../../src/learning/lib/blocks.js'
 import type { LbDirectives } from '../../src/learning/lib/directives.js'
 
@@ -79,6 +80,13 @@ Reglas del JSON: sin comentarios, sin campos fuera de los descritos, sin Markdow
 En el texto puedes usar **negrita** y *cursiva*; nada de HTML.
 No inventes cifras, fuentes ni citas que no estén en los insumos.`
 
+/** El guion que propuso la IA, saneado y revisado; null si no sirve. */
+function finishContent(data: any, directives: LbDirectives) {
+  const proposal = sanitizeContent(data, directives)
+  if (!proposal.lessons.length) return null
+  return { content: proposal, issues: validateOva(proposal, directives) }
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST')
@@ -103,6 +111,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // El asistente escribe el recurso producido: es de quien edita esa etapa.
     if (!canEditStage(check.role, 'producido')) {
       return res.status(403).json({ ok: false, error: 'El recurso producido lo editan el gestor y el diseñador gráfico' })
+    }
+
+    // Lo que la Mac ya terminó: se procesa igual que una respuesta directa.
+    if (op === 'job') {
+      const job = await readAiJob(text(body.jobId, 40))
+      if (!job || job.resourceId !== resourceId) return res.status(404).json({ ok: false, error: 'Ese trabajo no existe' })
+      if (job.status === 'ERROR') return res.status(200).json({ ok: true, status: 'ERROR', error: job.error })
+      if (job.status !== 'DONE') return res.status(200).json({ ok: true, status: job.status })
+      const finished = finishContent(job.result?.data, directives)
+      if (!finished) return res.status(200).json({ ok: true, status: 'ERROR', error: 'La IA no devolvió un guion utilizable. Reintenta o ajusta la indicación.' })
+      return res.status(200).json({ ok: true, status: 'DONE', providerUsed: 'claude-mac', ...finished })
     }
 
     // Las fuentes de datos abiertas del workspace se le nombran a la IA para
@@ -169,18 +188,25 @@ Devuelve el guion completo ya modificado, conservando intacto todo lo que la pet
       return res.status(400).json({ ok: false, error: `Operación desconocida: ${op}` })
     }
 
-    const { providerUsed, data } = await generateJsonWithAI({ prompt, provider: 'claude-first', temperature: 0.4, maxTokens: 16_000 })
-    const proposal = sanitizeContent(data, directives)
-    if (!proposal.lessons.length) {
-      return res.status(502).json({ ok: false, error: 'La IA no devolvió un guion utilizable. Reintenta o ajusta la indicación.' })
+    // Con la Mac en línea, el trabajo va a su cola; sin ella, se responde aquí.
+    if (await localWorkerOnline()) {
+      const jobId = await enqueueAiJob({
+        kind: op === 'draft' ? 'resource.draft' : 'resource.revise',
+        workspaceId: resource.workspaceId,
+        resourceId,
+        requestedById: check.session.userId,
+        prompt,
+        options: { json: true },
+      })
+      return res.status(200).json({ ok: true, queued: true, jobId })
     }
 
-    return res.status(200).json({
-      ok: true,
-      providerUsed,
-      content: proposal,
-      issues: validateOva(proposal, directives),
-    })
+    const { providerUsed, data } = await generateJsonWithAI({ prompt, provider: 'claude-first', temperature: 0.4, maxTokens: 16_000 })
+    const finished = finishContent(data, directives)
+    if (!finished) {
+      return res.status(502).json({ ok: false, error: 'La IA no devolvió un guion utilizable. Reintenta o ajusta la indicación.' })
+    }
+    return res.status(200).json({ ok: true, providerUsed, ...finished })
   } catch (error: any) {
     console.error('api/learning/ai error', error)
     return res.status(500).json({ ok: false, error: error?.message || 'Error interno' })

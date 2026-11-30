@@ -19,7 +19,7 @@ export type AiEntry = { role: 'user' | 'assistant'; text: string }
 
 export function AssistantColumn({
   workspaceName, directives, planning, sources, uploading, onUpload, onRemoveSource,
-  log, busy, hasProposal, onApply, onDiscard, instruction, onInstruction, onAsk,
+  log, busy, busyText, hasProposal, onApply, onDiscard, instruction, onInstruction, onAsk,
 }: {
   workspaceName: string
   directives: LbDirectives
@@ -31,6 +31,8 @@ export function AssistantColumn({
   onRemoveSource: (id: string) => void
   log: AiEntry[]
   busy: boolean
+  /** Qué está pasando mientras se espera, cuando lo atiende la Mac. */
+  busyText?: string
   hasProposal: boolean
   onApply: () => void
   onDiscard: () => void
@@ -125,6 +127,7 @@ export function AssistantColumn({
             {[0, 150, 300].map((delay) => (
               <span key={delay} className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400" style={{ animationDelay: `${delay}ms` }} />
             ))}
+            {busyText && <span className="ml-1.5 text-lb-xs text-slate-500">{busyText}</span>}
           </div>
         )}
         {hasProposal && (

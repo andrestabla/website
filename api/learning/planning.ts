@@ -14,6 +14,7 @@
  */
 import { denied, guard, requireModule } from '../_lib/lb-auth.js'
 import { generateJsonWithAI } from '../_lib/ai.js'
+import { enqueueAiJob, localWorkerOnline, readAiJob } from '../_lib/lb-ai-queue.js'
 import { lbFolders, lbPlannings, lbPlanningSources, lbWorkspaces, usersByIds } from '../_lib/lb-store.js'
 import { ATTACHMENT_MAX_BYTES, extractMarkdown } from '../_lib/quote-attachments.js'
 import { folderPath, folderSpec, type LbFolderNode } from '../../src/learning/lib/folders.js'
@@ -49,6 +50,13 @@ const sourceRow = (row: any) => ({
   truncated: !!row.truncated,
   createdAt: row.createdAt,
 })
+
+/** Lo que propuso la IA, normalizado y comparado con lo que había. */
+function finishProposal(data: any, current: LbPlanning) {
+  const proposal = sanitizePlanning(data)
+  const changed = LB_PLANNING_FIELD_KEYS.filter((key) => !sameField(proposal, current, key))
+  return { proposal, changed, notes: text(data?.notes, 600) }
+}
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {
@@ -221,16 +229,30 @@ REGLAS:
 Devuelve SOLO un objeto JSON, sin Markdown alrededor, con esta forma exacta:
 { "outcomes": [""], "methodology": "", "duration": "", "credits": null, "area": "", "activities": [""], "tools": [""], "references": [""], "notes": "" }`
 
+      // Con la Mac en línea, el trabajo va a su cola y la interfaz espera el
+      // resultado; sin ella, se responde aquí con el proveedor de respaldo.
+      if (await localWorkerOnline()) {
+        const jobId = await enqueueAiJob({
+          kind: 'planning.propose',
+          workspaceId: folder.workspaceId,
+          folderId,
+          requestedById: check.session.userId,
+          prompt,
+          options: { json: true, context: { current } },
+        })
+        return res.status(200).json({ ok: true, queued: true, jobId })
+      }
       const { providerUsed, data } = await generateJsonWithAI({ prompt, provider: 'claude-first', temperature: 0.3, maxTokens: 8000 })
-      const proposal = sanitizePlanning(data)
-      const changed = LB_PLANNING_FIELD_KEYS.filter((key) => !sameField(proposal, current, key))
-      return res.status(200).json({
-        ok: true,
-        providerUsed,
-        proposal,
-        changed,
-        notes: text(data?.notes, 600),
-      })
+      return res.status(200).json({ ok: true, providerUsed, ...finishProposal(data, current) })
+    }
+
+    if (op === 'job') {
+      const job = await readAiJob(text(body.jobId, 40))
+      if (!job || job.folderId !== folderId) return res.status(404).json({ ok: false, error: 'Ese trabajo no existe' })
+      if (job.status === 'ERROR') return res.status(200).json({ ok: true, status: 'ERROR', error: job.error })
+      if (job.status !== 'DONE') return res.status(200).json({ ok: true, status: job.status })
+      const current = sanitizePlanning((job.options.context as any)?.current)
+      return res.status(200).json({ ok: true, status: 'DONE', providerUsed: 'claude-mac', ...finishProposal(job.result?.data, current) })
     }
 
     return res.status(400).json({ ok: false, error: `Operación desconocida: ${op}` })

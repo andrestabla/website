@@ -203,6 +203,30 @@ export type CommentRow = {
   canEdit: boolean
 }
 
+/** Cómo va un trabajo de IA que atiende la Mac: en la cola o escribiéndose. */
+export type AiWaitStatus = (status: 'QUEUED' | 'RUNNING') => void
+
+/**
+ * Las llamadas de IA pueden responder al momento (proveedor de respaldo) o
+ * dejar el trabajo en la cola de la Mac ({ queued, jobId }). En ese caso se
+ * consulta cada pocos segundos hasta que termine; quien llama recibe lo mismo
+ * en los dos casos.
+ */
+async function waitForAi<T>(first: Promise<any>, poll: (jobId: string) => Promise<any>, onStatus?: AiWaitStatus): Promise<T> {
+  const answer = await first
+  if (!answer?.queued) return answer as T
+  onStatus?.('QUEUED')
+  const deadline = Date.now() + 13 * 60_000
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 2500))
+    const job = await poll(answer.jobId)
+    if (job.status === 'DONE') return job as T
+    if (job.status === 'ERROR') throw new Error(job.error || 'El asistente no pudo completar el trabajo')
+    onStatus?.(job.status)
+  }
+  throw new Error('El asistente tardó demasiado. Vuelve a intentarlo.')
+}
+
 async function post(path: string, body: Record<string, unknown>) {
   const res = await fetch(path, {
     method: 'POST',
@@ -333,9 +357,10 @@ export const learningApi = {
     removeSource: (folderId: string, sourceId: string): Promise<PlanningResponse> =>
       post('/api/learning/planning', { op: 'remove-source', folderId, sourceId }),
     /** El asistente propone; no guarda. `data` es lo que hay en pantalla, guardado o no. */
-    propose: (folderId: string, data: LbPlanning, instruction: string): Promise<{
+    propose: (folderId: string, data: LbPlanning, instruction: string, onStatus?: AiWaitStatus): Promise<{
       proposal: LbPlanning; changed: LbPlanningField[]; notes: string; providerUsed: string
-    }> => post('/api/learning/planning', { op: 'propose', folderId, data, instruction }),
+    }> => waitForAi(post('/api/learning/planning', { op: 'propose', folderId, data, instruction }),
+      (jobId) => post('/api/learning/planning', { op: 'job', folderId, jobId }), onStatus),
   },
   sources: {
     list: (resourceId: string): Promise<{ sources: SourceRow[] }> =>
@@ -359,10 +384,12 @@ export const learningApi = {
       post('/api/learning/comments', { op: 'delete', resourceId, commentId }),
   },
   ai: {
-    draft: (resourceId: string, sourceIds: string[], instruction?: string): Promise<{ content: LbContent; issues: LbIssue[]; providerUsed: string }> =>
-      post('/api/learning/ai', { op: 'draft', resourceId, sourceIds, instruction }),
-    revise: (resourceId: string, instruction: string): Promise<{ content: LbContent; issues: LbIssue[]; providerUsed: string }> =>
-      post('/api/learning/ai', { op: 'revise', resourceId, instruction }),
+    draft: (resourceId: string, sourceIds: string[], instruction?: string, onStatus?: AiWaitStatus): Promise<{ content: LbContent; issues: LbIssue[]; providerUsed: string }> =>
+      waitForAi(post('/api/learning/ai', { op: 'draft', resourceId, sourceIds, instruction }),
+        (jobId) => post('/api/learning/ai', { op: 'job', resourceId, jobId }), onStatus),
+    revise: (resourceId: string, instruction: string, onStatus?: AiWaitStatus): Promise<{ content: LbContent; issues: LbIssue[]; providerUsed: string }> =>
+      waitForAi(post('/api/learning/ai', { op: 'revise', resourceId, instruction }),
+        (jobId) => post('/api/learning/ai', { op: 'job', resourceId, jobId }), onStatus),
   },
   voice: {
     list: (resourceId: string): Promise<{ voices: VoiceRow[]; defaultVoiceId: string }> =>

@@ -119,6 +119,7 @@ export function ResourceBuilder() {
 
   const [instruction, setInstruction] = useState('')
   const [aiBusy, setAiBusy] = useState(false)
+  const [aiWait, setAiWait] = useState<'' | 'QUEUED' | 'RUNNING'>('')
   const [aiLog, setAiLog] = useState<AiEntry[]>([])
   const [proposal, setProposal] = useState<LbContent | null>(null)
 
@@ -418,8 +419,8 @@ export function ResourceBuilder() {
     setAiBusy(true); setError('')
     try {
       const payload = mode === 'draft'
-        ? await learningApi.ai.draft(resourceId, sources.map((source) => source.id), asked)
-        : await learningApi.ai.revise(resourceId, asked)
+        ? await learningApi.ai.draft(resourceId, sources.map((source) => source.id), asked, setAiWait)
+        : await learningApi.ai.revise(resourceId, asked, setAiWait)
       setProposal(payload.content)
       const lessons = payload.content.lessons.length
       const blocks = payload.content.lessons.reduce((total, lesson) => total + lesson.blocks.length, 0)
@@ -431,7 +432,7 @@ export function ResourceBuilder() {
     } catch (e: any) {
       setError(e.message)
       setAiLog((prev) => [...prev, { role: 'assistant', text: `No pude completarlo: ${e.message}` }])
-    } finally { setAiBusy(false) }
+    } finally { setAiBusy(false); setAiWait('') }
   }
 
   const applyProposal = () => {
@@ -627,6 +628,7 @@ export function ResourceBuilder() {
             onRemoveSource={(id) => void removeSource(id)}
             log={aiLog}
             busy={aiBusy}
+            busyText={aiWait === 'QUEUED' ? 'En la cola del asistente de la Mac…' : aiWait === 'RUNNING' ? 'Claude está escribiendo en la Mac…' : ''}
             hasProposal={!!proposal}
             onApply={applyProposal}
             onDiscard={() => setProposal(null)}
