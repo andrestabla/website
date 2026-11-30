@@ -140,7 +140,7 @@ export function Tabs<K extends string>({ items, value, onChange, className = '' 
   items: TabItem<K>[]; value: K; onChange: (key: K) => void; className?: string
 }) {
   return (
-    <div role="tablist" className={`flex min-w-0 items-end gap-1 overflow-x-auto ${className}`}>
+    <div role="tablist" className={`lb-no-scrollbar flex min-w-0 items-end gap-1 overflow-x-auto ${className}`}>
       {items.map(({ key, label, icon: Icon, count, countTone }) => {
         const active = key === value
         return (

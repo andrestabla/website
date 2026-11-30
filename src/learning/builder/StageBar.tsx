@@ -5,6 +5,7 @@
  * cuántos hilos tiene abiertos; al pulsarla se abre lo suyo. Las etapas se unen
  * con una línea para que se lean como un camino y no como cuatro botones.
  */
+import { useEffect, useRef } from 'react'
 import { Check } from 'lucide-react'
 import { LB_STAGE_SPECS, type LbStageKey } from '../lib/stages'
 import { Count } from '../ui'
@@ -17,8 +18,17 @@ export function StageBar({ stages, current, statusOf, onOpen }: {
   statusOf: (key: LbStageKey) => StageStatus
   onOpen: (key: LbStageKey) => void
 }) {
+  const navRef = useRef<HTMLElement>(null)
+  // En el teléfono no caben las cuatro: la que está abierta se trae a la vista.
+  useEffect(() => {
+    const nav = navRef.current
+    const active = nav?.querySelector<HTMLElement>('[aria-current="step"]')
+    if (!nav || !active || nav.scrollWidth <= nav.clientWidth) return
+    nav.scrollTo({ left: active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2, behavior: 'smooth' })
+  }, [current])
+
   return (
-    <nav aria-label="Etapas de producción" className="shrink-0 overflow-x-auto border-b border-slate-200 bg-white px-3 sm:px-5">
+    <nav ref={navRef} aria-label="Etapas de producción" className="lb-no-scrollbar relative shrink-0 overflow-x-auto border-b border-slate-200 bg-white px-3 sm:px-5">
       <ol className="flex min-w-max items-stretch py-2">
         {stages.map((key, index) => {
           const spec = LB_STAGE_SPECS[key]
