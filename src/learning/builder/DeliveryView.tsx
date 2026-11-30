@@ -1,8 +1,10 @@
 /**
  * Learning Builder — la entrega del recurso.
  *
- * Las descargas, la revisión externa, cómo se comparte y las versiones del
- * guion: todo lo que sale del builder hacia alguien que no lo edita.
+ * Todo lo que sale del builder hacia alguien que no lo edita, en el orden en
+ * que se decide: si está listo, qué se descarga (la pieza y los documentos del
+ * proceso), cómo se comparte, quién la revisa desde fuera y el registro de lo
+ * que ya se entregó.
  */
 import type { ReactNode } from 'react'
 import {
@@ -15,6 +17,12 @@ import { familyOf } from '../lib/content'
 import { can, type LbRole } from '../lib/roles'
 import { LB_SHARE_HINT, LB_SHARE_LABEL, LB_SHARE_MODES, type LbShareMode } from '../lib/resources'
 import { learningApi, timeAgo, type ResourceDetail, type VersionRow } from '../lib/api'
+import type { LbDocStage } from '../lib/stages'
+import { useDeliveries } from '../lib/deliveries'
+import { DeliveriesList } from '../editor/Deliveries'
+import { eyebrowCls } from '../editor/ui'
+import { DeliveryReadiness } from './DeliveryReadiness'
+import type { ReadinessRow } from '../lib/readiness'
 import { Button } from '../ui'
 import { buttonCls } from '../ui-classes'
 
@@ -55,8 +63,12 @@ function CopyField({ value, copied, onCopy, small, children }: {
 
 export function DeliveryView({
   resource, role, directives, final, workspaceName, blocked, publicUrl, reviewUrl, shareCode,
-  busy, copied, onCopy, onShare, onReview, versions, onRestore, onBeforeDownload,
+  busy, copied, onCopy, onShare, onReview, versions, onRestore, onBeforeDownload, readiness, stageDocs,
 }: {
+  /** La lista de lo que hace falta antes de entregar. */
+  readiness: ReadinessRow[]
+  /** La versión vigente de la Escritura y el Guion, para bajarlas con la pieza. */
+  stageDocs: Array<{ stage: LbDocStage; label: string; version: number; format: string }>
   resource: ResourceDetail
   role: LbRole
   directives: LbDirectives
@@ -80,9 +92,14 @@ export function DeliveryView({
   const exportCard = (props: Omit<Parameters<typeof ExportCard>[0], 'blocked' | 'onBeforeDownload'>) => (
     <ExportCard {...props} blocked={blocked} onBeforeDownload={onBeforeDownload} />
   )
+  const { deliveries } = useDeliveries(resource.id)
+  const heading = (text: string) => <h3 className={`${eyebrowCls} px-1 pt-3`}>{text}</h3>
 
   return (
     <div className="mx-auto max-w-3xl space-y-4 p-5">
+      <DeliveryReadiness rows={readiness} />
+
+      {can(role, 'resource.export') && heading('Descargar')}
       {can(role, 'resource.export') && (
         <div className="grid gap-3 sm:grid-cols-3">
           {/* Cuando la pieza es un archivo reproducible no hay sitio que
@@ -135,6 +152,19 @@ export function DeliveryView({
           })}
         </div>
       )}
+      {/* Los documentos del proceso viajan con la pieza: quien la recibe ve de dónde salió. */}
+      {can(role, 'resource.export') && stageDocs.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3">
+          <span className="mr-1 text-lb-sm font-semibold text-slate-600">Documentos del proceso</span>
+          {stageDocs.map((doc) => (
+            <a key={doc.stage} href={learningApi.stages.downloadUrl(resource.id, doc.stage)} className={buttonCls('secondary', 'xs')}>
+              <FileText size={13} /> {doc.label} · V{doc.version} ({doc.format === 'pptx' ? 'PowerPoint' : 'Word'})
+            </a>
+          ))}
+        </div>
+      )}
+
+      {can(role, 'resource.share') && heading('Compartir')}
 
       {can(role, 'resource.share') && resource.status !== 'ARCHIVED' && (
         <Card
@@ -267,11 +297,23 @@ export function DeliveryView({
         </Card>
       )}
 
-      <Card icon={<History size={15} />} title="Versiones del guion">
+      {heading('Registro')}
+      <Card icon={<Package size={15} />} title="Versiones entregadas">
+        {deliveries.length ? (
+          <DeliveriesList resourceId={resource.id} deliveries={deliveries} piece={final?.kind === 'MEDIA' ? 'media' : 'package'} />
+        ) : (
+          <p className="mt-1.5 text-lb-sm text-slate-500">
+            Todavía no hay versiones entregadas: se registran cada vez que se sube la pieza producida (V1, V2…), con quién la subió,
+            qué cambiaba y sus comentarios.
+          </p>
+        )}
+      </Card>
+
+      <Card icon={<History size={15} />} title="Historial del contenido">
         {versions.length === 0 ? (
           <p className="mt-1.5 text-lb-sm text-slate-500">Todavía no hay instantáneas guardadas.</p>
         ) : (
-          <ul className="mt-2 divide-y divide-slate-100">
+          <ul className="mt-2 max-h-72 divide-y divide-slate-100 overflow-y-auto">
             {versions.map((version) => (
               <li key={version.id} className="flex items-center gap-3 py-2 text-lb-sm">
                 <span className="flex-1 truncate text-slate-600">{version.label || VERSION_REASON[version.reason] || version.reason}</span>
