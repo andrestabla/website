@@ -230,6 +230,7 @@ async function api(req: VercelRequest, res: VercelResponse) {
       doc: body.doc,
       userId: check.session.userId,
       notes: typeof body.notes === 'string' ? body.notes : undefined,
+      directives: loaded.directives,
     })
     // Lo guardado es también el punto de partida de lo que sigue.
     const row = await ensureStage(resourceId, stage)

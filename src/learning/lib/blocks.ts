@@ -227,9 +227,19 @@ export type LbCover = {
   outcomes?: string[]
 }
 
+/**
+ * Cómo se recorre el OVA. `rise`: lecciones que se leen hacia abajo, con índice
+ * lateral. `slides`: presentación por pantallas de proporción fija, con menú,
+ * ayuda, pestañas de tema y flechas, como un guion entregado en PowerPoint.
+ * El contenido es el mismo; cambia la puesta en página.
+ */
+export const LB_OVA_LAYOUTS = ['rise', 'slides'] as const
+export type LbOvaLayout = (typeof LB_OVA_LAYOUTS)[number]
+
 export type LbContent = {
   cover: LbCover
   lessons: LbLesson[]
+  layout?: LbOvaLayout
 }
 
 
@@ -356,7 +366,9 @@ export function sanitizeContent(value: unknown, directives?: LbDirectives): LbCo
   }
 
   const lessonsRaw = Array.isArray(raw.lessons) ? raw.lessons.slice(0, MAX_LESSONS) : []
-  return { cover, lessons: lessonsRaw.map((lesson) => sanitizeLesson(lesson, allowed)) }
+  const content: LbContent = { cover, lessons: lessonsRaw.map((lesson) => sanitizeLesson(lesson, allowed)) }
+  if (raw.layout === 'slides') content.layout = 'slides'
+  return content
 }
 
 
