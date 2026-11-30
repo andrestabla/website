@@ -9,9 +9,11 @@
   Apagar:
     launchctl unload ~/Library/LaunchAgents/com.algoritmot.lb-ai-worker.plist
 
-  Arranca al iniciar sesión y se reinicia solo si se cae. El registro queda en
-  el disco externo. Si el disco no está montado, el trabajador no arranca y la
-  web usa el proveedor de respaldo.
+  Arranca al iniciar sesión y se reinicia solo si se cae. El registro (unas
+  líneas por trabajo) va a ~/Library/Logs/lb-ai-worker.log: launchd no puede
+  abrir un archivo en un disco externo antes de que macOS dé permiso. Las
+  carpetas de trabajo sí van al disco externo; si no está montado, el
+  trabajador no arranca y la web usa el proveedor de respaldo.
 -->
 <plist version="1.0">
 <dict>
@@ -29,6 +31,8 @@
   <dict>
     <key>TMPDIR</key>
     <string>/Volumes/EAlgoritmoT/Temporales/tmp</string>
+    <key>PATH</key>
+    <string>/usr/local/bin:/Users/andrestabla/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
   <key>RunAtLoad</key>
   <true/>
@@ -40,8 +44,8 @@
   <key>ThrottleInterval</key>
   <integer>30</integer>
   <key>StandardOutPath</key>
-  <string>/Volumes/EAlgoritmoT/Temporales/lb-ai-worker/worker.log</string>
+  <string>/Users/andrestabla/Library/Logs/lb-ai-worker.log</string>
   <key>StandardErrorPath</key>
-  <string>/Volumes/EAlgoritmoT/Temporales/lb-ai-worker/worker.log</string>
+  <string>/Users/andrestabla/Library/Logs/lb-ai-worker.log</string>
 </dict>
 </plist>
