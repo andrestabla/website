@@ -21,7 +21,7 @@ import {
   Save, Sparkles, Table2, Underline as UnderlineIcon, Undo2, X,
 } from 'lucide-react'
 import { useDialogs } from '../../cotizador/ui/dialogs'
-import { learningApi, timeAgo, type StagesPayload } from '../lib/api'
+import { aiJobKey, forgetAiJob, learningApi, timeAgo, type StagesPayload } from '../lib/api'
 import { docIsEmpty, type LbDocNode } from '../lib/doc'
 import type { LbDocStage, LbStageSpec } from '../lib/stages'
 import { textareaCls } from './ui'
@@ -153,8 +153,17 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
       })
       .catch((e) => { if (alive) setError(e.message) })
       .finally(() => { if (alive) { setLoading(false); ready.current = true } })
+    // Una propuesta que quedó en curso (la página se recargó a mitad) se retoma.
+    const pending = canAi ? learningApi.stages.resumeWrite(resourceId, stage, (status) => { if (alive) setAiWait(status) }) : null
+    if (pending) {
+      setBusy('ai')
+      pending
+        .then((answer) => { if (alive && answer.html.trim()) setProposal(answer) })
+        .catch((e) => { if (alive) setError(e.message) })
+        .finally(() => { if (alive) { setBusy(''); setAiWait('') } })
+    }
     return () => { alive = false }
-  }, [editor, resourceId, stage])
+  }, [editor, resourceId, stage, canAi])
 
   // Lo pendiente se guarda al salir, sin preguntar.
   useEffect(() => () => {
@@ -219,6 +228,12 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
     else editor.chain().focus('end').insertContent(html).run()
     setProposal(null)
     setInstruction('')
+    forgetAiJob(aiJobKey.write(resourceId, stage))
+  }
+
+  const discard = () => {
+    setProposal(null)
+    forgetAiJob(aiJobKey.write(resourceId, stage))
   }
 
   const status = saveState === 'saving' ? 'Guardando el borrador…'
@@ -294,7 +309,7 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
                   Reemplazar el documento
                 </Button>
                 <Button onClick={() => apply('append')}>Añadir al final</Button>
-                <IconButton icon={X} label="Descartar la propuesta" onClick={() => setProposal(null)} />
+                <IconButton icon={X} label="Descartar la propuesta" onClick={discard} />
               </div>
               <p className="text-lb-2xs text-slate-400">Lo que apliques queda en el borrador; puedes deshacerlo con ⌘ Z.</p>
             </div>
