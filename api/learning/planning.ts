@@ -221,7 +221,7 @@ REGLAS:
 Devuelve SOLO un objeto JSON, sin Markdown alrededor, con esta forma exacta:
 { "outcomes": [""], "methodology": "", "duration": "", "credits": null, "area": "", "activities": [""], "tools": [""], "references": [""], "notes": "" }`
 
-      const { providerUsed, data } = await generateJsonWithAI({ prompt, temperature: 0.3, maxTokens: 6000 })
+      const { providerUsed, data } = await generateJsonWithAI({ prompt, provider: 'claude-first', temperature: 0.3, maxTokens: 8000 })
       const proposal = sanitizePlanning(data)
       const changed = LB_PLANNING_FIELD_KEYS.filter((key) => !sameField(proposal, current, key))
       return res.status(200).json({

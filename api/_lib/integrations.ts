@@ -14,6 +14,13 @@ type OpenAIConfig = {
   maxTokens: number
 }
 
+type AnthropicConfig = {
+  apiKey: string
+  model: string
+  /** Profundidad de razonamiento de Claude: low · medium · high · xhigh · max. */
+  effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+}
+
 type SMTPConfig = {
   provider: string
   host: string
@@ -43,6 +50,7 @@ type TavilyConfig = {
 export type IntegrationsState = {
   gemini: { enabled: boolean; status: IntegrationStatus; config: GeminiConfig }
   openai: { enabled: boolean; status: IntegrationStatus; config: OpenAIConfig }
+  anthropic: { enabled: boolean; status: IntegrationStatus; config: AnthropicConfig }
   smtp: { enabled: boolean; status: IntegrationStatus; config: SMTPConfig }
   r2: { enabled: boolean; status: IntegrationStatus; config: R2Config }
   tavily: { enabled: boolean; status: IntegrationStatus; config: TavilyConfig }
@@ -65,6 +73,11 @@ export const defaultIntegrations: IntegrationsState = {
     enabled: false,
     status: 'unconfigured',
     config: { apiKey: '', orgId: '', model: 'gpt-4o', maxTokens: 4096 },
+  },
+  anthropic: {
+    enabled: false,
+    status: 'unconfigured',
+    config: { apiKey: '', model: 'claude-opus-5-5', effort: 'medium' },
   },
   smtp: {
     enabled: false,
@@ -93,6 +106,7 @@ export function isConfigured(state: IntegrationsState, key: keyof IntegrationsSt
   const required: Record<keyof IntegrationsState, string[]> = {
     gemini: ['apiKey'],
     openai: ['apiKey'],
+    anthropic: ['apiKey'],
     smtp: ['host', 'user', 'password', 'fromEmail'],
     r2: ['accountId', 'accessKeyId', 'secretAccessKey', 'bucketName'],
     tavily: ['apiKey'],
@@ -110,13 +124,14 @@ export function sanitizeIntegrations(input: unknown): IntegrationsState {
     ...raw,
     gemini: { ...base.gemini, ...(raw.gemini || {}), config: { ...base.gemini.config, ...(raw.gemini?.config || {}) } },
     openai: { ...base.openai, ...(raw.openai || {}), config: { ...base.openai.config, ...(raw.openai?.config || {}) } },
+    anthropic: { ...base.anthropic, ...(raw.anthropic || {}), config: { ...base.anthropic.config, ...(raw.anthropic?.config || {}) } },
     smtp: { ...base.smtp, ...(raw.smtp || {}), config: { ...base.smtp.config, ...(raw.smtp?.config || {}) } },
     r2: { ...base.r2, ...(raw.r2 || {}), config: { ...base.r2.config, ...(raw.r2?.config || {}) } },
     tavily: { ...base.tavily, ...(raw.tavily || {}), config: { ...base.tavily.config, ...(raw.tavily?.config || {}) } },
     google_calendar: { ...base.google_calendar, ...(raw.google_calendar || {}), config: { ...base.google_calendar.config, ...(raw.google_calendar?.config || {}) } },
   } as IntegrationsState
 
-  for (const key of ['gemini', 'openai', 'smtp', 'r2', 'tavily', 'google_calendar'] as const) {
+  for (const key of ['gemini', 'openai', 'anthropic', 'smtp', 'r2', 'tavily', 'google_calendar'] as const) {
     merged[key].status = isConfigured(merged, key) ? 'configured' : 'unconfigured'
     if (!isConfigured(merged, key)) merged[key].enabled = false
   }
@@ -129,6 +144,7 @@ function scrubMaskedSecrets(state: IntegrationsState): IntegrationsState {
   const scrub = (value: string) => (value.includes('\u2022') ? '' : value)
   next.gemini.config.apiKey = scrub(next.gemini.config.apiKey)
   next.openai.config.apiKey = scrub(next.openai.config.apiKey)
+  next.anthropic.config.apiKey = scrub(next.anthropic.config.apiKey)
   next.tavily.config.apiKey = scrub(next.tavily.config.apiKey)
   next.smtp.config.password = scrub(next.smtp.config.password)
   next.r2.config.secretAccessKey = scrub(next.r2.config.secretAccessKey)
@@ -155,6 +171,15 @@ export function applyServerEnv(state: IntegrationsState): IntegrationsState {
     if (openaiModel) next.openai.config.model = openaiModel
     next.openai.enabled = true
     next.openai.status = 'configured'
+  }
+
+  const anthropicApiKey = process.env.ANTHROPIC_API_KEY || ''
+  const anthropicModel = process.env.ANTHROPIC_MODEL || ''
+  if (anthropicApiKey) {
+    next.anthropic.config.apiKey = anthropicApiKey
+    if (anthropicModel) next.anthropic.config.model = anthropicModel
+    next.anthropic.enabled = true
+    next.anthropic.status = 'configured'
   }
 
   const tavilyApiKey = process.env.TAVILY_API_KEY || ''
@@ -216,6 +241,7 @@ export function maskSecrets(state: IntegrationsState): IntegrationsState {
   }
   next.gemini.config.apiKey = mask(next.gemini.config.apiKey)
   next.openai.config.apiKey = mask(next.openai.config.apiKey)
+  next.anthropic.config.apiKey = mask(next.anthropic.config.apiKey)
   next.tavily.config.apiKey = mask(next.tavily.config.apiKey)
   next.smtp.config.password = next.smtp.config.password ? '••••••••' : ''
   next.r2.config.secretAccessKey = next.r2.config.secretAccessKey ? '••••••••' : ''

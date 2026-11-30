@@ -164,7 +164,7 @@ Devuelve el guion completo ya modificado, conservando intacto todo lo que la pet
       return res.status(400).json({ ok: false, error: `Operación desconocida: ${op}` })
     }
 
-    const { providerUsed, data } = await generateJsonWithAI({ prompt, temperature: 0.4, maxTokens: 12_000 })
+    const { providerUsed, data } = await generateJsonWithAI({ prompt, provider: 'claude-first', temperature: 0.4, maxTokens: 16_000 })
     const proposal = sanitizeContent(data, directives)
     if (!proposal.lessons.length) {
       return res.status(502).json({ ok: false, error: 'La IA no devolvió un guion utilizable. Reintenta o ajusta la indicación.' })
