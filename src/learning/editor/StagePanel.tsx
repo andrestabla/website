@@ -229,7 +229,7 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
   }
 
   const isLive = doc.version === live.version
-  const unitLabel = doc.format === 'pptx' ? `${doc.units} pantalla(s)` : doc.units ? `${doc.units} apartado(s)` : ''
+  const unitLabel = doc.format === 'pptx' || /\.pptx$/i.test(doc.fileName) ? `${doc.units} pantalla(s)` : doc.units ? `${doc.units} apartado(s)` : ''
   const DocIcon = doc.format === 'pptx' ? Presentation : FileText
 
   const renderComment = (row: CommentRow) => (

@@ -189,7 +189,22 @@ export async function saveOnlineVersion(options: {
       })
     : null
   const original = pptx ? await bucket.put(`${folder}/original/${safeFileName(fileName, 'pptx')}`, pptx, CONTENT_TYPE.pptx) : word
-  const html = await bucket.put(`${folder}/lectura.html`, Buffer.from(renderDocHtml(doc), 'utf8'), 'text/html; charset=utf-8')
+  // Un guion por pantallas se lee en el Builder y en la revisión como lo que
+  // es: las diapositivas del PowerPoint, con su recuadro «Producción» al margen
+  // y sus notas. Si la conversión fallara, queda la lectura como documento.
+  const imageKeys: string[] = []
+  const slidesHtml = pptx
+    ? await officeToHtml({
+        data: pptx,
+        format: 'pptx',
+        putImage: async (image) => {
+          const stored = await bucket.put(`${folder}/img/${image.name}`, image.bytes, image.contentType)
+          imageKeys.push(stored.key)
+          return stored.url
+        },
+      }).catch(() => null)
+    : null
+  const html = await bucket.put(`${folder}/lectura.html`, Buffer.from(slidesHtml?.html || renderDocHtml(doc), 'utf8'), 'text/html; charset=utf-8')
   const json = await bucket.put(`${folder}/documento.json`, Buffer.from(JSON.stringify(doc), 'utf8'), 'application/json')
 
   await ensureStage(resource.id, stage)
@@ -204,8 +219,8 @@ export async function saveOnlineVersion(options: {
       fileUrl: original.url,
       htmlUrl: html.url,
       units: docUnits(doc),
-      images: 0,
-      keys: pptx ? [original.key, word.key, html.key, json.key] : [original.key, html.key, json.key],
+      images: slidesHtml?.images || 0,
+      keys: pptx ? [original.key, word.key, html.key, json.key, ...imageKeys] : [original.key, html.key, json.key],
       warnings: [],
       notes: options.notes?.trim().slice(0, 1000) || null,
       createdById: options.userId || null,
