@@ -1024,13 +1024,13 @@ export function LearningHome() {
             )}
 
             {/* Lo que este workspace todavía no puede producir, dicho sin rodeos. */}
-            {can(role, 'resource.create') && LB_RESOURCE_KINDS.some((kind) => !kindSpec(kind).available) && (
+            {can(role, 'resource.create') && LB_RESOURCE_KINDS.some((kind) => !canCreateKind(kindSpec(kind))) && (
               <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-4">
                 <div className="flex items-center gap-2 text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-400">
                   <AlertTriangle size={13} /> En preparación
                 </div>
                 <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {LB_RESOURCE_KINDS.filter((kind) => !kindSpec(kind).available).map((kind) => {
+                  {LB_RESOURCE_KINDS.filter((kind) => !canCreateKind(kindSpec(kind))).map((kind) => {
                     const spec = kindSpec(kind)
                     return (
                       <div key={kind} className="flex items-start gap-2 text-lb-sm text-slate-500">
