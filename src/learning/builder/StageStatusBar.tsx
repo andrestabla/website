@@ -34,8 +34,9 @@ export function StageStatusBar({ stage, progress, role, busy, onSet, onOpenNext 
   const writes = canEditStage(role, stage)
   const approves = canApproveStage(role)
   const next = LB_STAGE_KEYS[LB_STAGE_KEYS.indexOf(stage) + 1] as LbStageKey | undefined
-  // El gestor y el editor escriben en todas: nombrarlos no dice nada.
-  const writers = LB_STAGE_WRITERS[stage].filter((value) => value !== 'MANAGER' && value !== 'EDITOR').map((value) => LB_ROLE_LABEL[value])
+  // El editor de antes escribe en todas: nombrarlo en cada etapa no dice nada.
+  const writers = LB_STAGE_WRITERS[stage].filter((value) => value !== 'EDITOR').map((value) => `el ${LB_ROLE_LABEL[value].toLowerCase()}`)
+  const whoWrites = writers.length > 1 ? `${writers.slice(0, -1).join(', ')} y ${writers[writers.length - 1]}` : writers[0]
 
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-200 bg-white px-3 py-2 sm:px-5">
@@ -46,9 +47,7 @@ export function StageStatusBar({ stage, progress, role, busy, onSet, onOpenNext 
       <span className="min-w-0 flex-1 truncate text-lb-xs text-slate-500">
         {progress?.statusAt && status !== 'EN_CURSO'
           ? `${LB_STAGE_STATUS_LABEL[status]} ${timeAgo(progress.statusAt)}${progress.statusByName ? ` por ${progress.statusByName}` : ''}`
-          : writers.length
-          ? `La escribe${writers.length > 1 ? 'n' : ''} el gestor, ${writers.join(' y ').toLowerCase()}`
-          : 'La trabaja el gestor'}
+          : `La escribe${writers.length > 1 ? 'n' : ''} ${whoWrites}`}
         {!writes && <span className="ml-1.5 inline-flex items-center gap-1 text-slate-400"><Eye size={11} /> Tu rol la lee y la comenta</span>}
       </span>
 
