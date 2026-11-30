@@ -104,8 +104,8 @@ export function AssistantColumn({
             <div className="flex items-center gap-2 text-lb-sm font-bold text-lb-accent-700"><Sparkles size={15} /> Produzcamos el recurso</div>
             <p className="mt-2 text-lb-sm leading-relaxed text-slate-600">
               {hasGuion
-                ? `El asistente produce ${kindNoun(kindLabel)} a partir del Guion aprobado${sources.length ? ' y de los insumos' : ''}.`
-                : `Sin Guion todavía: el asistente produce ${kindNoun(kindLabel)} a partir de los insumos del experto.`}
+                ? `El asistente produce el recurso (${kindNoun(kindLabel)}) a partir del Guion aprobado${sources.length ? ' y de los insumos' : ''}.`
+                : `Sin Guion todavía: el asistente produce el recurso (${kindNoun(kindLabel)}) a partir de los insumos del experto.`}
               {usesBlocks
                 ? ` Respeta los bloques habilitados de ${workspaceName}${required.length ? ` y sus secciones obligatorias (${required.join(', ')})` : ''}.`
                 : ' Conserva el audio, el video y las imágenes que ya tenga.'}
