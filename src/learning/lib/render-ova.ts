@@ -999,7 +999,10 @@ export function cleanTitle(title: unknown, label: string): string {
   const words = [label, 'Lección', 'Leccion', 'Tema', 'Unidad', 'Módulo', 'Modulo', 'Momento', 'Sesión']
     .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
     .join('|')
-  const stripped = text.replace(new RegExp(`^(?:${words})\\s*\\d+\\s*[·:.\\-–—]\\s*`, 'i'), '')
+  // Puede venir más de uno: «Lección 3. Tema 1. La matriz FODA».
+  const rotulo = new RegExp(`^(?:${words})\\s*\\d+\\s*[·:.\\-–—]\\s*`, 'i')
+  let stripped = text
+  while (rotulo.test(stripped)) stripped = stripped.replace(rotulo, '')
   return stripped || text
 }
 
