@@ -91,14 +91,19 @@ Devuelve SOLO un objeto JSON, sin Markdown alrededor, con esta forma exacta:
 { "html": "<h2>…</h2><p>…</p>", "notes": "una o dos frases: qué hiciste y qué falta decidir", "sources": [ { "title": "", "url": "https://…" } ] }`
 }
 
-/** Lo que devolvió la IA, ya normalizado. */
-export function finishWriting(data: any, webSources: Array<{ title: string; url: string }> = []) {
+/**
+ * Lo que devolvió la IA, ya normalizado. Sin búsqueda web, una fuente solo se
+ * acepta si su dirección aparece en lo que se le dio (insumos, planeación, lo
+ * escrito): así no se cuela una referencia inventada con apariencia de real.
+ */
+export function finishWriting(data: any, webSources: Array<{ title: string; url: string }> = [], knownText?: string) {
   const html = typeof data?.html === 'string' ? data.html.slice(0, 400_000) : ''
   const listed: Array<{ title: string; url: string }> = Array.isArray(data?.sources) ? data.sources : []
   const seen = new Set<string>()
   const sources = [...listed, ...webSources]
     .map((row) => ({ title: String(row?.title || row?.url || '').slice(0, 300), url: String(row?.url || '').slice(0, 1000) }))
     .filter((row) => /^https?:\/\//i.test(row.url) && !seen.has(row.url) && seen.add(row.url))
+    .filter((row) => knownText === undefined || knownText.includes(row.url))
     .slice(0, 30)
   return { html, notes: typeof data?.notes === 'string' ? data.notes.slice(0, 600) : '', sources }
 }

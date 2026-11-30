@@ -18,6 +18,7 @@ import {
 import { useDialogs } from '../../cotizador/ui/dialogs'
 import { learningApi, timeAgo, toBase64, type CommentRow, type StagesPayload } from '../lib/api'
 import { describeTarget } from '../lib/review'
+import { useFillHeight } from '../lib/useFillHeight'
 import { can, canEditStage, type LbRole } from '../lib/roles'
 import {
   LB_DOC_STAGE_FORMATS, stageAnchor, stageFormatOf, type LbDocStage, type LbStageSpec, type LbStageState,
@@ -43,6 +44,7 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
   const stage = spec.doc as LbDocStage
   const { confirm, prompt, dialogs } = useDialogs()
   const fileRef = useRef<HTMLInputElement>(null)
+  const fill = useFillHeight<HTMLDivElement>(420, 0)
   // Escriben en la Escritura y el Guion el gestor, el autor y el diseñador
   // instruccional; los demás miembros la leen y la comentan.
   const editable = canEditStage(role, spec.key)
@@ -252,7 +254,7 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
   )
 
   return (
-    <div className="flex h-[calc(100vh-150px)] min-h-[520px] flex-col">
+    <div ref={fill.ref} style={fill.style} className="flex min-h-[420px] flex-col">
       {dialogs}{picker}
 
       {/* Qué documento es y qué se hace con él */}

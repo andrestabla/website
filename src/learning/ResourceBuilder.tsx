@@ -605,7 +605,8 @@ export function ResourceBuilder() {
 
       <StageBar stages={visibleStages} current={currentStage} statusOf={stageStatus} onOpen={openStage} />
 
-      {!desktop && editProduced && (
+      {/* El conmutador del teléfono solo tiene sentido donde está el asistente del recurso. */}
+      {!desktop && editProduced && kindReady && onEditorStage && aiWritesFor(resource.kind) && (
         <div className="shrink-0 border-b border-slate-200 bg-white px-3 py-1.5">
           <Segmented
             className="w-full"

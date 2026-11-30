@@ -299,7 +299,8 @@ async function api(req: VercelRequest, res: VercelResponse) {
       }
     }
     const { providerUsed, data } = await generateJsonWithAI({ prompt, provider: 'claude-first', maxTokens: 16_000 })
-    return res.status(200).json({ ok: true, providerUsed, web: false, ...finishWriting(data) })
+    // Sin web, las fuentes tienen que venir de lo que se le dio.
+    return res.status(200).json({ ok: true, providerUsed, web: false, ...finishWriting(data, [], prompt) })
   }
 
   if (op === 'publish') {

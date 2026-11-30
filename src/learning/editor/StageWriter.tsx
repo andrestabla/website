@@ -25,6 +25,7 @@ import { learningApi, timeAgo, type StagesPayload } from '../lib/api'
 import { docIsEmpty, type LbDocNode } from '../lib/doc'
 import type { LbDocStage, LbStageSpec } from '../lib/stages'
 import { textareaCls } from './ui'
+import { useFillHeight } from '../lib/useFillHeight'
 import { Button, IconButton, Notice, Skeleton } from '../ui'
 
 const AUTOSAVE_MS = 2500
@@ -114,10 +115,11 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
   const [proposal, setProposal] = useState<Proposal | null>(null)
   const timer = useRef<number | null>(null)
   const ready = useRef(false)
+  const fill = useFillHeight<HTMLDivElement>(420)
 
   const editor = useEditor({
     extensions: extensions(stage === 'TEXTO' ? 'Escribe el contenido o pídeselo al asistente…' : 'Escribe el guion o pídeselo al asistente…'),
-    editorProps: { attributes: { class: 'lb-prose min-h-[60vh] px-8 py-10 sm:px-14', 'aria-label': spec.label } },
+    editorProps: { attributes: { class: 'lb-prose min-h-[50vh] px-5 py-6 sm:px-14 sm:py-10', 'aria-label': spec.label } },
     onUpdate: () => {
       if (!ready.current) return
       setSaveState('pending')
@@ -225,7 +227,7 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
     : 'Sin guardar todavía'
 
   return (
-    <div className="grid h-[calc(100vh-150px)] min-h-[560px] grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px]">
+    <div ref={fill.ref} style={fill.style} className="grid grid-cols-1 lg:min-h-[420px] lg:grid-cols-[minmax(0,1fr)_360px]">
       {dialogs}
       <section className="flex min-h-0 flex-col bg-slate-100">
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-2">
@@ -236,7 +238,7 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
         </div>
         {editor && <Toolbar editor={editor} onLink={() => void setLink()} />}
         {error && <Notice tone="danger" variant="band" onClose={() => setError('')}>{error}</Notice>}
-        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+        <div className="min-h-0 flex-1 p-3 sm:p-6 lg:overflow-y-auto">
           <div className="mx-auto max-w-[860px] rounded-md border border-slate-200 bg-white shadow-sm">
             {loading ? (
               <div className="space-y-3 p-10">
@@ -251,7 +253,7 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
       </section>
 
       {/* El asistente */}
-      <aside className="flex min-h-0 flex-col border-l border-slate-200 bg-white" aria-label="Asistente de escritura">
+      <aside className="flex min-h-0 flex-col border-t border-slate-200 bg-white lg:border-l lg:border-t-0" aria-label="Asistente de escritura">
         <div className="border-b border-slate-200 p-4">
           <div className="flex items-center gap-2 text-lb-sm font-bold text-slate-800"><Sparkles size={15} className="text-lb-accent-600" /> Asistente de {spec.label.toLowerCase()}</div>
           <p className="mt-1 text-lb-xs leading-snug text-slate-500">
