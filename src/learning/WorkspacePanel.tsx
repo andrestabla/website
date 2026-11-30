@@ -584,7 +584,7 @@ export function WorkspacePanel({
                         className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-lb-sm"
                         aria-label={`Rol de ${member.displayName}`}
                       >
-                        {LB_ROLE_ORDER.map((value) => <option key={value} value={value}>{LB_ROLE_LABEL[value]}{value === 'EDITOR' ? ' (todas las etapas)' : ''}</option>)}
+                        {LB_ROLE_ORDER.map((value) => <option key={value} value={value}>{LB_ROLE_LABEL[value]}</option>)}
                       </select>
                     ) : (
                       <span className={`rounded-full border px-2.5 py-0.5 text-lb-2xs font-semibold ${LB_ROLE_STYLE[member.role]}`}>
@@ -626,7 +626,7 @@ export function WorkspacePanel({
                       className="rounded-lg border border-slate-300 px-3 py-2 text-lb-sm"
                       aria-label="Rol"
                     >
-                      {LB_ROLE_ORDER.map((value) => <option key={value} value={value}>{LB_ROLE_LABEL[value]}{value === 'EDITOR' ? ' (todas las etapas)' : ''}</option>)}
+                      {LB_ROLE_ORDER.map((value) => <option key={value} value={value}>{LB_ROLE_LABEL[value]}</option>)}
                     </select>
                     <button
                       onClick={addMember}

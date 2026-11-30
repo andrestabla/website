@@ -17,7 +17,7 @@ import {
   describeIntegrations, mergeIntegrations, LB_PROVIDERS, LB_PROVIDER_SPECS,
   type LbProvider,
 } from '../../src/learning/lib/integrations.js'
-import { capabilitiesOf, isLbRole } from '../../src/learning/lib/roles.js'
+import { capabilitiesOf, isLbRole, normalizeRole } from '../../src/learning/lib/roles.js'
 import { probeProvider } from '../_lib/lb-provider-probe.js'
 
 type VercelRequest = any
@@ -129,7 +129,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           members: members.map((member: any) => ({
             id: member.id,
             userId: member.userId,
-            role: member.role,
+            role: normalizeRole(member.role) ?? member.role,
             displayName: users.get(member.userId)?.displayName || '(usuario eliminado)',
             username: users.get(member.userId)?.username || '',
             email: users.get(member.userId)?.email || null,

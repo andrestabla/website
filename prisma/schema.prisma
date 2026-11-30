@@ -989,7 +989,7 @@ model LbWorkspaceMember {
   /// AdminUser.id
   userId      String
   /// MANAGER | EDITOR | GUEST
-  role        String   @default("EDITOR")
+  role        String   @default("AUTHOR")
   invitedById String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
