@@ -1127,8 +1127,10 @@ function renderPptx(pack: Pack): { html: string; units: number } {
     if (showMaster && root(layout)) canvas += tree(root(layout), emptyTf, layoutCtx, true)
     if (root(slide)) canvas += tree(root(slide), emptyTf, ctx, false)
 
-    // El título de la pantalla, para el rótulo y para ubicar los comentarios.
+    // El título de la pantalla, para el rótulo y para ubicar los comentarios:
+    // el marcador de título o, en los guiones generados, la caja «Título».
     const titleSp = findAll(slide, 'sp').find((sp) => /title/i.test(at(path(sp, 'nvSpPr', 'nvPr', 'ph'), 'type')))
+      || findAll(slide, 'sp').find((sp) => /^(título|titulo|title)$/i.test(at(path(sp, 'nvSpPr', 'cNvPr'), 'name')))
     const title = titleSp ? findAll(titleSp, 't').map((t) => t.textContent || '').join(' ').replace(/\s+/g, ' ').trim().slice(0, 140) : ''
 
     // Notas del orador: en un guion son las notas de producción.
@@ -1150,13 +1152,27 @@ function renderPptx(pack: Pack): { html: string; units: number } {
       }
     }
 
+    // Cajas al margen, fuera del lienzo (el recuadro «Producción» de un
+    // guion): el lienzo se extiende hacia la derecha para que se lean, como en
+    // la vista de PowerPoint, sin cambiar la escala de la pantalla.
+    let right = W
+    const top = root(slide)
+    for (const shape of top ? kids(top) : []) {
+      const box = boxOf(path(shape, 'spPr', 'xfrm') || path(shape, 'grpSpPr', 'xfrm') || kid(shape, 'xfrm'))
+      if (box && box.x < W * 1.6) right = Math.max(right, box.x + box.w)
+    }
+    const wide = right > W * 1.01 ? Math.min(W * 1.6, right + W * 0.012) : W
+    const lienzo = `<div class="lb-lienzo" style="aspect-ratio:${W}/${H};background:${background || '#ffffff'}">${canvas}</div>`
+
     const hidden = at(slide.documentElement, 'show') === '0'
     const n = index + 1
     html +=
       `<section class="lb-pant${hidden ? ' lb-oculta' : ''}" id="pantalla-${n}">` +
       `<h2 class="lb-pant-t"><b>Pantalla ${n}</b>${title ? ` · ${esc(title)}` : ''}${hidden ? ' · <i>oculta</i>' : ''}</h2>` +
-      `<div class="lb-lienzo" style="aspect-ratio:${W}/${H};background:${background || '#ffffff'}">${canvas}</div>` +
-      (notes ? `<div class="lb-notas"><h3>Notas de producción</h3>${notes}</div>` : '') +
+      (wide > W
+        ? `<div class="lb-margen" style="aspect-ratio:${round(wide)}/${H}"><div class="lb-margen-in" style="width:${round((W / wide) * 100, 3)}%">${lienzo}</div></div>`
+        : lienzo) +
+      (notes ? `<div class="lb-notas"><h3>Notas de la diapositiva</h3>${notes}</div>` : '') +
       '</section>'
   })
 
@@ -1200,6 +1216,10 @@ export const OFFICE_CSS = `
 .lb-pant-t b{color:#0f172a;font-weight:800}
 .lb-oculta .lb-lienzo{opacity:.55}
 .lb-lienzo{position:relative;width:100%;container-type:inline-size;overflow:hidden;line-height:1.2}
+.lb-margen{position:relative;width:100%;background:#eef1f5;overflow:hidden}
+.lb-margen-in{position:absolute;left:0;top:0;height:100%}
+.lb-margen .lb-lienzo{overflow:visible;height:100%;box-shadow:1px 0 0 #cbd5e1}
+.lb-pptx:has(.lb-margen){max-width:1480px}
 .lb-f{position:absolute;display:flex;flex-direction:column;overflow:visible}
 .lb-f p{margin:0;min-width:0;overflow-wrap:break-word}
 .lb-pic{overflow:hidden;padding:0}
