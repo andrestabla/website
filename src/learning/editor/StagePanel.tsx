@@ -13,7 +13,7 @@
 import { useMemo, useRef, useState } from 'react'
 import {
   CheckCircle2, Copy, CornerDownRight, Crosshair, Download, ExternalLink, FileText, Globe, Loader2,
-  MessageSquare, Presentation, RefreshCw, RotateCcw, Trash2, Upload, UserRound,
+  MessageSquare, PenLine, Presentation, RefreshCw, RotateCcw, Trash2, Upload, UserRound,
 } from 'lucide-react'
 import { useDialogs } from '../../cotizador/ui/dialogs'
 import { learningApi, timeAgo, toBase64, type CommentRow, type StagesPayload } from '../lib/api'
@@ -35,9 +35,11 @@ type Props = {
   onStages: (payload: StagesPayload) => void
   reloadComments: () => Promise<void> | void
   archived: boolean
+  /** Abre el editor en línea de esta etapa (solo para quien la escribe). */
+  onWrite?: () => void
 }
 
-export function StagePanel({ resourceId, spec, state, role, comments, onStages, reloadComments, archived }: Props) {
+export function StagePanel({ resourceId, spec, state, role, comments, onStages, reloadComments, archived, onWrite }: Props) {
   const stage = spec.doc as LbDocStage
   const { confirm, prompt, dialogs } = useDialogs()
   const fileRef = useRef<HTMLInputElement>(null)
@@ -191,15 +193,29 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
           )}
           {editable ? (
             <>
-              <button
-                onClick={() => fileRef.current?.click()}
-                disabled={!!uploading}
-                className="mt-5 inline-flex items-center gap-2 rounded-xl bg-lb-accent-600 px-4 py-2.5 text-lb-base font-bold text-white hover:bg-lb-accent-500 disabled:opacity-60"
-              >
-                {uploading ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />}
-                {uploading || 'Subir el documento'}
-              </button>
-              <p className="mt-3 text-lb-xs text-slate-400">{formatsLabel}. Hasta {MAX_DOC_MB} MB.</p>
+              <div className="mt-5 flex flex-wrap justify-center gap-2">
+                {onWrite && (
+                  <button
+                    onClick={onWrite}
+                    className="inline-flex items-center gap-2 rounded-xl bg-lb-accent-600 px-4 py-2.5 text-lb-base font-bold text-white hover:bg-lb-accent-500"
+                  >
+                    <PenLine size={15} /> Escribir en línea
+                  </button>
+                )}
+                <button
+                  onClick={() => fileRef.current?.click()}
+                  disabled={!!uploading}
+                  className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-lb-base font-bold disabled:opacity-60 ${
+                    onWrite ? 'border border-slate-300 text-slate-700 hover:bg-slate-50' : 'bg-lb-accent-600 text-white hover:bg-lb-accent-500'
+                  }`}
+                >
+                  {uploading ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />}
+                  {uploading || 'Subir el documento'}
+                </button>
+              </div>
+              <p className="mt-3 text-lb-xs text-slate-400">
+                {onWrite ? 'Escríbelo aquí, con el asistente, o sube un archivo: ' : ''}{formatsLabel}. Hasta {MAX_DOC_MB} MB.
+              </p>
             </>
           ) : (
             <p className="mt-4 text-lb-sm font-semibold text-slate-400">Todavía no se ha subido.</p>
@@ -246,7 +262,7 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
           <div className="min-w-0 flex-1">
             <div className="truncate text-lb-base font-bold text-slate-800" title={doc.fileName}>{doc.fileName}</div>
             <div className="truncate text-lb-xs text-slate-400">
-              {[unitLabel, `${(doc.bytes / 1024 / 1024).toFixed(1)} MB`, `subido ${timeAgo(doc.createdAt)}`, doc.createdByName ? `por ${doc.createdByName}` : '']
+              {[unitLabel, `${(doc.bytes / 1024 / 1024).toFixed(1)} MB`, `${doc.format === 'online' ? 'escrito en línea' : 'subido'} ${timeAgo(doc.createdAt)}`, doc.createdByName ? `por ${doc.createdByName}` : '']
                 .filter(Boolean).join(' · ')}
             </div>
           </div>
@@ -266,7 +282,7 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
             href={learningApi.stages.downloadUrl(resourceId, stage, doc.version)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-lb-sm font-semibold text-slate-600 hover:bg-slate-100"
           >
-            <Download size={13} /> Original
+            <Download size={13} /> {doc.format === 'online' ? 'Word' : 'Original'}
           </a>
           {editable && (
             <button

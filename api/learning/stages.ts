@@ -23,9 +23,15 @@ import { shell } from '../_lib/lb-serve-package.js'
 import { lbComments, loadResource, newReviewToken } from '../_lib/lb-store.js'
 import { resourceFolder, uploadPartKey, workspaceBucket } from '../_lib/lb-storage.js'
 import {
-  LbStageError, ensureStage, ingestStageDoc, lbStageDocs, lbStages, removeStageFiles, stageCommentTally,
-  stageDocAt, stagePage, stageStates,
+  LbStageError, ensureStage, ingestStageDoc, lbStageDocs, lbStages, removeStageFiles, saveOnlineVersion, stageCommentTally,
+  stageDocAt, stagePage, stageStates, versionForEditing,
 } from '../_lib/lb-stages.js'
+import { LB_DOC_MAX_CHARS, docIsEmpty, docText, isDoc } from '../../src/learning/lib/doc.js'
+import { finishWriting, writingPrompt } from '../_lib/lb-writing.js'
+import { planningContextFor } from '../_lib/lb-planning.js'
+import { enqueueAiJob, localWorkerOnline, readAiJob } from '../_lib/lb-ai-queue.js'
+import { generateJsonWithAI, researchWithAI } from '../_lib/ai.js'
+import { lbSources } from '../_lib/lb-store.js'
 import { can, canApproveStage, canEditStage } from '../../src/learning/lib/roles.js'
 import { lbStages as stageRows } from '../_lib/lb-stages.js'
 import { usersByIds } from '../_lib/lb-store.js'
@@ -180,6 +186,120 @@ async function api(req: VercelRequest, res: VercelResponse) {
   const stageKey = stageKeyOfRow(stage) as LbStageKey
   if (!canEditStage(check.role, stageKey)) {
     return res.status(403).json({ ok: false, error: `Tu rol no escribe en la etapa «${LB_DOC_STAGE_LABEL[stage]}»` })
+  }
+
+  // ── Escribir en línea ──
+  const stageRow = () => lbStages().findUnique({ where: { resourceId_stage: { resourceId, stage } } })
+  const validDoc = (value: unknown) => isDoc(value) && JSON.stringify(value).length <= LB_DOC_MAX_CHARS
+
+  if (op === 'draft-get') {
+    const row = await stageRow()
+    if (row?.draft && isDoc(row.draft)) {
+      const names = row.draftById ? await usersByIds([row.draftById]) : new Map()
+      return res.status(200).json({ ok: true, doc: row.draft, draftAt: row.draftAt, draftByName: row.draftById ? names.get(row.draftById)?.displayName ?? null : null, from: 'draft' })
+    }
+    // Sin borrador, se edita desde la versión vigente: su JSON o su lectura.
+    const live = await stageDocAt(resourceId, stage)
+    if (live) {
+      const loadedDoc = await versionForEditing(workspace, live)
+      if (loadedDoc) return res.status(200).json({ ok: true, ...loadedDoc, from: `V${live.version}` })
+    }
+    return res.status(200).json({ ok: true, doc: null, from: 'empty' })
+  }
+
+  if (op === 'draft-save') {
+    if (!validDoc(body.doc)) return res.status(400).json({ ok: false, error: 'El documento no es válido o es demasiado grande' })
+    const row = await ensureStage(resourceId, stage)
+    const saved = await lbStages().update({
+      where: { id: row.id },
+      data: { draft: body.doc, draftAt: new Date(), draftById: check.session.userId },
+      select: { draftAt: true },
+    })
+    return res.status(200).json({ ok: true, draftAt: saved.draftAt })
+  }
+
+  if (op === 'save-version') {
+    if (resource.status === 'ARCHIVED') return res.status(400).json({ ok: false, error: 'Un recurso archivado no recibe versiones' })
+    if (!validDoc(body.doc) || docIsEmpty(body.doc)) return res.status(400).json({ ok: false, error: 'No hay nada escrito que guardar' })
+    const bucket = await workspaceBucket(workspace)
+    await saveOnlineVersion({
+      resource,
+      workspace,
+      bucket,
+      stage,
+      doc: body.doc,
+      userId: check.session.userId,
+      notes: typeof body.notes === 'string' ? body.notes : undefined,
+    })
+    // Lo guardado es también el punto de partida de lo que sigue.
+    const row = await ensureStage(resourceId, stage)
+    await lbStages().update({ where: { id: row.id }, data: { draft: body.doc, draftAt: new Date(), draftById: check.session.userId } })
+    return respond()
+  }
+
+  // ── El agente de escritura ──
+  if (op === 'write' || op === 'write-job') {
+    if (!can(check.role, 'ai.use')) return res.status(403).json({ ok: false, error: 'Tu rol no usa el asistente' })
+    if (op === 'write-job') {
+      const job = await readAiJob(String(body.jobId || '').slice(0, 40))
+      if (!job || job.resourceId !== resourceId) return res.status(404).json({ ok: false, error: 'Ese trabajo no existe' })
+      if (job.status === 'ERROR') return res.status(200).json({ ok: true, status: 'ERROR', error: job.error })
+      if (job.status !== 'DONE') return res.status(200).json({ ok: true, status: job.status })
+      return res.status(200).json({ ok: true, status: 'DONE', providerUsed: 'claude-mac', web: !!job.options.web, ...finishWriting(job.result?.data) })
+    }
+
+    const mode = body.mode === 'revise' ? 'revise' : 'draft'
+    const web = body.web === true
+    const instruction = typeof body.instruction === 'string' ? body.instruction.trim().slice(0, 3000) : ''
+    if (mode === 'revise' && !instruction) return res.status(400).json({ ok: false, error: 'Dime qué quieres cambiar' })
+
+    const [planning, sources] = await Promise.all([
+      planningContextFor(resource.workspaceId, resource.folderId).catch(() => []),
+      lbSources().findMany({ where: { resourceId }, orderBy: { createdAt: 'asc' }, take: 8, select: { name: true, text: true } }),
+    ])
+    const current = isDoc(body.doc) ? docText(body.doc, 80_000) : ''
+    // El guion parte de la Escritura: su borrador, o su última versión.
+    let escritura = ''
+    if (stage === 'GUION') {
+      const textoRow = await lbStages().findUnique({ where: { resourceId_stage: { resourceId, stage: 'TEXTO' } } })
+      if (textoRow?.draft && isDoc(textoRow.draft)) escritura = docText(textoRow.draft, 60_000)
+      else {
+        const textoLive = await stageDocAt(resourceId, 'TEXTO')
+        const loadedDoc = textoLive ? await versionForEditing(workspace, textoLive) : null
+        escritura = loadedDoc?.doc ? docText(loadedDoc.doc, 60_000) : (loadedDoc?.html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 60_000)
+      }
+    }
+
+    const prompt = writingPrompt({
+      stage,
+      mode,
+      workspaceName: workspace.name,
+      directives: loaded.directives,
+      resource,
+      planning,
+      sources: sources.map((row: any) => ({ name: row.name, text: String(row.text) })),
+      current,
+      escritura,
+      instruction,
+      web,
+    })
+
+    if (await localWorkerOnline()) {
+      const jobId = await enqueueAiJob({
+        kind: 'stage.write', workspaceId: resource.workspaceId, resourceId, requestedById: check.session.userId, prompt, options: { json: true, web },
+      })
+      return res.status(200).json({ ok: true, queued: true, jobId })
+    }
+    if (web) {
+      try {
+        const answer = await researchWithAI({ prompt, json: true })
+        return res.status(200).json({ ok: true, providerUsed: 'anthropic', web: true, ...finishWriting(answer.data, answer.sources) })
+      } catch {
+        // Sin Claude configurado no hay búsqueda web: se escribe sin ella y se dice.
+      }
+    }
+    const { providerUsed, data } = await generateJsonWithAI({ prompt, provider: 'claude-first', maxTokens: 16_000 })
+    return res.status(200).json({ ok: true, providerUsed, web: false, ...finishWriting(data) })
   }
 
   if (op === 'publish') {

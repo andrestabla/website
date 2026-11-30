@@ -12,6 +12,7 @@ import type { LbResourceKind, LbShareMode, LbStatus } from './resources.js'
 import type { LbReviewTarget } from './review.js'
 import type { LbDocStage, LbStageKey, LbStageProgress, LbStageState, LbStageStatus } from './stages.js'
 import type { LbFolderType } from './folders.js'
+import type { LbDocNode } from './doc.js'
 import type { LbPlanning, LbPlanningField, LbPlanningPayload } from './planning.js'
 
 export type WorkspaceRow = {
@@ -448,6 +449,19 @@ export const learningApi = {
       post('/api/learning/stages', { op: 'delete', resourceId, stage, version }),
     setStatus: (resourceId: string, stage: LbStageKey, status: LbStageStatus): Promise<StagesPayload> =>
       post('/api/learning/stages', { op: 'status', resourceId, stage, status }),
+    /** Lo que se carga en el editor: el borrador, o la versión vigente (JSON o su lectura en HTML). */
+    draftGet: (resourceId: string, stage: LbDocStage): Promise<{
+      doc?: LbDocNode | null; html?: string; from: string; draftAt?: string | null; draftByName?: string | null
+    }> => post('/api/learning/stages', { op: 'draft-get', resourceId, stage }),
+    draftSave: (resourceId: string, stage: LbDocStage, doc: LbDocNode): Promise<{ draftAt: string }> =>
+      post('/api/learning/stages', { op: 'draft-save', resourceId, stage, doc }),
+    saveVersion: (resourceId: string, stage: LbDocStage, doc: LbDocNode, notes?: string): Promise<StagesPayload> =>
+      post('/api/learning/stages', { op: 'save-version', resourceId, stage, doc, notes }),
+    /** El agente de escritura propone; no guarda. */
+    write: (resourceId: string, stage: LbDocStage, input: { mode: 'draft' | 'revise'; instruction: string; web: boolean; doc: LbDocNode | null }, onStatus?: AiWaitStatus): Promise<{
+      html: string; notes: string; sources: Array<{ title: string; url: string }>; web: boolean; providerUsed: string
+    }> => waitForAi(post('/api/learning/stages', { op: 'write', resourceId, stage, ...input }),
+      (jobId) => post('/api/learning/stages', { op: 'write-job', resourceId, stage, jobId }), onStatus),
     previewUrl: (resourceId: string, stage: LbDocStage, version?: number) =>
       `/api/learning/stages?preview=${encodeURIComponent(resourceId)}&stage=${stage}${version ? `&v=${version}` : ''}`,
     downloadUrl: (resourceId: string, stage: LbDocStage, version?: number) =>

@@ -1,0 +1,343 @@
+/**
+ * Learning Builder — escribir la Escritura o el Guion en línea.
+ *
+ * El documento a la izquierda, con su barra de formato; el asistente a la
+ * derecha. Lo escrito se guarda solo como borrador cada pocos segundos; volverlo
+ * una versión (V1, V2…) es un gesto explícito, porque una versión es lo que se
+ * publica, se comenta y se descarga en Word.
+ *
+ * El asistente propone el documento —o el cambio pedido— a partir de la
+ * planeación, los insumos, lo ya escrito y, si se le permite, la web. La
+ * propuesta se ve aparte y se decide: reemplazar, añadir al final o descartar.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEditor, EditorContent, type Editor } from '@tiptap/react'
+import StarterKit from '@tiptap/starter-kit'
+import { Highlight } from '@tiptap/extension-highlight'
+import { Placeholder } from '@tiptap/extension-placeholder'
+import { TableKit } from '@tiptap/extension-table'
+import {
+  Bold, Check, Globe, Heading2, Heading3, Highlighter, Italic, Link2, List, ListOrdered, Quote, Redo2,
+  Save, Sparkles, Table2, Underline as UnderlineIcon, Undo2, X,
+} from 'lucide-react'
+import { useDialogs } from '../../cotizador/ui/dialogs'
+import { learningApi, timeAgo, type StagesPayload } from '../lib/api'
+import { docIsEmpty, type LbDocNode } from '../lib/doc'
+import type { LbDocStage, LbStageSpec } from '../lib/stages'
+import { textareaCls } from './ui'
+import { Button, IconButton, Notice, Skeleton } from '../ui'
+
+const AUTOSAVE_MS = 2500
+
+const extensions = (placeholder: string) => [
+  StarterKit.configure({ heading: { levels: [1, 2, 3, 4] }, link: { openOnClick: false, autolink: true } }),
+  Highlight,
+  TableKit.configure({ table: { resizable: false } }),
+  Placeholder.configure({ placeholder }),
+]
+
+function ToolButton({ onClick, active, label, children }: { onClick: () => void; active?: boolean; label: string; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      aria-pressed={active}
+      className={`grid h-8 w-8 place-items-center rounded-md transition ${active ? 'bg-lb-accent-100 text-lb-accent-700' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'}`}
+    >
+      {children}
+    </button>
+  )
+}
+
+function Toolbar({ editor, onLink }: { editor: Editor; onLink: () => void }) {
+  const chain = () => editor.chain().focus()
+  return (
+    <div className="flex flex-wrap items-center gap-0.5 border-b border-slate-200 bg-white px-3 py-1.5" role="toolbar" aria-label="Formato">
+      <ToolButton label="Título" active={editor.isActive('heading', { level: 2 })} onClick={() => chain().toggleHeading({ level: 2 }).run()}><Heading2 size={16} /></ToolButton>
+      <ToolButton label="Subtítulo" active={editor.isActive('heading', { level: 3 })} onClick={() => chain().toggleHeading({ level: 3 }).run()}><Heading3 size={16} /></ToolButton>
+      <span className="mx-1 h-5 w-px bg-slate-200" />
+      <ToolButton label="Negrita" active={editor.isActive('bold')} onClick={() => chain().toggleBold().run()}><Bold size={15} /></ToolButton>
+      <ToolButton label="Cursiva" active={editor.isActive('italic')} onClick={() => chain().toggleItalic().run()}><Italic size={15} /></ToolButton>
+      <ToolButton label="Subrayado" active={editor.isActive('underline')} onClick={() => chain().toggleUnderline().run()}><UnderlineIcon size={15} /></ToolButton>
+      <ToolButton label="Resaltar" active={editor.isActive('highlight')} onClick={() => chain().toggleHighlight().run()}><Highlighter size={15} /></ToolButton>
+      <ToolButton label="Enlace" active={editor.isActive('link')} onClick={onLink}><Link2 size={15} /></ToolButton>
+      <span className="mx-1 h-5 w-px bg-slate-200" />
+      <ToolButton label="Lista" active={editor.isActive('bulletList')} onClick={() => chain().toggleBulletList().run()}><List size={15} /></ToolButton>
+      <ToolButton label="Lista numerada" active={editor.isActive('orderedList')} onClick={() => chain().toggleOrderedList().run()}><ListOrdered size={15} /></ToolButton>
+      <ToolButton label="Cita" active={editor.isActive('blockquote')} onClick={() => chain().toggleBlockquote().run()}><Quote size={15} /></ToolButton>
+      <ToolButton label="Tabla" active={editor.isActive('table')} onClick={() => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><Table2 size={15} /></ToolButton>
+      {editor.isActive('table') && (
+        <span className="ml-1 inline-flex items-center gap-1 text-lb-2xs">
+          <button type="button" onClick={() => chain().addRowAfter().run()} className="rounded px-1.5 py-1 font-semibold text-slate-500 hover:bg-slate-100">+ fila</button>
+          <button type="button" onClick={() => chain().addColumnAfter().run()} className="rounded px-1.5 py-1 font-semibold text-slate-500 hover:bg-slate-100">+ columna</button>
+          <button type="button" onClick={() => chain().deleteRow().run()} className="rounded px-1.5 py-1 font-semibold text-slate-500 hover:bg-rose-50 hover:text-rose-600">− fila</button>
+          <button type="button" onClick={() => chain().deleteTable().run()} className="rounded px-1.5 py-1 font-semibold text-slate-500 hover:bg-rose-50 hover:text-rose-600">quitar tabla</button>
+        </span>
+      )}
+      <div className="flex-1" />
+      <ToolButton label="Deshacer" onClick={() => chain().undo().run()}><Undo2 size={15} /></ToolButton>
+      <ToolButton label="Rehacer" onClick={() => chain().redo().run()}><Redo2 size={15} /></ToolButton>
+    </div>
+  )
+}
+
+/** La propuesta del asistente, leída con el mismo esquema del editor: nada fuera de él se pinta. */
+function ProposalView({ html }: { html: string }) {
+  const editor = useEditor({ extensions: extensions(''), content: html, editable: false, editorProps: { attributes: { class: 'lb-prose' } } })
+  return <EditorContent editor={editor} />
+}
+
+type Proposal = { html: string; notes: string; sources: Array<{ title: string; url: string }>; web: boolean }
+
+export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved }: {
+  resourceId: string
+  stage: LbDocStage
+  spec: LbStageSpec
+  kindLabel: string
+  canAi: boolean
+  /** Se guardó una versión: el panel de la etapa debe recargarse y mostrarla. */
+  onSaved: (payload: StagesPayload) => void
+}) {
+  const { prompt, dialogs } = useDialogs()
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [from, setFrom] = useState('')
+  const [draftAt, setDraftAt] = useState<string | null>(null)
+  const [saveState, setSaveState] = useState<'idle' | 'pending' | 'saving'>('idle')
+  const [busy, setBusy] = useState<'' | 'version' | 'ai'>('')
+  const [aiWait, setAiWait] = useState<'' | 'QUEUED' | 'RUNNING'>('')
+  const [instruction, setInstruction] = useState('')
+  const [web, setWeb] = useState(stage === 'TEXTO')
+  const [proposal, setProposal] = useState<Proposal | null>(null)
+  const timer = useRef<number | null>(null)
+  const ready = useRef(false)
+
+  const editor = useEditor({
+    extensions: extensions(stage === 'TEXTO' ? 'Escribe el contenido o pídeselo al asistente…' : 'Escribe el guion o pídeselo al asistente…'),
+    editorProps: { attributes: { class: 'lb-prose min-h-[60vh] px-8 py-10 sm:px-14', 'aria-label': spec.label } },
+    onUpdate: () => {
+      if (!ready.current) return
+      setSaveState('pending')
+      if (timer.current) window.clearTimeout(timer.current)
+      timer.current = window.setTimeout(() => void saveDraft(), AUTOSAVE_MS)
+    },
+  })
+
+  const saveDraft = useCallback(async () => {
+    if (!editor) return
+    setSaveState('saving')
+    try {
+      const payload = await learningApi.stages.draftSave(resourceId, stage, editor.getJSON() as LbDocNode)
+      setDraftAt(payload.draftAt)
+      setSaveState('idle')
+    } catch (e: any) { setError(e.message); setSaveState('pending') }
+  }, [editor, resourceId, stage])
+
+  // Al abrir: el borrador, o la versión vigente convertida para editar.
+  useEffect(() => {
+    if (!editor) return
+    let alive = true
+    learningApi.stages.draftGet(resourceId, stage)
+      .then((payload) => {
+        if (!alive) return
+        if (payload.doc) editor.commands.setContent(payload.doc, { emitUpdate: false })
+        else if (payload.html) editor.commands.setContent(payload.html, { emitUpdate: false })
+        setFrom(payload.from)
+        setDraftAt(payload.draftAt ?? null)
+      })
+      .catch((e) => { if (alive) setError(e.message) })
+      .finally(() => { if (alive) { setLoading(false); ready.current = true } })
+    return () => { alive = false }
+  }, [editor, resourceId, stage])
+
+  // Lo pendiente se guarda al salir, sin preguntar.
+  useEffect(() => () => {
+    if (timer.current) { window.clearTimeout(timer.current); void saveDraft() }
+  }, [saveDraft])
+
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => { if (saveState !== 'idle') event.preventDefault() }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [saveState])
+
+  const setLink = async () => {
+    if (!editor) return
+    const current = editor.getAttributes('link').href || ''
+    const url = await prompt('Dirección del enlace (déjala vacía para quitarlo)', current, { title: 'Enlace', placeholder: 'https://…', okLabel: 'Aplicar' })
+    if (url === null) return
+    if (!url.trim()) { editor.chain().focus().unsetLink().run(); return }
+    if (!/^https?:\/\//i.test(url.trim())) { setError('El enlace debe empezar por https://'); return }
+    editor.chain().focus().extendMarkRange('link').setLink({ href: url.trim() }).run()
+  }
+
+  const saveVersion = async () => {
+    if (!editor) return
+    const doc = editor.getJSON() as LbDocNode
+    if (docIsEmpty(doc)) { setError('No hay nada escrito que guardar'); return }
+    const notes = await prompt('Qué cambia en esta versión (opcional)', '', { title: 'Guardar como versión nueva', placeholder: 'Ajustes del experto al tema 2…', okLabel: 'Guardar versión' })
+    if (notes === null) return
+    if (timer.current) window.clearTimeout(timer.current)
+    setBusy('version'); setError('')
+    try {
+      const payload = await learningApi.stages.saveVersion(resourceId, stage, doc, notes.trim() || undefined)
+      setSaveState('idle')
+      onSaved(payload)
+    } catch (e: any) { setError(e.message) } finally { setBusy('') }
+  }
+
+  const ask = async (mode: 'draft' | 'revise') => {
+    if (!editor) return
+    if (mode === 'revise' && !instruction.trim()) return
+    setBusy('ai'); setError(''); setProposal(null); setAiWait('')
+    try {
+      const doc = editor.getJSON() as LbDocNode
+      const answer = await learningApi.stages.write(resourceId, stage, { mode, instruction: instruction.trim(), web, doc: docIsEmpty(doc) ? null : doc }, setAiWait)
+      if (!answer.html.trim()) { setError(answer.notes || 'El asistente no devolvió un documento. Precisa la indicación y reintenta.'); return }
+      setProposal(answer)
+    } catch (e: any) { setError(e.message) } finally { setBusy(''); setAiWait('') }
+  }
+
+  /** La propuesta, con sus fuentes al final si trajo y no las incluyó ya. */
+  const proposalHtml = (value: Proposal) => {
+    const missing = value.sources.filter((source) => !value.html.includes(source.url))
+    if (!missing.length) return value.html
+    const items = missing.map((source) => `<li><a href="${source.url.replace(/"/g, '%22')}">${source.title.replace(/</g, '&lt;')}</a></li>`).join('')
+    return `${value.html}<h2>Fuentes consultadas</h2><ul>${items}</ul>`
+  }
+
+  const apply = (how: 'replace' | 'append') => {
+    if (!editor || !proposal) return
+    const html = proposalHtml(proposal)
+    if (how === 'replace') editor.commands.setContent(html)
+    else editor.chain().focus('end').insertContent(html).run()
+    setProposal(null)
+    setInstruction('')
+  }
+
+  const status = saveState === 'saving' ? 'Guardando el borrador…'
+    : saveState === 'pending' ? 'Cambios por guardar…'
+    : draftAt ? `Borrador guardado ${timeAgo(draftAt)}`
+    : from && from !== 'empty' && from !== 'draft' ? `Partiendo de la ${from}`
+    : 'Sin guardar todavía'
+
+  return (
+    <div className="grid h-[calc(100vh-150px)] min-h-[560px] grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px]">
+      {dialogs}
+      <section className="flex min-h-0 flex-col bg-slate-100">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-2">
+          <span className="min-w-0 flex-1 truncate text-lb-xs text-slate-500" aria-live="polite">{status}</span>
+          <Button variant="primary" icon={Save} loading={busy === 'version'} disabled={loading} onClick={() => void saveVersion()}>
+            Guardar como versión
+          </Button>
+        </div>
+        {editor && <Toolbar editor={editor} onLink={() => void setLink()} />}
+        {error && <Notice tone="danger" variant="band" onClose={() => setError('')}>{error}</Notice>}
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+          <div className="mx-auto max-w-[860px] rounded-md border border-slate-200 bg-white shadow-sm">
+            {loading ? (
+              <div className="space-y-3 p-10">
+                <Skeleton className="h-7 w-2/3" />
+                {Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="h-4 w-full" />)}
+              </div>
+            ) : (
+              <EditorContent editor={editor} />
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* El asistente */}
+      <aside className="flex min-h-0 flex-col border-l border-slate-200 bg-white" aria-label="Asistente de escritura">
+        <div className="border-b border-slate-200 p-4">
+          <div className="flex items-center gap-2 text-lb-sm font-bold text-slate-800"><Sparkles size={15} className="text-lb-accent-600" /> Asistente de {spec.label.toLowerCase()}</div>
+          <p className="mt-1 text-lb-xs leading-snug text-slate-500">
+            {stage === 'TEXTO'
+              ? `Escribe el contenido de este ${kindLabel.toLowerCase()} a partir de la planeación del curso, los insumos del experto y lo que ya está aquí.`
+              : `Adecúa la Escritura a la forma de un ${kindLabel.toLowerCase()}: narrativa, pantallas o escenas, interacciones y notas de producción.`}
+          </p>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+          {!canAi ? (
+            <p className="text-lb-sm text-slate-500">Tu rol no usa el asistente.</p>
+          ) : proposal ? (
+            <div className="space-y-3">
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+                <div className="flex items-center gap-1.5 text-lb-sm font-bold text-emerald-800"><Check size={14} /> Propuesta lista</div>
+                {proposal.notes && <p className="mt-1 text-lb-xs leading-snug text-emerald-900/80">{proposal.notes}</p>}
+                {!proposal.web && web && <p className="mt-1 text-lb-xs text-amber-800">Sin búsqueda web esta vez: se escribió solo con la planeación y los insumos.</p>}
+              </div>
+              <div className="max-h-[40vh] overflow-y-auto rounded-xl border border-slate-200 p-3 text-[13px]">
+                <ProposalView html={proposalHtml(proposal)} />
+              </div>
+              {proposal.sources.length > 0 && (
+                <div>
+                  <div className="mb-1 text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-400">Fuentes · {proposal.sources.length}</div>
+                  <ul className="space-y-1">
+                    {proposal.sources.map((source) => (
+                      <li key={source.url} className="truncate text-lb-xs">
+                        <a href={source.url} target="_blank" rel="noreferrer" className="text-lb-accent-700 hover:underline" title={source.url}>{source.title}</a>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Button variant="success" icon={Check} onClick={() => apply('replace')}>
+                  Reemplazar el documento
+                </Button>
+                <Button onClick={() => apply('append')}>Añadir al final</Button>
+                <IconButton icon={X} label="Descartar la propuesta" onClick={() => setProposal(null)} />
+              </div>
+              <p className="text-lb-2xs text-slate-400">Lo que apliques queda en el borrador; puedes deshacerlo con ⌘ Z.</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 p-2.5 text-lb-sm">
+                <input type="checkbox" checked={web} onChange={(e) => setWeb(e.target.checked)} className="mt-0.5 h-4 w-4 accent-lb-accent-600" />
+                <span>
+                  <span className="flex items-center gap-1 font-semibold text-slate-700"><Globe size={13} /> Buscar en la web</span>
+                  <span className="block text-lb-xs text-slate-500">Para actualizar datos, normas y ejemplos. Cita lo que consulte.</span>
+                </span>
+              </label>
+              <textarea
+                value={instruction}
+                onChange={(e) => setInstruction(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void ask(editor && !docIsEmpty(editor.getJSON() as LbDocNode) ? 'revise' : 'draft') }}
+                rows={4}
+                aria-label="Indicación para el asistente"
+                placeholder={stage === 'TEXTO'
+                  ? 'Opcional: «enfoca los ejemplos en MiPymes de Bogotá», «añade un apartado sobre la Ley 2195»…'
+                  : 'Opcional: «máximo 8 pantallas», «escenas de 30 segundos», «4 preguntas de análisis»…'}
+                className={`${textareaCls} resize-none`}
+              />
+              <div className="flex flex-wrap gap-2">
+                <Button variant="primary" icon={Sparkles} loading={busy === 'ai'} disabled={loading} onClick={() => void ask('draft')}>
+                  {stage === 'TEXTO' ? 'Escribir el documento' : 'Guionizar'}
+                </Button>
+                <Button icon={Sparkles} disabled={busy === 'ai' || loading || !instruction.trim()} onClick={() => void ask('revise')} title="Aplica la indicación sobre lo que ya está escrito">
+                  Pedir el cambio
+                </Button>
+              </div>
+              {busy === 'ai' && (
+                <p className="text-lb-xs text-slate-500" aria-live="polite">
+                  {aiWait === 'QUEUED' ? 'En la cola del asistente de la Mac…'
+                    : aiWait === 'RUNNING' ? `Claude está escribiendo en la Mac${web ? ' y buscando fuentes' : ''}; puede tardar unos minutos…`
+                    : 'Escribiendo; puede tardar un par de minutos…'}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="border-t border-slate-200 p-3 text-lb-2xs leading-snug text-slate-400">
+          La IA propone y tú decides. Nada se publica hasta que guardes una versión y la publiques para comentarios.
+        </div>
+      </aside>
+    </div>
+  )
+}

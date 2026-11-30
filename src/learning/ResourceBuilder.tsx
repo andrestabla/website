@@ -40,6 +40,7 @@ import { VideoEditor } from './editor/VideoEditor'
 import { CommentsPanel } from './CommentsPanel'
 import type { CommentRow, StagesPayload } from './lib/api'
 import { StagePanel } from './editor/StagePanel'
+import { StageWriter } from './editor/StageWriter'
 import { LB_STAGE_KEYS, LB_STAGE_SPECS, stageOfAnchor, type LbDocStage, type LbStageKey, type LbStageStatus } from './lib/stages'
 import { StageStatusBar } from './builder/StageStatusBar'
 import { BuilderHeader, type BuilderLayout } from './builder/BuilderHeader'
@@ -55,7 +56,7 @@ import { BuilderSkeleton, Notice, Segmented, Tabs, type TabItem } from './ui'
  * documentos). 'guion' es el editor en línea: conserva el nombre de cuando el
  * guion se escribía aquí, pero en pantalla ya es el «Recurso producido».
  */
-type Tab = 'texto' | 'documento' | 'guion' | 'final' | 'ficha' | 'vista' | 'comentarios' | 'revision' | 'entrega'
+type Tab = 'texto' | 'texto-escribir' | 'documento' | 'documento-escribir' | 'guion' | 'final' | 'ficha' | 'vista' | 'comentarios' | 'revision' | 'entrega'
 type Layout = BuilderLayout
 
 const LAYOUT_KEY = 'learning:layout'
@@ -481,8 +482,13 @@ export function ResourceBuilder() {
   const showsDoc = (stage: LbDocStage) => role !== 'GUEST' || (stageState(stage)?.docs.length || 0) > 0
   const T = (key: Tab, label: string, icon: LucideIcon): [Tab, string, LucideIcon] => [key, label, icon]
   const stageTabs: Record<LbStageKey, Array<[Tab, string, LucideIcon]>> = {
-    texto: showsDoc('TEXTO') ? [T('texto', 'Escritura', FileText)] : [],
-    guion: showsDoc('GUION') ? [T('documento', 'Guion', FileText)] : [],
+    // Quien escribe la etapa tiene además el editor en línea; los demás, sus versiones y comentarios.
+    texto: showsDoc('TEXTO')
+      ? [T('texto', 'Versiones y comentarios', FileText), ...(canEditStage(role, 'texto') ? [T('texto-escribir', 'Escribir en línea', PenLine)] : [])]
+      : [],
+    guion: showsDoc('GUION')
+      ? [T('documento', 'Versiones y comentarios', FileText), ...(canEditStage(role, 'guion') ? [T('documento-escribir', 'Escribir en línea', PenLine)] : [])]
+      : [],
     producido: !kindReady
       ? [
           T('ficha', 'Ficha', FileText),
@@ -671,6 +677,22 @@ export function ResourceBuilder() {
                     onStages={setStages}
                     reloadComments={reloadComments}
                     archived={resource.status === 'ARCHIVED'}
+                    onWrite={canEditStage(role, stageSpec.key) ? () => setTab(tab === 'texto' ? 'texto-escribir' : 'documento-escribir') : undefined}
+                  />
+                )
+              })()}
+
+              {(tab === 'texto-escribir' || tab === 'documento-escribir') && (() => {
+                const stageSpec = LB_STAGE_SPECS[tab === 'texto-escribir' ? 'texto' : 'guion']
+                return (
+                  <StageWriter
+                    key={stageSpec.key}
+                    resourceId={resource.id}
+                    stage={stageSpec.doc as LbDocStage}
+                    spec={stageSpec}
+                    kindLabel={spec.label}
+                    canAi={can(role, 'ai.use')}
+                    onSaved={(payload) => { setStages(payload); setTab(tab === 'texto-escribir' ? 'texto' : 'documento') }}
                   />
                 )
               })()}

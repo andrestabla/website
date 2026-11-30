@@ -1227,6 +1227,10 @@ model LbStage {
   status      String    @default("EN_CURSO")
   statusAt    DateTime?
   statusById  String?
+  /// Lo que se está escribiendo en línea (JSON de TipTap), antes de guardarlo como versión.
+  draft       Json?
+  draftAt     DateTime?
+  draftById   String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
