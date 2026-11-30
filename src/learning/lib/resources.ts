@@ -7,7 +7,9 @@
  * que viene sin ofrecer un botón que no lleva a ninguna parte.
  */
 
-export const LB_RESOURCE_KINDS = ['OVA', 'LECTURA', 'INTERACTIVE', 'PODCAST', 'VIDEO', 'ROUTE', 'IMPORT'] as const
+export const LB_RESOURCE_KINDS = [
+  'OVA', 'LECTURA', 'INTERACTIVE', 'PODCAST', 'VIDEO', 'INFOGRAFIA', 'JUEGO', 'ROUTE', 'IMPORT', 'CUESTIONARIO', 'TAREA',
+] as const
 export type LbResourceKind = (typeof LB_RESOURCE_KINDS)[number]
 
 export type LbResourceKindSpec = {
@@ -22,6 +24,34 @@ export type LbResourceKindSpec = {
   available: boolean
   /** Qué hace falta para habilitarlo, cuando no está disponible. */
   pending?: string
+  /**
+   * Un recurso es una pieza para aprender (video, OVA, lectura, infografía,
+   * juego); una actividad es algo que quien aprende hace y se valora
+   * (cuestionario, tarea).
+   */
+  group: LbKindGroup
+  /**
+   * Sin editor propio todavía, pero ya se puede crear: entra al flujo por la
+   * Escritura y el Guion, y en «Recurso producido» muestra su ficha.
+   */
+  draftable?: boolean
+}
+
+export type LbKindGroup = 'recurso' | 'actividad'
+
+export const LB_KIND_GROUP_LABEL: Record<LbKindGroup, string> = {
+  recurso: 'Recursos educativos digitales',
+  actividad: 'Actividades',
+}
+
+export const LB_KIND_GROUP_HINT: Record<LbKindGroup, string> = {
+  recurso: 'Piezas para aprender: OVA, lecturas, videos, pódcast, infografías, juegos.',
+  actividad: 'Lo que hace quien aprende y se valora: cuestionarios y tareas.',
+}
+
+/** ¿Se puede crear un recurso de este tipo hoy? */
+export function canCreateKind(spec: LbResourceKindSpec): boolean {
+  return spec.available || !!spec.draftable
 }
 
 export const LB_RESOURCE_KIND_SPECS: Record<LbResourceKind, LbResourceKindSpec> = {
@@ -33,6 +63,7 @@ export const LB_RESOURCE_KIND_SPECS: Record<LbResourceKind, LbResourceKindSpec> 
     icon: 'GraduationCap',
     accent: 'from-rose-500 to-orange-500',
     available: true,
+    group: 'recurso',
   },
   LECTURA: {
     kind: 'LECTURA',
@@ -42,6 +73,7 @@ export const LB_RESOURCE_KIND_SPECS: Record<LbResourceKind, LbResourceKindSpec> 
     icon: 'BookOpen',
     accent: 'from-sky-600 to-cyan-500',
     available: true,
+    group: 'recurso',
   },
   INTERACTIVE: {
     kind: 'INTERACTIVE',
@@ -51,6 +83,7 @@ export const LB_RESOURCE_KIND_SPECS: Record<LbResourceKind, LbResourceKindSpec> 
     icon: 'MousePointerClick',
     accent: 'from-violet-600 to-fuchsia-500',
     available: true,
+    group: 'recurso',
   },
   PODCAST: {
     kind: 'PODCAST',
@@ -60,6 +93,7 @@ export const LB_RESOURCE_KIND_SPECS: Record<LbResourceKind, LbResourceKindSpec> 
     icon: 'Mic',
     accent: 'from-emerald-600 to-teal-500',
     available: true,
+    group: 'recurso',
   },
   VIDEO: {
     kind: 'VIDEO',
@@ -69,6 +103,31 @@ export const LB_RESOURCE_KIND_SPECS: Record<LbResourceKind, LbResourceKindSpec> 
     icon: 'Clapperboard',
     accent: 'from-amber-500 to-orange-500',
     available: true,
+    group: 'recurso',
+  },
+  INFOGRAFIA: {
+    kind: 'INFOGRAFIA',
+    label: 'Infografía',
+    short: 'Infografía',
+    hint: 'Una idea explicada en una sola pieza visual: datos, proceso o comparación.',
+    icon: 'ImageIcon',
+    accent: 'from-pink-500 to-rose-500',
+    available: false,
+    draftable: true,
+    pending: 'Su editor está en construcción: ya se escribe y se guioniza, y la pieza producida se adjunta como archivo.',
+    group: 'recurso',
+  },
+  JUEGO: {
+    kind: 'JUEGO',
+    label: 'Juego',
+    short: 'Juego',
+    hint: 'Una mecánica de juego al servicio de un resultado de aprendizaje: retos, niveles, puntaje.',
+    icon: 'Gamepad2',
+    accent: 'from-lime-500 to-emerald-500',
+    available: false,
+    draftable: true,
+    pending: 'Su editor está en construcción: ya se escribe y se guioniza, y la pieza producida se adjunta como paquete.',
+    group: 'recurso',
   },
   ROUTE: {
     kind: 'ROUTE',
@@ -78,6 +137,7 @@ export const LB_RESOURCE_KIND_SPECS: Record<LbResourceKind, LbResourceKindSpec> 
     icon: 'Route',
     accent: 'from-blue-600 to-sky-500',
     available: true,
+    group: 'recurso',
   },
   IMPORT: {
     kind: 'IMPORT',
@@ -87,6 +147,31 @@ export const LB_RESOURCE_KIND_SPECS: Record<LbResourceKind, LbResourceKindSpec> 
     icon: 'PackageOpen',
     accent: 'from-slate-600 to-slate-400',
     available: true,
+    group: 'recurso',
+  },
+  CUESTIONARIO: {
+    kind: 'CUESTIONARIO',
+    label: 'Cuestionario',
+    short: 'Cuestionario',
+    hint: 'Preguntas con su clave y su retroalimentación, para comprobar o evaluar.',
+    icon: 'ListChecks',
+    accent: 'from-indigo-500 to-blue-500',
+    available: false,
+    draftable: true,
+    pending: 'Su editor está en construcción: ya se escribe y se guioniza; las preguntas viven por ahora en el guion.',
+    group: 'actividad',
+  },
+  TAREA: {
+    kind: 'TAREA',
+    label: 'Tarea',
+    short: 'Tarea',
+    hint: 'Un encargo con instrucciones, entregable, criterios y rúbrica.',
+    icon: 'ClipboardList',
+    accent: 'from-orange-500 to-amber-500',
+    available: false,
+    draftable: true,
+    pending: 'Su editor está en construcción: ya se escribe y se guioniza; la consigna y la rúbrica viven por ahora en el guion.',
+    group: 'actividad',
   },
 }
 
@@ -149,6 +234,7 @@ const UNKNOWN_KIND: LbResourceKindSpec = {
   accent: 'from-slate-500 to-slate-400',
   available: false,
   pending: 'Recarga la página para traer la versión más reciente del módulo.',
+  group: 'recurso',
 }
 
 export function kindSpec(kind: string | null | undefined): LbResourceKindSpec {

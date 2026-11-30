@@ -103,6 +103,8 @@ export function ResourceBuilder() {
   /** Etapas 1 y 2: el texto plano y el guion, con sus versiones. */
   const [stages, setStages] = useState<StagesPayload | null>(null)
   const [focusAnchor, setFocusAnchor] = useState('')
+  /** El curso y el programa con planeación de los que parte el recurso. */
+  const [planningContext, setPlanningContext] = useState<Array<{ folderId: string; name: string; type: string }>>([])
 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -151,8 +153,10 @@ export function ResourceBuilder() {
       setIssues(payload.issues || [])
       setShareCode(payload.shareCode)
       setReviewToken(payload.reviewToken ?? null)
-      const ready = kindSpec(payload.resource.kind)?.available !== false
-      if (!ready) setTab('ficha')
+      setPlanningContext(payload.planning ?? [])
+      const kind = kindSpec(payload.resource.kind)
+      const ready = kind.available !== false
+      if (!ready) setTab(kind.draftable && payload.resource.final && can(payload.role, 'resource.edit') ? 'final' : 'ficha')
       // Un recurso ya producido se abre por lo producido: su pieza, lista para
       // verla y retocarla, y no por el editor de bloques que quedó detrás.
       else if (can(payload.role, 'resource.edit') && payload.resource.final && familyOf(payload.resource.kind) !== 'mirror') setTab('final')
@@ -447,6 +451,10 @@ export function ResourceBuilder() {
   // Hay tipos cuyo editor todavía no existe. En vez de abrirles el editor de
   // bloques —que no les corresponde— se muestra su ficha y se dice qué falta.
   const kindReady = spec.available
+  // Los tipos que ya se crean sin editor propio (infografía, juego, cuestionario,
+  // tarea) se producen adjuntando la pieza; con ella, se ven y se entregan.
+  const draftable = !kindReady && !!spec.draftable
+  const producible = kindReady || (draftable && !!final)
   // El asistente escribe guiones de bloques; en los demás formatos todavía no ayuda.
   const onEditorStage = tab === 'guion' || tab === 'revision' || (tab === 'final' && !final)
   // El asistente escribe en el editor: en las demás etapas no tiene qué hacer.
@@ -467,7 +475,10 @@ export function ResourceBuilder() {
     texto: showsDoc('TEXTO') ? [T('texto', 'Texto plano', FileText)] : [],
     guion: showsDoc('GUION') ? [T('documento', 'Guion', FileText)] : [],
     producido: !kindReady
-      ? [T('ficha', 'Ficha', FileText)]
+      ? [
+          T('ficha', 'Ficha', FileText),
+          ...(draftable && editable ? [T('final', final ? 'Recurso producido' : 'Adjuntar la pieza producida', Package)] : []),
+        ]
       : !editable
       ? []
       // La pieza importada no tiene pestaña aparte: su editor ya ES el paquete.
@@ -480,9 +491,9 @@ export function ResourceBuilder() {
       // Sin pieza todavía, el recurso es lo que se arma en el editor en línea.
       : [T('guion', 'Editor en línea', PenLine), T('final', 'Adjuntar la pieza producida', Package), T('revision', 'Revisión', ShieldCheck)],
     entregado: [
-      ...(kindReady ? [T('vista', 'Vista previa', Eye)] : []),
+      ...(producible ? [T('vista', 'Vista previa', Eye)] : []),
       ...(maySeeComments ? [T('comentarios', 'Comentarios', MessageSquare)] : []),
-      ...(kindReady && editable ? [T('entrega', 'Entrega', Package)] : []),
+      ...(producible && editable ? [T('entrega', 'Entrega', Package)] : []),
     ],
   }
   const currentStage: LbStageKey = LB_STAGE_KEYS.find((key) => stageTabs[key].some(([value]) => value === tab)) || 'producido'
@@ -536,7 +547,7 @@ export function ResourceBuilder() {
         workspaceCode={workspaceCode}
         workspaceName={workspaceName}
         role={role}
-        kindReady={kindReady}
+        kindReady={producible}
         saving={saving}
         blockingCount={blocking.length}
         servesOriginal={servesOriginal(resource.kind, content, final)}
@@ -581,6 +592,7 @@ export function ResourceBuilder() {
           <AssistantColumn
             workspaceName={workspaceName}
             directives={directives}
+            planning={planningContext}
             sources={sources}
             uploading={busy === 'source'}
             onUpload={(file) => void uploadSource(file)}
@@ -668,7 +680,7 @@ export function ResourceBuilder() {
                 }
               })()}
 
-              {tab === 'final' && editable && kindReady && familyOf(resource.kind) !== 'mirror' && (
+              {tab === 'final' && editable && (kindReady || draftable) && familyOf(resource.kind) !== 'mirror' && (
                 <FinalPanel
                   resourceId={resource.id}
                   final={final}

@@ -16,6 +16,7 @@
 import { generateJsonWithAI } from '../_lib/ai.js'
 import { denied, guard, requireModule } from '../_lib/lb-auth.js'
 import { lbDataSources, lbSources, loadResource } from '../_lib/lb-store.js'
+import { planningContextFor, planningPrompt } from '../_lib/lb-planning.js'
 import { LB_BLOCK_SPECS, sanitizeContent, validateOva, type LbBlockType } from '../../src/learning/lib/blocks.js'
 import type { LbDirectives } from '../../src/learning/lib/directives.js'
 
@@ -110,6 +111,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           .map((source: any) => `- ${source.name} (${source.provider})${source.notes ? `: ${source.notes}` : ''}`)
           .join('\n')}`
       : ''
+    // La planeación del curso y del programa donde vive el recurso, si existe.
+    const planningGuide = planningPrompt(await planningContextFor(resource.workspaceId, resource.folderId).catch(() => []))
 
     const header = `Eres diseñador instruccional de ${workspace.name}. Construyes un objeto virtual de aprendizaje (OVA) para el curso «${resource.course || '—'}», unidad «${resource.unit || '—'}», titulado «${resource.title}».
 
@@ -117,7 +120,7 @@ BLOQUES DISPONIBLES (no uses ningún otro "type"):
 ${blockGuide(directives.instructional.blocks)}
 
 DIRECTIVAS INSTRUCCIONALES DE ESTE WORKSPACE:
-${rulesGuide(directives)}${dataGuide}
+${rulesGuide(directives)}${dataGuide}${planningGuide}
 
 ${SHAPE}`
 

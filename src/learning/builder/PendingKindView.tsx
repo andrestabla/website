@@ -24,10 +24,17 @@ export function PendingKindView({ resource, spec, workspaceName }: {
   ]
   return (
     <div className="mx-auto max-w-3xl space-y-4 p-5">
-      <Notice tone="warning" title={`El editor de «${spec.label}» todavía no existe`} variant="card">
-        {spec.pending} Mientras tanto el recurso está inventariado en la metabiblioteca con su ficha, y se puede comentar y
-        planificar.
-      </Notice>
+      {spec.draftable ? (
+        <Notice tone="info" title={`«${spec.label}» todavía no tiene editor propio`} variant="card">
+          {spec.pending} Su flujo empieza en la Escritura y el Guion; cuando la pieza esté hecha, adjúntala aquí mismo para
+          verla, revisarla y entregarla.
+        </Notice>
+      ) : (
+        <Notice tone="warning" title={`El editor de «${spec.label}» todavía no existe`} variant="card">
+          {spec.pending} Mientras tanto el recurso está inventariado en la metabiblioteca con su ficha, y se puede comentar y
+          planificar.
+        </Notice>
+      )}
 
       <div className="rounded-2xl border border-slate-200 bg-white p-4">
         <h4 className={eyebrowCls}>Ficha del recurso</h4>

@@ -16,12 +16,12 @@ import {
   ArrowLeft, Plus, Eye, Copy, Trash2, CopyPlus, Search, Loader2, CheckCircle2, X, Settings2,
   ChevronDown, Layers, Lock, GraduationCap, BookOpen, MousePointerClick, Mic, Clapperboard, Route, PackageOpen,
   Library, Users, AlertTriangle, MessageSquare, Folder, FolderOpen, ChevronRight,
-  FolderPlus, FolderInput, Pencil, Home, RotateCcw,
+  FolderPlus, FolderInput, Pencil, Home, RotateCcw, ImageIcon, Gamepad2, ListChecks, ClipboardList, ClipboardCheck,
 } from 'lucide-react'
 import { BRAND_MARK } from '../lib/seo'
 import { useDialogs } from '../cotizador/ui/dialogs'
 import {
-  LB_RESOURCE_KINDS, kindSpec, LB_STATUSES, LB_STATUS_LABEL, LB_STATUS_STYLE,
+  LB_RESOURCE_KINDS, kindSpec, LB_STATUSES, LB_STATUS_LABEL, LB_STATUS_STYLE, LB_KIND_GROUP_HINT, LB_KIND_GROUP_LABEL, canCreateKind,
   type LbResourceKind,
 } from './lib/resources'
 import { LB_STAT_LABELS, familyOf } from './lib/content'
@@ -31,11 +31,14 @@ import {
   type FolderRow, type ResourceRow, type TrashRow, type WorkspaceRow,
 } from './lib/api'
 import { WorkspacePanel } from './WorkspacePanel'
+import { FolderDialog } from './FolderDialog'
+import { FolderTypeIcon, PlanningPanel } from './PlanningPanel'
+import { folderSpec, moveError, type LbFolderType } from './lib/folders'
 import { CardsSkeleton, Notice } from './ui'
 
 /** Los iconos que declara cada tipo de recurso, resueltos aquí. */
 const ICONS: Record<string, any> = {
-  GraduationCap, BookOpen, MousePointerClick, Mic, Clapperboard, Route, PackageOpen,
+  GraduationCap, BookOpen, MousePointerClick, Mic, Clapperboard, Route, PackageOpen, ImageIcon, Gamepad2, ListChecks, ClipboardList,
 }
 
 function KindIcon({ kind, size = 16 }: { kind: LbResourceKind; size?: number }) {
@@ -67,6 +70,10 @@ export function LearningHome() {
   const [folders, setFolders] = useState<FolderRow[]>([])
   /** Lo que se está moviendo con el diálogo «Mover a…». */
   const [moving, setMoving] = useState<{ type: 'resource' | 'folder'; id: string; label: string } | null>(null)
+  /** Crear una carpeta (folder: null) o editar una: nombre y tipo. */
+  const [folderDialog, setFolderDialog] = useState<{ folder: FolderRow | null } | null>(null)
+  /** La carpeta cuya planeación está abierta. */
+  const [planningFor, setPlanningFor] = useState<FolderRow | null>(null)
   /** Carpeta sobre la que se está soltando algo, para resaltarla. */
   const [dropOn, setDropOn] = useState<string | null>(null)
 
@@ -237,20 +244,21 @@ export function LearningHome() {
     try { await task(); await loadLibrary(current.code) } catch (e: any) { setError(e.message) }
   }
 
-  const createFolder = async () => {
-    if (!current) return
-    const name = await prompt(currentFolder ? `Nueva carpeta dentro de «${currentFolder.name}»` : 'Nueva carpeta en la raíz', '', {
-      title: 'Nueva carpeta', placeholder: 'Nombre de la carpeta', okLabel: 'Crear',
-    })
-    if (!name?.trim()) return
-    await run(() => learningApi.folders.create(current.id, name.trim(), here))
-  }
+  const createFolder = () => setFolderDialog({ folder: null })
+  const editFolder = (folder: FolderRow) => setFolderDialog({ folder })
 
-  const renameFolder = async (folder: FolderRow) => {
-    if (!current) return
-    const name = await prompt('Nuevo nombre de la carpeta', folder.name, { title: 'Renombrar carpeta', okLabel: 'Guardar' })
-    if (!name?.trim() || name.trim() === folder.name) return
-    await run(() => learningApi.folders.rename(current.id, folder.id, name.trim()))
+  const submitFolder = async (name: string, type: LbFolderType) => {
+    if (!current || !folderDialog) return
+    const editing = folderDialog.folder
+    await run(async () => {
+      if (!editing) {
+        await learningApi.folders.create(current.id, name, here, type)
+        return
+      }
+      if (name !== editing.name) await learningApi.folders.rename(current.id, editing.id, name)
+      if (type !== folderSpec(editing.type).type) await learningApi.folders.retype(current.id, editing.id, type)
+    })
+    setFolderDialog(null)
   }
 
   const deleteFolder = async (folder: FolderRow) => {
@@ -601,7 +609,12 @@ export function LearningHome() {
         )}
         {can(role, 'resource.create') && (
           <button
-            onClick={() => setShowNew((v) => !v)}
+            onClick={() => {
+              // Dentro de un curso, el campo «Curso» ya se sabe.
+              const course = [...pathTo(here)].reverse().find((folder) => folderSpec(folder.type).type === 'CURSO')
+              if (!showNew && course && !form.course) setForm((prev) => ({ ...prev, course: course.name }))
+              setShowNew((v) => !v)
+            }}
             className="inline-flex items-center gap-1.5 rounded-lg bg-lb-accent-600 px-3 py-1.5 text-lb-sm font-bold text-white shadow-sm hover:bg-lb-accent-500"
           >
             <Plus size={15} /> <span className="hidden sm:inline">Nuevo recurso</span>
@@ -658,29 +671,48 @@ export function LearningHome() {
                   Las directivas de <b>{current.name}</b> deciden qué bloques podrás usar, qué secciones son obligatorias y cómo se entrega.
                 </p>
 
-                <div className="mt-4 grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
-                  {LB_RESOURCE_KINDS.map((kind) => {
-                    const spec = kindSpec(kind)
-                    const active = form.kind === kind
-                    return (
-                      <button
-                        key={kind}
-                        onClick={() => spec.available && setForm({ ...form, kind })}
-                        disabled={!spec.available}
-                        title={spec.available ? spec.hint : spec.pending}
-                        className={`rounded-xl border p-3 text-left transition ${
-                          active ? 'border-lb-accent-500 bg-lb-accent-50' : 'border-slate-200 hover:border-lb-accent-300'
-                        } ${spec.available ? '' : 'cursor-not-allowed opacity-55'}`}
-                      >
-                        <div className={`grid h-8 w-8 place-items-center rounded-lg bg-gradient-to-br ${spec.accent} text-white`}>
-                          <KindIcon kind={kind} size={15} />
-                        </div>
-                        <div className="mt-2 text-lb-sm font-bold leading-tight">{spec.short}</div>
-                        {!spec.available && <div className="mt-0.5 text-lb-2xs text-slate-400">En preparación</div>}
-                      </button>
-                    )
-                  })}
-                </div>
+                {/* Recursos y actividades, cada grupo con lo suyo. */}
+                {(['recurso', 'actividad'] as const).map((group) => (
+                  <div key={group} className="mt-4">
+                    <div className="flex items-baseline gap-2">
+                      <h3 className="text-lb-xs font-bold text-slate-700">{LB_KIND_GROUP_LABEL[group]}</h3>
+                      <span className="text-lb-2xs text-slate-400">{LB_KIND_GROUP_HINT[group]}</span>
+                    </div>
+                    <div className="mt-2 grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
+                      {LB_RESOURCE_KINDS.filter((kind) => kindSpec(kind).group === group).map((kind) => {
+                        const spec = kindSpec(kind)
+                        const active = form.kind === kind
+                        const creatable = canCreateKind(spec)
+                        return (
+                          <button
+                            key={kind}
+                            type="button"
+                            onClick={() => creatable && setForm({ ...form, kind })}
+                            disabled={!creatable}
+                            aria-pressed={active}
+                            title={spec.available ? spec.hint : `${spec.hint} ${spec.pending || ''}`}
+                            className={`rounded-xl border p-3 text-left transition ${
+                              active ? 'border-lb-accent-500 bg-lb-accent-50 ring-1 ring-lb-accent-500' : 'border-slate-200 hover:border-lb-accent-300'
+                            } ${creatable ? '' : 'cursor-not-allowed opacity-55'}`}
+                          >
+                            <div className={`grid h-8 w-8 place-items-center rounded-lg bg-gradient-to-br ${spec.accent} text-white`}>
+                              <KindIcon kind={kind} size={15} />
+                            </div>
+                            <div className="mt-2 text-lb-sm font-bold leading-tight">{spec.short}</div>
+                            {!spec.available && (
+                              <div className="mt-0.5 text-lb-2xs text-slate-400">{spec.draftable ? 'Sin editor propio aún' : 'En preparación'}</div>
+                            )}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                ))}
+                {!kindSpec(form.kind).available && kindSpec(form.kind).draftable && (
+                  <p className="mt-3 rounded-lg bg-sky-50 px-3 py-2 text-lb-xs leading-relaxed text-sky-900">
+                    {kindSpec(form.kind).label}: {kindSpec(form.kind).pending}
+                  </p>
+                )}
 
                 <div className="mt-4 grid gap-3 sm:grid-cols-3">
                   <label className="text-lb-sm">
@@ -802,20 +834,24 @@ export function LearningHome() {
                     <button
                       onClick={() => openFolder(folder.id)}
                       {...dropProps(folder.id)}
-                      className={`inline-flex max-w-[16rem] items-center truncate rounded-lg px-2 py-1 font-semibold transition ${
+                      title={`${folderSpec(folder.type).label} · ${folder.name}`}
+                      className={`inline-flex max-w-[16rem] items-center gap-1.5 rounded-lg px-2 py-1 font-semibold transition ${
                         dropOn === folder.id ? 'bg-lb-accent-100 text-lb-accent-700 ring-2 ring-lb-accent-300'
                           : index === all.length - 1 ? 'text-slate-800' : 'text-slate-500 hover:bg-slate-100'
                       }`}
                     >
-                      {folder.name}
+                      {folderSpec(folder.type).type !== 'CARPETA' && (
+                        <span className="shrink-0 text-slate-400"><FolderTypeIcon type={folder.type} size={13} /></span>
+                      )}
+                      <span className="truncate">{folder.name}</span>
                     </button>
                   </span>
                 ))}
               </nav>
               {manageFolders && currentFolder && (
                 <div className="flex items-center gap-1">
-                  <button onClick={() => renameFolder(currentFolder)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 py-1.5 text-lb-sm font-semibold text-slate-600 hover:bg-slate-100">
-                    <Pencil size={13} /> Renombrar
+                  <button onClick={() => editFolder(currentFolder)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 py-1.5 text-lb-sm font-semibold text-slate-600 hover:bg-slate-100">
+                    <Pencil size={13} /> Editar
                   </button>
                   <button onClick={() => setMoving({ type: 'folder', id: currentFolder.id, label: currentFolder.name })} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 py-1.5 text-lb-sm font-semibold text-slate-600 hover:bg-slate-100">
                     <FolderInput size={13} /> Mover
@@ -836,6 +872,44 @@ export function LearningHome() {
                 </button>
               )}
             </div>
+
+            {/*
+              Un programa o un curso abre con su planeación: es el contrato del
+              que parten sus recursos. Se ve aunque esté vacía, para quien puede
+              escribirla; quien solo lee la ve cuando hay algo.
+            */}
+            {!filtrando && currentFolder && folderSpec(currentFolder.type).planning
+              && (can(role, 'planning.manage') || (currentFolder.planning?.filled ?? 0) > 0) && (() => {
+              const spec = folderSpec(currentFolder.type)
+              const progress = currentFolder.planning
+              const filled = progress?.filled ?? 0
+              return (
+                <section className="mb-5 flex flex-wrap items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl border ${spec.tone}`}><FolderTypeIcon type={currentFolder.type} size={20} /></span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-400">{spec.label} · Planeación pedagógica</div>
+                    <div className="mt-0.5 text-lb-sm text-slate-600">
+                      {filled === 0
+                        ? 'Opcional. Define resultados de aprendizaje, metodología y referentes: de aquí parten los recursos y actividades del ' + spec.label.toLowerCase() + ', y la IA la usa como contexto.'
+                        : `${filled} de ${progress?.total} campos definidos. Los recursos de adentro la usan como punto de partida.`}
+                    </div>
+                    {filled > 0 && (
+                      <div className="mt-2 h-1.5 w-40 overflow-hidden rounded-full bg-slate-100" aria-hidden>
+                        <div className="h-full rounded-full bg-lb-accent-500" style={{ width: `${(filled / (progress?.total || 1)) * 100}%` }} />
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    onClick={() => setPlanningFor(currentFolder)}
+                    className={filled === 0 && can(role, 'planning.manage')
+                      ? 'inline-flex h-9 items-center gap-1.5 rounded-lg bg-lb-accent-600 px-4 text-lb-sm font-bold text-white shadow-sm hover:bg-lb-accent-500'
+                      : 'inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 px-4 text-lb-sm font-semibold text-slate-700 hover:bg-slate-50'}
+                  >
+                    <ClipboardCheck size={15} /> {filled === 0 ? 'Planear el ' + spec.label.toLowerCase() : 'Abrir la planeación'}
+                  </button>
+                </section>
+              )
+            })()}
 
             {filtrando ? (
               filtered.length === 0 ? (
@@ -891,24 +965,32 @@ export function LearningHome() {
                             dropOn === folder.id ? 'border-lb-accent-500 bg-lb-accent-50 ring-2 ring-lb-accent-200' : 'border-slate-200'
                           }`}
                         >
-                          <span className="grid h-9 w-9 flex-none place-items-center rounded-xl bg-lb-accent-50 text-lb-accent-600">
-                            {dropOn === folder.id ? <FolderOpen size={17} /> : <Folder size={17} />}
+                          <span className={`grid h-9 w-9 flex-none place-items-center rounded-xl border ${
+                            folderSpec(folder.type).type === 'CARPETA' ? 'border-lb-accent-100 bg-lb-accent-50 text-lb-accent-600' : folderSpec(folder.type).tone
+                          }`}>
+                            {dropOn === folder.id ? <FolderOpen size={17} /> : <FolderTypeIcon type={folder.type} size={17} />}
                           </span>
                           <span className="min-w-0 flex-1">
                             {/* El nombre completo, en dos líneas: «Gerencia de…» tres veces no
                                 dice cuál es cuál. */}
                             <span className="line-clamp-2 text-lb-base font-bold leading-snug tracking-tight text-slate-800">{folder.name}</span>
                             <span className="block text-lb-xs text-slate-500">
+                              {folderSpec(folder.type).type !== 'CARPETA' && <b className="font-semibold text-slate-600">{folderSpec(folder.type).label} · </b>}
                               {total} recurso{total === 1 ? '' : 's'}
                               {inner > 0 && <> · {inner} carpeta{inner === 1 ? '' : 's'}</>}
                             </span>
+                            {folder.planning && folder.planning.filled > 0 && (
+                              <span className="mt-1 inline-flex items-center gap-1 text-lb-2xs font-semibold text-lb-accent-700">
+                                <ClipboardCheck size={11} /> Planeación {folder.planning.filled}/{folder.planning.total}
+                              </span>
+                            )}
                           </span>
                           {manageFolders && (
                             // Las acciones flotan sobre la tarjeta al pasar el ratón: antes
                             // reservaban su ancho aunque estuvieran ocultas y
                             // cortaban el nombre a una docena de letras.
                             <span className="absolute right-1.5 top-1.5 flex items-center rounded-full bg-white/95 opacity-0 shadow-sm ring-1 ring-slate-200 transition group-hover:opacity-100 focus-within:opacity-100" onClick={(e) => e.stopPropagation()}>
-                              <button onClick={() => renameFolder(folder)} title="Renombrar" aria-label={`Renombrar ${folder.name}`}
+                              <button onClick={() => editFolder(folder)} title="Editar" aria-label={`Editar ${folder.name}`}
                                 className="grid h-7 w-7 place-items-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-lb-accent-600">
                                 <Pencil size={13} />
                               </button>
@@ -973,8 +1055,29 @@ export function LearningHome() {
             ? folderById.get(moving.id)?.parentId ?? null
             : resources.find((row) => row.id === moving.id)?.folderId ?? null}
           rootLabel={current.name}
+          reasonFor={moving.type === 'folder' ? (folderId) => moveError(folders, moving.id, folderId) : undefined}
           onPick={(folderId) => moveTo(moving, folderId)}
           onClose={() => setMoving(null)}
+        />
+      )}
+
+      {folderDialog && current && (
+        <FolderDialog
+          folders={folders}
+          parentId={here}
+          folder={folderDialog.folder}
+          onSubmit={submitFolder}
+          onClose={() => setFolderDialog(null)}
+        />
+      )}
+
+      {planningFor && current && (
+        <PlanningPanel
+          folder={planningFor}
+          workspaceName={current.name}
+          canEdit={can(role, 'planning.manage')}
+          onClose={() => setPlanningFor(null)}
+          onSaved={() => void loadLibrary(current.code)}
         />
       )}
 
@@ -991,9 +1094,11 @@ export function LearningHome() {
 
 /** Elegir carpeta de destino: el árbol entero, con la raíz arriba. */
 function MoveDialog({
-  title, folders, excluded, current, rootLabel, onPick, onClose,
+  title, folders, excluded, current, rootLabel, reasonFor, onPick, onClose,
 }: {
   title: string
+  /** Por qué no se puede soltar ahí (niveles, tipos), o null si se puede. */
+  reasonFor?: (folderId: string | null) => string | null
   folders: FolderRow[]
   /** Carpeta que se mueve: ni ella ni sus hijas pueden ser destino. */
   excluded: string | null
@@ -1020,19 +1125,24 @@ function MoveDialog({
   }
   walk(null, 1, false)
 
-  const option = (label: string, id: string | null, depth: number, blocked: boolean) => (
-    <button
-      key={id ?? '__root'}
-      disabled={blocked || here === id}
-      onClick={() => onPick(id)}
-      style={{ paddingLeft: 12 + depth * 18 }}
-      className="flex w-full items-center gap-2 rounded-lg py-2 pr-3 text-left text-lb-base hover:bg-lb-accent-50 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
-    >
-      {id ? <Folder size={15} className="flex-none text-lb-accent-500" /> : <Home size={15} className="flex-none text-slate-500" />}
-      <span className="min-w-0 flex-1 truncate">{label}</span>
-      {here === id && <span className="flex-none text-lb-2xs text-slate-400">aquí está</span>}
-    </button>
-  )
+  const option = (label: string, id: string | null, depth: number, blocked: boolean, type?: string | null) => {
+    const reason = !blocked && here !== id ? reasonFor?.(id) ?? null : null
+    return (
+      <button
+        key={id ?? '__root'}
+        disabled={blocked || here === id || !!reason}
+        onClick={() => onPick(id)}
+        title={reason || undefined}
+        style={{ paddingLeft: 12 + depth * 18 }}
+        className="flex w-full items-center gap-2 rounded-lg py-2 pr-3 text-left text-lb-base hover:bg-lb-accent-50 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+      >
+        {id ? <span className="flex-none text-lb-accent-500"><FolderTypeIcon type={type} size={15} /></span> : <Home size={15} className="flex-none text-slate-500" />}
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {here === id && <span className="flex-none text-lb-2xs text-slate-400">aquí está</span>}
+        {reason && <span className="max-w-[45%] flex-none truncate text-lb-2xs text-slate-400">{reason}</span>}
+      </button>
+    )
+  }
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4" onClick={onClose}>
@@ -1044,7 +1154,7 @@ function MoveDialog({
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-2">
           {option(`${rootLabel} (raíz)`, null, 0, false)}
-          {rows.map(({ folder, depth, blocked }) => option(folder.name, folder.id, depth, blocked))}
+          {rows.map(({ folder, depth, blocked }) => option(folder.name, folder.id, depth, blocked, folder.type))}
           {rows.length === 0 && <p className="px-3 py-2 text-lb-sm text-slate-400">Todavía no hay carpetas. Créalas con «Nueva carpeta».</p>}
         </div>
       </div>

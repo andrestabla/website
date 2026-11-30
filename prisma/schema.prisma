@@ -977,6 +977,7 @@ model LbWorkspace {
   members     LbWorkspaceMember[]
   resources   LbResource[]
   folders     LbFolder[]
+  plannings   LbPlanning[]
   dataSources LbDataSource[]
 
   @@index([active, name])
@@ -1080,13 +1081,15 @@ model LbResource {
   @@index([workspaceId, deletedAt])
 }
 
-/// Carpeta de la biblioteca de un workspace. Se anidan sin límite de niveles.
+/// Carpeta de la biblioteca de un workspace. Hasta 5 niveles (src/learning/lib/folders.ts).
 model LbFolder {
   id          String   @id @default(cuid())
   workspaceId String
   /// Carpeta madre; null si cuelga de la raíz del workspace.
   parentId    String?
   name        String
+  /// FACULTAD | PROGRAMA | CURSO | CARPETA
+  type        String   @default("CARPETA")
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -1094,8 +1097,43 @@ model LbFolder {
   parent    LbFolder?    @relation("LbFolderTree", fields: [parentId], references: [id], onDelete: Cascade)
   children  LbFolder[]   @relation("LbFolderTree")
   resources LbResource[]
+  planning  LbPlanning?
 
   @@index([workspaceId, parentId])
+}
+
+/// Planeación pedagógica de un programa o un curso (src/learning/lib/planning.ts).
+model LbPlanning {
+  id          String   @id @default(cuid())
+  folderId    String   @unique
+  workspaceId String
+  data        Json     @default("{}")
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  folder    LbFolder           @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  workspace LbWorkspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  sources   LbPlanningSource[]
+
+  @@index([workspaceId])
+}
+
+/// Archivo base de una planeación, convertido a texto para la IA.
+model LbPlanningSource {
+  id          String   @id @default(cuid())
+  planningId  String
+  name        String
+  format      String   @default("txt")
+  text        String
+  charCount   Int      @default(0)
+  truncated   Boolean  @default(false)
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  planning LbPlanning @relation(fields: [planningId], references: [id], onDelete: Cascade)
+
+  @@index([planningId])
 }
 
 model LbResourceVersion {
