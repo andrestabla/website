@@ -16,13 +16,14 @@ import {
 } from '../_lib/lb-store.js'
 import { resourceFolder, workspaceBucket } from '../_lib/lb-storage.js'
 import { lbDeliveries, liveVersion, pkgPrefix } from '../_lib/lb-delivery.js'
-import { lbStageDocs, removeStageFiles } from '../_lib/lb-stages.js'
+import { lbStageDocs, lbStages, removeStageFiles } from '../_lib/lb-stages.js'
+import { isStageStatus, stageKeyOfRow } from '../../src/learning/lib/stages.js'
 import {
   deliveryIssues, sanitizeResourceContent, scaffoldResourceContent, validateResourceContent,
 } from '../../src/learning/lib/content.js'
 import { sanitizeFinal } from '../../src/learning/lib/final.js'
 import { sanitizeDirectives } from '../../src/learning/lib/directives.js'
-import { can } from '../../src/learning/lib/roles.js'
+import { can, canEditStage } from '../../src/learning/lib/roles.js'
 import { resourceCodeFor, takenResourceCodes } from '../_lib/lb-codes.js'
 import {
   LB_RESOURCE_KIND_SPECS, LB_SHARE_MODES, LB_STATUSES, canCreateKind, isResourceKind, type LbShareMode,
@@ -128,10 +129,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         .catch(() => [])
       const openBy = new Map<string, number>((openThreads as any[]).map((row) => [row.resourceId, row._count?._all || 0]))
 
+      // En qué va cada etapa, para decir en la tarjeta dónde está el recurso.
+      const stageRows = await lbStages()
+        .findMany({ where: { resourceId: { in: visibleRows.map((row: any) => row.id) } }, select: { resourceId: true, stage: true, status: true } })
+        .catch(() => [])
+      const progressBy = new Map<string, Record<string, string>>()
+      for (const row of stageRows as any[]) {
+        const key = stageKeyOfRow(row.stage)
+        if (!key || !isStageStatus(row.status)) continue
+        progressBy.set(row.resourceId, { ...(progressBy.get(row.resourceId) || {}), [key]: row.status })
+      }
+
       const resources = visibleRows.map((row: any) => ({
         ...summarize(row),
         role: roleByWorkspace.get(row.workspaceId),
         openComments: openBy.get(row.id) || 0,
+        progress: progressBy.get(row.id) || {},
       }))
 
       // Las carpetas solo tienen sentido dentro de un workspace concreto.
@@ -292,6 +305,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         planning: (await planningContextFor(resource.workspaceId, resource.folderId).catch(() => []))
           .map((row) => ({ folderId: row.folderId, name: row.name, type: row.type })),
       })
+    }
+
+    // El contenido y la pieza producida son de la etapa «Recurso producido»:
+    // los escriben el gestor y el diseñador gráfico (src/learning/lib/roles.ts).
+    const touchesProduced = op === 'restore' || (op === 'update' && (body.content !== undefined || body.final !== undefined))
+    if (touchesProduced && !canEditStage(check.role, 'producido')) {
+      return res.status(403).json({ ok: false, error: 'El recurso producido lo editan el gestor y el diseñador gráfico' })
     }
 
     if (op === 'update') {

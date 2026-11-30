@@ -184,7 +184,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       if (op === 'member-add') {
         const identifier = text(body.identifier, 200).toLowerCase()
-        const role = isLbRole(body.role) ? body.role : 'EDITOR'
+        const role = isLbRole(body.role) ? body.role : 'AUTHOR'
         if (!identifier) return res.status(400).json({ ok: false, error: 'Indica el usuario o su correo' })
         const user = await (prisma as any).adminUser.findFirst({
           where: { OR: [{ username: identifier }, { email: identifier }] },

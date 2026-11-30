@@ -24,7 +24,7 @@ import type { LbRouteContent } from './lib/route'
 import type { LbVideoContent } from './lib/video'
 import type { LbContent } from './lib/blocks'
 import type { LbDirectives } from './lib/directives'
-import { can, type LbRole } from './lib/roles'
+import { can, canEditStage, type LbRole } from './lib/roles'
 import { kindSpec, LB_STATUS_LABEL, type LbShareMode } from './lib/resources'
 import {
   learningApi, readAsDataUrl,
@@ -40,7 +40,8 @@ import { VideoEditor } from './editor/VideoEditor'
 import { CommentsPanel } from './CommentsPanel'
 import type { CommentRow, StagesPayload } from './lib/api'
 import { StagePanel } from './editor/StagePanel'
-import { LB_STAGE_KEYS, LB_STAGE_SPECS, stageOfAnchor, type LbDocStage, type LbStageKey } from './lib/stages'
+import { LB_STAGE_KEYS, LB_STAGE_SPECS, stageOfAnchor, type LbDocStage, type LbStageKey, type LbStageStatus } from './lib/stages'
+import { StageStatusBar } from './builder/StageStatusBar'
 import { BuilderHeader, type BuilderLayout } from './builder/BuilderHeader'
 import { StageBar, type StageStatus } from './builder/StageBar'
 import { AssistantColumn, type AiEntry } from './builder/AssistantColumn'
@@ -125,6 +126,10 @@ export function ResourceBuilder() {
   const timer = useRef<number | null>(null)
 
   const editable = can(role, 'resource.edit')
+  // El recurso producido —sus editores, la pieza final y el asistente— es del
+  // gestor y del diseñador gráfico; el autor y el diseñador instruccional
+  // escriben la Escritura y el Guion (src/learning/lib/roles.ts).
+  const editProduced = canEditStage(role, 'producido')
   const maySeeComments = can(role, 'comment.view')
 
   const loadComments = useCallback(async (id: string) => {
@@ -156,11 +161,14 @@ export function ResourceBuilder() {
       setPlanningContext(payload.planning ?? [])
       const kind = kindSpec(payload.resource.kind)
       const ready = kind.available !== false
-      if (!ready) setTab(kind.draftable && payload.resource.final && can(payload.role, 'resource.edit') ? 'final' : 'ficha')
+      // Cada rol abre el recurso por la etapa que le toca escribir.
+      const writesProduced = canEditStage(payload.role, 'producido')
+      if (!writesProduced && canEditStage(payload.role, 'guion')) setTab('documento')
+      else if (!ready) setTab(kind.draftable && payload.resource.final && writesProduced ? 'final' : 'ficha')
       // Un recurso ya producido se abre por lo producido: su pieza, lista para
       // verla y retocarla, y no por el editor de bloques que quedó detrás.
-      else if (can(payload.role, 'resource.edit') && payload.resource.final && familyOf(payload.resource.kind) !== 'mirror') setTab('final')
-      else if (!can(payload.role, 'resource.edit')) setTab(can(payload.role, 'comment.view') ? 'comentarios' : 'vista')
+      else if (writesProduced && payload.resource.final && familyOf(payload.resource.kind) !== 'mirror') setTab('final')
+      else if (!writesProduced) setTab(can(payload.role, 'comment.view') ? 'comentarios' : 'vista')
       if (can(payload.role, 'sources.manage')) {
         const sourcesPayload = await learningApi.sources.list(payload.resource.id)
         setSources(sourcesPayload.sources || [])
@@ -458,7 +466,7 @@ export function ResourceBuilder() {
   // El asistente escribe guiones de bloques; en los demás formatos todavía no ayuda.
   const onEditorStage = tab === 'guion' || tab === 'revision' || (tab === 'final' && !final)
   // El asistente escribe en el editor: en las demás etapas no tiene qué hacer.
-  const showChat = editable && kindReady && onEditorStage && aiWritesFor(resource.kind) && (desktop ? layout !== 'panel' : mobilePane === 'chat')
+  const showChat = editProduced && kindReady && onEditorStage && aiWritesFor(resource.kind) && (desktop ? layout !== 'panel' : mobilePane === 'chat')
   const showPanel = !showChat || (desktop ? layout !== 'chat' : mobilePane === 'panel')
   const toggleColumn = (column: 'chat' | 'panel') => {
     setLayout((prev) => {
@@ -472,15 +480,16 @@ export function ResourceBuilder() {
   const showsDoc = (stage: LbDocStage) => role !== 'GUEST' || (stageState(stage)?.docs.length || 0) > 0
   const T = (key: Tab, label: string, icon: LucideIcon): [Tab, string, LucideIcon] => [key, label, icon]
   const stageTabs: Record<LbStageKey, Array<[Tab, string, LucideIcon]>> = {
-    texto: showsDoc('TEXTO') ? [T('texto', 'Texto plano', FileText)] : [],
+    texto: showsDoc('TEXTO') ? [T('texto', 'Escritura', FileText)] : [],
     guion: showsDoc('GUION') ? [T('documento', 'Guion', FileText)] : [],
     producido: !kindReady
       ? [
           T('ficha', 'Ficha', FileText),
-          ...(draftable && editable ? [T('final', final ? 'Recurso producido' : 'Adjuntar la pieza producida', Package)] : []),
+          ...(draftable && editProduced ? [T('final', final ? 'Recurso producido' : 'Adjuntar la pieza producida', Package)] : []),
         ]
-      : !editable
-      ? []
+      // Quien no produce ve la pieza tal como va, para leerla y comentarla.
+      : !editProduced
+      ? (producible ? [T('vista', 'Vista previa', Eye)] : [])
       // La pieza importada no tiene pestaña aparte: su editor ya ES el paquete.
       : familyOf(resource.kind) === 'mirror'
       ? [T('guion', 'Recurso producido', Package), T('revision', 'Revisión', ShieldCheck)]
@@ -509,7 +518,15 @@ export function ResourceBuilder() {
     if (first) openTab(first[0])
   }
   /** Lo que dice cada etapa de sí misma en la barra: en qué va. */
+  /** En qué va cada etapa: lo que dice su documento o su pieza, y su estado en el flujo. */
   const stageStatus = (key: LbStageKey): StageStatus => {
+    const base = baseStageStatus(key)
+    const flow = stages?.progress?.[key]?.status
+    if (flow === 'APROBADA') return { ...base, text: `Aprobada · ${base.text}`, tone: 'live' }
+    if (flow === 'EN_REVISION') return { ...base, text: `En revisión · ${base.text}` }
+    return base
+  }
+  const baseStageStatus = (key: LbStageKey): StageStatus => {
     const spec = LB_STAGE_SPECS[key]
     if (spec.doc) {
       const state = stageState(spec.doc)
@@ -527,6 +544,17 @@ export function ResourceBuilder() {
       tone: published ? 'live' : delivered ? 'done' : 'idle',
       open: openThreads,
     }
+  }
+
+  const setStageStatus = async (key: LbStageKey, status: LbStageStatus) => {
+    setBusy('stage-status'); setError('')
+    try {
+      const payload = await learningApi.stages.setStatus(resource.id, key, status)
+      setStages(payload)
+      // Aprobar es dar paso: se abre la etapa siguiente.
+      const next = LB_STAGE_KEYS[LB_STAGE_KEYS.indexOf(key) + 1]
+      if (status === 'APROBADA' && next && stageTabs[next].length) openStage(next)
+    } catch (e: any) { setError(e.message) } finally { setBusy('') }
   }
 
   const visibleStages = LB_STAGE_KEYS.filter((key) => stageTabs[key].length > 0)
@@ -570,7 +598,7 @@ export function ResourceBuilder() {
 
       <StageBar stages={visibleStages} current={currentStage} statusOf={stageStatus} onOpen={openStage} />
 
-      {!desktop && editable && (
+      {!desktop && editProduced && (
         <div className="shrink-0 border-b border-slate-200 bg-white px-3 py-1.5">
           <Segmented
             className="w-full"
@@ -615,6 +643,16 @@ export function ResourceBuilder() {
                 <Tabs items={tabItems} value={tab} onChange={openTab} />
               </div>
             )}
+            {role !== 'GUEST' && stages && tab !== 'ficha' && (
+              <StageStatusBar
+                stage={currentStage}
+                progress={stages.progress?.[currentStage]}
+                role={role}
+                busy={busy === 'stage-status'}
+                onSet={(status) => void setStageStatus(currentStage, status)}
+                onOpenNext={openStage}
+              />
+            )}
 
             <div className="min-h-0 flex-1">
               {(tab === 'texto' || tab === 'documento') && (() => {
@@ -642,7 +680,7 @@ export function ResourceBuilder() {
                 que usan el API y el render, así que no hay forma de que el
                 editor y lo publicado dejen de corresponderse.
               */}
-              {tab === 'guion' && editable && kindReady && (() => {
+              {tab === 'guion' && editProduced && kindReady && (() => {
                 const shared = {
                   directives,
                   issues,
@@ -680,7 +718,7 @@ export function ResourceBuilder() {
                 }
               })()}
 
-              {tab === 'final' && editable && (kindReady || draftable) && familyOf(resource.kind) !== 'mirror' && (
+              {tab === 'final' && editProduced && (kindReady || draftable) && familyOf(resource.kind) !== 'mirror' && (
                 <FinalPanel
                   resourceId={resource.id}
                   final={final}

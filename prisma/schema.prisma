@@ -1223,6 +1223,10 @@ model LbStage {
   /// Token del enlace /revision/:token de esta etapa; se rota para revocarlo.
   reviewToken String    @unique
   publishedAt DateTime?
+  /// EN_CURSO | EN_REVISION | APROBADA (src/learning/lib/stages.ts)
+  status      String    @default("EN_CURSO")
+  statusAt    DateTime?
+  statusById  String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 

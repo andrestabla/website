@@ -7,31 +7,49 @@
  *
  * Esta tabla es la única fuente de verdad: la consulta la UI para pintar y el
  * API para autorizar, de modo que lo que no se ve tampoco se puede llamar.
+ *
+ * Dos capas. Las capacidades dicen qué puede hacer un rol en el workspace
+ * (crear, comentar, publicar, gobernar el equipo). La matriz de etapas dice
+ * en qué etapa del flujo de un recurso puede escribir: el autor y el
+ * diseñador instruccional en la Escritura y el Guion, el diseñador gráfico en
+ * el Recurso producido, el gestor en todas.
  */
 
-export const LB_ROLES = ['MANAGER', 'EDITOR', 'AUDITOR', 'GUEST'] as const
+export const LB_ROLES = ['MANAGER', 'AUTHOR', 'INSTRUCTIONAL', 'GRAPHIC', 'EDITOR', 'AUDITOR', 'GUEST'] as const
 export type LbRole = (typeof LB_ROLES)[number]
 
 export const LB_ROLE_LABEL: Record<LbRole, string> = {
   MANAGER: 'Gestor',
+  AUTHOR: 'Autor',
+  INSTRUCTIONAL: 'Diseñador instruccional',
+  GRAPHIC: 'Diseñador gráfico',
   EDITOR: 'Editor',
   AUDITOR: 'Auditor',
   GUEST: 'Invitado',
 }
 
 export const LB_ROLE_HINT: Record<LbRole, string> = {
-  MANAGER: 'Gobierna el workspace: equipo, directivas gráficas e instruccionales, fuentes de datos y todos los recursos.',
-  EDITOR: 'Crea y edita recursos, usa la IA, publica y exporta. No toca el equipo ni las directivas.',
+  MANAGER: 'Gobierna el workspace: equipo, directivas, carpetas y planeación, y escribe en todas las etapas de todos los recursos.',
+  AUTHOR: 'Planea los cursos y escribe los recursos: la Escritura y el Guion, con la IA. Comenta el resto.',
+  INSTRUCTIONAL: 'Asesor pedagógico: planea los cursos y adecúa los recursos en la Escritura y el Guion. Comenta el resto.',
+  GRAPHIC: 'Produce las piezas: edita el Recurso producido, a mano o con la IA. Comenta la Escritura y el Guion.',
+  EDITOR: 'Rol de antes de las etapas: crea y edita recursos en todas las etapas, usa la IA, publica y exporta. No toca el equipo ni las directivas.',
   AUDITOR: 'Revisa el recurso entero, publicado o en borrador, y comenta cualquier pieza: una lección, un bloque, un texto, una imagen, un interactivo. No edita nada.',
   GUEST: 'Solo consulta la metabiblioteca y abre los recursos publicados. No edita, no comenta, no exporta.',
 }
 
 export const LB_ROLE_STYLE: Record<LbRole, string> = {
   MANAGER: 'border-lb-accent-200 bg-lb-accent-50 text-lb-accent-700',
+  AUTHOR: 'border-teal-200 bg-teal-50 text-teal-700',
+  INSTRUCTIONAL: 'border-violet-200 bg-violet-50 text-violet-700',
+  GRAPHIC: 'border-pink-200 bg-pink-50 text-pink-700',
   EDITOR: 'border-sky-200 bg-sky-50 text-sky-700',
   AUDITOR: 'border-amber-200 bg-amber-50 text-amber-700',
   GUEST: 'border-slate-200 bg-slate-100 text-slate-600',
 }
+
+/** El orden en que se ofrecen al invitar a alguien: de más a menos alcance. */
+export const LB_ROLE_ORDER: LbRole[] = ['MANAGER', 'AUTHOR', 'INSTRUCTIONAL', 'GRAPHIC', 'AUDITOR', 'GUEST', 'EDITOR']
 
 export const LB_CAPABILITIES = [
   /** Ver la metabiblioteca del workspace. */
@@ -106,6 +124,31 @@ const EDITOR_CAPS: LbCapability[] = [
   'planning.manage',
 ]
 
+/**
+ * Autor y diseñador instruccional: crean recursos, planean y escriben las
+ * etapas de documento. No publican ni comparten: eso es de la entrega.
+ */
+const WRITER_CAPS: LbCapability[] = [
+  ...AUDITOR_CAPS,
+  'comment.resolve',
+  'resource.create',
+  'resource.edit',
+  'resource.export',
+  'ai.use',
+  'sources.manage',
+  'planning.manage',
+]
+
+/** Diseñador gráfico: produce la pieza. No crea recursos ni planea. */
+const GRAPHIC_CAPS: LbCapability[] = [
+  ...AUDITOR_CAPS,
+  'comment.resolve',
+  'resource.edit',
+  'resource.export',
+  'ai.use',
+  'sources.manage',
+]
+
 const MANAGER_CAPS: LbCapability[] = [
   ...EDITOR_CAPS,
   'comment.moderate',
@@ -121,8 +164,42 @@ const MANAGER_CAPS: LbCapability[] = [
 const BY_ROLE: Record<LbRole, LbCapability[]> = {
   GUEST: GUEST_CAPS,
   AUDITOR: AUDITOR_CAPS,
+  AUTHOR: WRITER_CAPS,
+  INSTRUCTIONAL: WRITER_CAPS,
+  GRAPHIC: GRAPHIC_CAPS,
   EDITOR: EDITOR_CAPS,
   MANAGER: MANAGER_CAPS,
+}
+
+// ── Etapas ───────────────────────────────────────────────────────────────────
+
+/** Las cuatro etapas del flujo de un recurso (las mismas de stages.ts). */
+export type LbFlowStage = 'texto' | 'guion' | 'producido' | 'entregado'
+
+/**
+ * Quién escribe en cada etapa. El resto de los miembros la comenta (si tiene
+ * 'comment.create'); quien llega por el enlace de revisión, también.
+ */
+export const LB_STAGE_WRITERS: Record<LbFlowStage, LbRole[]> = {
+  texto: ['MANAGER', 'AUTHOR', 'INSTRUCTIONAL', 'EDITOR'],
+  guion: ['MANAGER', 'AUTHOR', 'INSTRUCTIONAL', 'EDITOR'],
+  producido: ['MANAGER', 'GRAPHIC', 'EDITOR'],
+  entregado: ['MANAGER', 'EDITOR'],
+}
+
+/** ¿Puede este rol escribir en esta etapa? */
+export function canEditStage(role: LbRole | null | undefined, stage: LbFlowStage): boolean {
+  return !!role && LB_STAGE_WRITERS[stage].includes(role)
+}
+
+/** Dar una etapa por aprobada es del gestor (y del editor, que tenía todo). */
+export function canApproveStage(role: LbRole | null | undefined): boolean {
+  return role === 'MANAGER' || role === 'EDITOR'
+}
+
+/** Las etapas en las que escribe un rol, para decirlo junto a su nombre. */
+export function stagesOf(role: LbRole): LbFlowStage[] {
+  return (Object.keys(LB_STAGE_WRITERS) as LbFlowStage[]).filter((stage) => LB_STAGE_WRITERS[stage].includes(role))
 }
 
 export function isLbRole(value: unknown): value is LbRole {

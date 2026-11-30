@@ -45,8 +45,8 @@ export const LB_STAGE_SPECS: Record<LbStageKey, LbStageSpec> = {
   texto: {
     key: 'texto',
     n: 1,
-    label: 'Texto plano',
-    hint: 'El contenido temático: temas, ejemplos y explicaciones de los que salen las lecturas, los OVA, los videos y las infografías.',
+    label: 'Escritura',
+    hint: 'El contenido del recurso o la actividad: temas, ejemplos y explicaciones, a partir de la planeación. La escriben el autor y el diseñador instruccional.',
     doc: 'TEXTO',
     optional: true,
   },
@@ -54,14 +54,14 @@ export const LB_STAGE_SPECS: Record<LbStageKey, LbStageSpec> = {
     key: 'guion',
     n: 2,
     label: 'Guion',
-    hint: 'El documento que dice cómo será la pieza: en Word, o en PowerPoint por pantallas.',
+    hint: 'La adecuación instruccional, narrativa y didáctica: cómo será la pieza, en Word o en PowerPoint por pantallas.',
     doc: 'GUION',
   },
   producido: {
     key: 'producido',
     n: 3,
     label: 'Recurso producido',
-    hint: 'La versión editable del recurso en línea.',
+    hint: 'La pieza ya producida, editable en línea a mano o con la IA. La trabaja el diseñador gráfico.',
   },
   entregado: {
     key: 'entregado',
@@ -72,7 +72,7 @@ export const LB_STAGE_SPECS: Record<LbStageKey, LbStageSpec> = {
 }
 
 export const LB_DOC_STAGE_LABEL: Record<LbDocStage, string> = {
-  TEXTO: 'Texto plano',
+  TEXTO: 'Escritura',
   GUION: 'Guion',
 }
 
@@ -125,4 +125,50 @@ export type LbStageState = {
   /** null para quien no puede compartir. */
   reviewToken: string | null
   docs: LbStageDocRow[]
+}
+
+// ── Estado de cada etapa ─────────────────────────────────────────────────────
+// Cada etapa dice en qué va: en curso mientras se trabaja, en revisión cuando
+// se pide a otros que la miren, aprobada cuando el gestor la da por buena. Al
+// aprobarla, el flujo pasa a la siguiente y a quien le toca.
+
+export const LB_STAGE_STATUSES = ['EN_CURSO', 'EN_REVISION', 'APROBADA'] as const
+export type LbStageStatus = (typeof LB_STAGE_STATUSES)[number]
+
+export function isStageStatus(value: unknown): value is LbStageStatus {
+  return typeof value === 'string' && (LB_STAGE_STATUSES as readonly string[]).includes(value)
+}
+
+export const LB_STAGE_STATUS_LABEL: Record<LbStageStatus, string> = {
+  EN_CURSO: 'En curso',
+  EN_REVISION: 'En revisión',
+  APROBADA: 'Aprobada',
+}
+
+/** La fila de LbStage que guarda el estado de cada etapa. */
+export const LB_STAGE_ROW: Record<LbStageKey, string> = {
+  texto: 'TEXTO',
+  guion: 'GUION',
+  producido: 'PRODUCIDO',
+  entregado: 'ENTREGADO',
+}
+
+export function stageKeyOfRow(row: unknown): LbStageKey | null {
+  const found = (Object.keys(LB_STAGE_ROW) as LbStageKey[]).find((key) => LB_STAGE_ROW[key] === row)
+  return found ?? null
+}
+
+export type LbStageProgress = {
+  status: LbStageStatus
+  statusAt: string | null
+  statusByName: string | null
+}
+
+/** La etapa en la que va un recurso: la primera que no está aprobada. */
+export function currentFlowStage(statuses: Partial<Record<LbStageKey, LbStageStatus>>, skipTexto = false): LbStageKey {
+  for (const key of LB_STAGE_KEYS) {
+    if (key === 'texto' && skipTexto && !statuses.texto) continue
+    if (statuses[key] !== 'APROBADA') return key
+  }
+  return 'entregado'
 }

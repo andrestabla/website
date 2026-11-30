@@ -26,8 +26,13 @@ import {
   LbStageError, ensureStage, ingestStageDoc, lbStageDocs, lbStages, removeStageFiles, stageCommentTally,
   stageDocAt, stagePage, stageStates,
 } from '../_lib/lb-stages.js'
-import { can } from '../../src/learning/lib/roles.js'
-import { LB_DOC_STAGE_LABEL, isDocStage, stageAnchor } from '../../src/learning/lib/stages.js'
+import { can, canApproveStage, canEditStage } from '../../src/learning/lib/roles.js'
+import { lbStages as stageRows } from '../_lib/lb-stages.js'
+import { usersByIds } from '../_lib/lb-store.js'
+import {
+  LB_DOC_STAGE_LABEL, LB_STAGE_KEYS, LB_STAGE_ROW, LB_STAGE_SPECS, LB_STAGE_STATUS_LABEL, isDocStage, isStageStatus, stageAnchor, stageKeyOfRow,
+  type LbStageKey,
+} from '../../src/learning/lib/stages.js'
 
 type VercelRequest = any
 type VercelResponse = any
@@ -108,25 +113,74 @@ async function api(req: VercelRequest, res: VercelResponse) {
   if (!loaded) return res.status(404).json({ ok: false, error: 'Recurso no encontrado' })
   const { resource, workspace } = loaded
 
-  const capability = op === 'list' ? 'resource.view' : op === 'publish' ? 'resource.share' : 'resource.edit'
-  const check = await guard(req, resource.workspaceId, capability as any, gate.session)
+  // Leer es de todos; escribir en una etapa es de quien la tiene en la matriz
+  // de roles (src/learning/lib/roles.ts), y se mira más abajo, por etapa.
+  const check = await guard(req, resource.workspaceId, 'resource.view', gate.session)
   if (!check.ok) return denied(res, check)
 
+  /** El estado de las cuatro etapas, con quién lo puso. */
+  const progress = async () => {
+    const rows = await stageRows().findMany({ where: { resourceId }, select: { stage: true, status: true, statusAt: true, statusById: true } })
+    const names = await usersByIds(rows.map((row: any) => row.statusById).filter(Boolean))
+    const out: Record<string, { status: string; statusAt: string | null; statusByName: string | null }> = {}
+    for (const key of LB_STAGE_KEYS) {
+      const row = rows.find((candidate: any) => stageKeyOfRow(candidate.stage) === key)
+      out[key] = {
+        status: isStageStatus(row?.status) ? row.status : 'EN_CURSO',
+        statusAt: row?.statusAt ?? null,
+        statusByName: row?.statusById ? names.get(row.statusById)?.displayName ?? null : null,
+      }
+    }
+    return out
+  }
+
   const respond = async () => {
-    const states = await stageStates(resourceId, { withToken: can(check.role, 'resource.share') })
+    // El enlace de revisión de la Escritura y el Guion lo comparte quien escribe en ellas.
+    const states = await stageStates(resourceId, { withToken: can(check.role, 'resource.share') || canEditStage(check.role, 'texto') })
     const tally = await stageCommentTally(resourceId)
     return res.status(200).json({
       ok: true,
       // El invitado no ve lo que aún no se publicó: ni el documento ni que existe.
       stages: states.map((state) => (check.role === 'GUEST' && !state.published ? { ...state, docs: [] } : state)),
       comments: tally,
+      progress: await progress(),
     })
   }
 
   if (op === 'list') return respond()
 
+  // ── El estado de una etapa: en curso, en revisión, aprobada ──
+  if (op === 'status') {
+    const key = String(body.stage || '').toLowerCase() as LbStageKey
+    if (!LB_STAGE_KEYS.includes(key)) return res.status(400).json({ ok: false, error: 'Etapa desconocida' })
+    if (!isStageStatus(body.status)) return res.status(400).json({ ok: false, error: 'Estado desconocido' })
+    const current = (await progress())[key].status
+    // Aprobar, o retirar una aprobación, es del gestor; moverla entre «en curso»
+    // y «en revisión», de quien escribe en ella.
+    const touchesApproval = body.status === 'APROBADA' || current === 'APROBADA'
+    if (touchesApproval ? !canApproveStage(check.role) : !canEditStage(check.role, key)) {
+      return res.status(403).json({
+        ok: false,
+        error: touchesApproval
+          ? 'Aprobar una etapa es del gestor del workspace'
+          : `Tu rol no escribe en la etapa «${LB_STAGE_SPECS[key].label}»`,
+      })
+    }
+    const row = await ensureStage(resourceId, LB_STAGE_ROW[key] as any)
+    await stageRows().update({
+      where: { id: row.id },
+      data: { status: body.status, statusAt: new Date(), statusById: check.session.userId },
+    })
+    console.info(`[lb] ${resource.code}: ${LB_STAGE_SPECS[key].label} → ${LB_STAGE_STATUS_LABEL[body.status]}`)
+    return respond()
+  }
+
   const stage = String(body.stage || '').toUpperCase()
   if (!isDocStage(stage)) return res.status(400).json({ ok: false, error: 'Etapa desconocida' })
+  const stageKey = stageKeyOfRow(stage) as LbStageKey
+  if (!canEditStage(check.role, stageKey)) {
+    return res.status(403).json({ ok: false, error: `Tu rol no escribe en la etapa «${LB_DOC_STAGE_LABEL[stage]}»` })
+  }
 
   if (op === 'publish') {
     if (resource.status === 'ARCHIVED') {
