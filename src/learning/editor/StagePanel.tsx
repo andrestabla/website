@@ -176,13 +176,13 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
           <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-slate-100 text-slate-400">
             <FileText size={24} />
           </div>
-          <div className="text-[11px] font-black uppercase tracking-[0.16em] text-indigo-600">
+          <div className="text-lb-2xs font-black uppercase tracking-[0.16em] text-lb-accent-600">
             Etapa {spec.n}{spec.optional ? ' · opcional' : ''}
           </div>
-          <h3 className="mt-1 text-[17px] font-black tracking-tight">{spec.label}</h3>
-          <p className="mt-2 text-[13.5px] leading-relaxed text-slate-500">{spec.hint}</p>
+          <h3 className="mt-1 text-lb-lg font-black tracking-tight">{spec.label}</h3>
+          <p className="mt-2 text-lb-base leading-relaxed text-slate-500">{spec.hint}</p>
           {spec.optional && (
-            <p className="mt-2 text-[12.5px] leading-relaxed text-slate-400">
+            <p className="mt-2 text-lb-sm leading-relaxed text-slate-400">
               No todos los recursos la tienen: aplica cuando hubo una primera fase de escritura del contenido. Si este
               recurso empezó en el guion, déjala vacía.
             </p>
@@ -192,17 +192,17 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
               <button
                 onClick={() => fileRef.current?.click()}
                 disabled={!!uploading}
-                className="mt-5 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-[13.5px] font-bold text-white hover:bg-indigo-500 disabled:opacity-60"
+                className="mt-5 inline-flex items-center gap-2 rounded-xl bg-lb-accent-600 px-4 py-2.5 text-lb-base font-bold text-white hover:bg-lb-accent-500 disabled:opacity-60"
               >
                 {uploading ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />}
                 {uploading || 'Subir el documento'}
               </button>
-              <p className="mt-3 text-[11.5px] text-slate-400">{formatsLabel}. Hasta {MAX_DOC_MB} MB.</p>
+              <p className="mt-3 text-lb-xs text-slate-400">{formatsLabel}. Hasta {MAX_DOC_MB} MB.</p>
             </>
           ) : (
-            <p className="mt-4 text-[12.5px] font-semibold text-slate-400">Todavía no se ha subido.</p>
+            <p className="mt-4 text-lb-sm font-semibold text-slate-400">Todavía no se ha subido.</p>
           )}
-          {error && <p className="mt-3 text-[12.5px] font-semibold text-rose-600">{error}</p>}
+          {error && <p className="mt-3 text-lb-sm font-semibold text-rose-600">{error}</p>}
         </div>
       </div>
     )
@@ -215,13 +215,13 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
   const renderComment = (row: CommentRow) => (
     <div>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-        <span className="text-[12.5px] font-bold text-slate-800">{row.authorName || 'Sin nombre'}</span>
+        <span className="text-lb-sm font-bold text-slate-800">{row.authorName || 'Sin nombre'}</span>
         {row.guest && (
-          <span className="inline-flex items-center gap-1 rounded bg-sky-50 px-1.5 py-px text-[10.5px] font-semibold text-sky-700" title={row.guest.email}>
+          <span className="inline-flex items-center gap-1 rounded bg-sky-50 px-1.5 py-px text-lb-2xs font-semibold text-sky-700" title={row.guest.email}>
             <UserRound size={10} /> {row.guest.org || 'Revisión externa'}
           </span>
         )}
-        <span className="text-[11px] text-slate-400">{timeAgo(row.createdAt)}</span>
+        <span className="text-lb-2xs text-slate-400">{timeAgo(row.createdAt)}</span>
         <div className="flex-1" />
         {row.canDelete && (
           <button onClick={() => remove(row)} className="text-slate-300 hover:text-rose-600" aria-label="Borrar comentario">
@@ -229,7 +229,7 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
           </button>
         )}
       </div>
-      <p className="mt-1 whitespace-pre-wrap text-[13.5px] leading-relaxed text-slate-700">{row.body}</p>
+      <p className="mt-1 whitespace-pre-wrap text-lb-base leading-relaxed text-slate-700">{row.body}</p>
     </div>
   )
 
@@ -242,8 +242,8 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <DocIcon size={16} className="shrink-0 text-slate-400" />
           <div className="min-w-0 flex-1">
-            <div className="truncate text-[13.5px] font-bold text-slate-800" title={doc.fileName}>{doc.fileName}</div>
-            <div className="truncate text-[11.5px] text-slate-400">
+            <div className="truncate text-lb-base font-bold text-slate-800" title={doc.fileName}>{doc.fileName}</div>
+            <div className="truncate text-lb-xs text-slate-400">
               {[unitLabel, `${(doc.bytes / 1024 / 1024).toFixed(1)} MB`, `subido ${timeAgo(doc.createdAt)}`, doc.createdByName ? `por ${doc.createdByName}` : '']
                 .filter(Boolean).join(' · ')}
             </div>
@@ -253,16 +253,16 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
               value={doc.version}
               onChange={(event) => setViewing(Number(event.target.value) === live.version ? 0 : Number(event.target.value))}
               aria-label="Versión del documento"
-              className={`rounded-lg border px-2.5 py-1.5 text-[12.5px] font-bold ${isLive ? 'border-slate-300 text-slate-700' : 'border-amber-400 bg-amber-50 text-amber-900'}`}
+              className={`rounded-lg border px-2.5 py-1.5 text-lb-sm font-bold ${isLive ? 'border-slate-300 text-slate-700' : 'border-amber-400 bg-amber-50 text-amber-900'}`}
             >
               {docs.map((row) => <option key={row.version} value={row.version}>V{row.version}{row.live ? ' · vigente' : ''}</option>)}
             </select>
           ) : (
-            <span className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[12.5px] font-bold text-slate-600">V{doc.version}</span>
+            <span className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-lb-sm font-bold text-slate-600">V{doc.version}</span>
           )}
           <a
             href={learningApi.stages.downloadUrl(resourceId, stage, doc.version)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-[12.5px] font-semibold text-slate-600 hover:bg-slate-100"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-lb-sm font-semibold text-slate-600 hover:bg-slate-100"
           >
             <Download size={13} /> Original
           </a>
@@ -270,7 +270,7 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
             <button
               onClick={() => fileRef.current?.click()}
               disabled={!!uploading}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-[12.5px] font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-lb-sm font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-60"
             >
               {uploading ? <Loader2 size={13} className="animate-spin" /> : <RotateCcw size={13} />} {uploading || 'Nueva versión'}
             </button>
@@ -281,7 +281,7 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
               target="_blank"
               rel="noreferrer"
               title="Abre el documento para señalar el párrafo, la celda o la caja exacta que quieres comentar"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-[12.5px] font-bold text-white hover:bg-indigo-500"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-lb-accent-600 px-3 py-1.5 text-lb-sm font-bold text-white hover:bg-lb-accent-500"
             >
               <Crosshair size={13} /> Señalar y comentar
             </a>
@@ -296,7 +296,7 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
         {mayShare && !archived && (
           <div className={`flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 ${state?.published ? 'border-emerald-200 bg-emerald-50/60' : 'border-slate-200 bg-slate-50'}`}>
             <Globe size={14} className={state?.published ? 'text-emerald-600' : 'text-slate-400'} />
-            <label className="inline-flex items-center gap-2 text-[12.5px] font-bold text-slate-700">
+            <label className="inline-flex items-center gap-2 text-lb-sm font-bold text-slate-700">
               <input
                 type="checkbox"
                 checked={!!state?.published}
@@ -308,27 +308,27 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
             </label>
             {state?.published && reviewUrl ? (
               <>
-                <code className="min-w-0 flex-1 truncate rounded-lg bg-white px-2.5 py-1 text-[12px] text-slate-600">{reviewUrl}</code>
+                <code className="min-w-0 flex-1 truncate rounded-lg bg-white px-2.5 py-1 text-lb-xs text-slate-600">{reviewUrl}</code>
                 <button
                   onClick={() => { void navigator.clipboard.writeText(reviewUrl); setCopied(true); window.setTimeout(() => setCopied(false), 1600) }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[12px] font-semibold text-slate-600 hover:bg-slate-100"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-lb-xs font-semibold text-slate-600 hover:bg-slate-100"
                 >
                   {copied ? <CheckCircle2 size={13} className="text-emerald-600" /> : <Copy size={13} />} Copiar
                 </button>
-                <a href={reviewUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[12px] font-semibold text-slate-600 hover:bg-slate-100">
+                <a href={reviewUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-lb-xs font-semibold text-slate-600 hover:bg-slate-100">
                   <ExternalLink size={13} /> Abrir
                 </a>
                 <button
                   onClick={() => setPublished(true, true)}
                   disabled={busy === 'publish'}
                   title="El enlace anterior deja de funcionar"
-                  className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-slate-500 hover:text-slate-800 hover:underline"
+                  className="inline-flex items-center gap-1 text-lb-xs font-semibold text-slate-500 hover:text-slate-800 hover:underline"
                 >
                   <RefreshCw size={11} /> Generar otro
                 </button>
               </>
             ) : (
-              <span className="min-w-0 flex-1 text-[12px] leading-snug text-slate-500">
+              <span className="min-w-0 flex-1 text-lb-xs leading-snug text-slate-500">
                 Abre un enlace propio de {spec.label.toLowerCase()}: quien lo recibe se identifica, lo lee y comenta sobre él.
                 Es distinto del enlace del recurso, que lleva siempre a la pieza final.
               </span>
@@ -337,20 +337,20 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
         )}
 
         {!isLive && (
-          <div className="rounded-lg bg-amber-100 px-3 py-1.5 text-[12.5px] font-semibold text-amber-900">
+          <div className="rounded-lg bg-amber-100 px-3 py-1.5 text-lb-sm font-semibold text-amber-900">
             Estás viendo la V{doc.version}, una versión anterior, con sus comentarios.{' '}
             <button onClick={() => setViewing(0)} className="underline">Ir a la V{live.version}</button>
           </div>
         )}
         {isLive && doc.notes && docs.length > 1 && (
-          <div className="rounded-lg bg-indigo-50 px-3 py-1.5 text-[12.5px] text-indigo-900"><b>Novedades de la V{doc.version}:</b> {doc.notes}</div>
+          <div className="rounded-lg bg-lb-accent-50 px-3 py-1.5 text-lb-sm text-lb-accent-900"><b>Novedades de la V{doc.version}:</b> {doc.notes}</div>
         )}
         {doc.warnings.length > 0 && (
-          <div className="rounded-lg bg-amber-50 px-3 py-1.5 text-[12px] leading-snug text-amber-800">
+          <div className="rounded-lg bg-amber-50 px-3 py-1.5 text-lb-xs leading-snug text-amber-800">
             {doc.warnings.join(' ')} El original se descarga completo.
           </div>
         )}
-        {error && <div className="rounded-lg bg-rose-50 px-3 py-1.5 text-[12.5px] font-semibold text-rose-700">{error}</div>}
+        {error && <div className="rounded-lg bg-rose-50 px-3 py-1.5 text-lb-sm font-semibold text-rose-700">{error}</div>}
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
@@ -365,11 +365,11 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
           <aside className="flex max-h-[50vh] w-full shrink-0 flex-col border-t border-slate-200 bg-white [overflow-wrap:anywhere] lg:max-h-none lg:w-[360px] lg:border-l lg:border-t-0">
             <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2">
               <MessageSquare size={14} className="text-slate-400" />
-              <span className="text-[12.5px] font-bold text-slate-700">Comentarios de la V{doc.version}</span>
+              <span className="text-lb-sm font-bold text-slate-700">Comentarios de la V{doc.version}</span>
               <div className="flex-1" />
               <button
                 onClick={() => setOnlyOpen((value) => !value)}
-                className={`rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold ${onlyOpen ? 'border-amber-500 bg-amber-500 text-white' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+                className={`rounded-full border px-2.5 py-0.5 text-lb-xs font-semibold ${onlyOpen ? 'border-amber-500 bg-amber-500 text-white' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}
               >
                 {openHere} abierto(s)
               </button>
@@ -377,7 +377,7 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
 
             <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
               {shown.length === 0 && (
-                <div className="rounded-xl border border-dashed border-slate-300 p-5 text-center text-[12.5px] leading-relaxed text-slate-400">
+                <div className="rounded-xl border border-dashed border-slate-300 p-5 text-center text-lb-sm leading-relaxed text-slate-400">
                   {onlyOpen ? 'No queda ningún hilo abierto en esta versión.' : (
                     <>Nadie ha comentado esta versión. Con <b className="text-slate-600">Señalar y comentar</b> se marca el punto exacto del documento.</>
                   )}
@@ -385,7 +385,7 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
               )}
               {shown.map((root) => (
                 <div key={root.id} className={`rounded-xl border p-3 ${root.status === 'RESOLVED' ? 'border-emerald-200 bg-emerald-50/40' : 'border-slate-200'}`}>
-                  <div className="mb-1.5 flex items-start gap-2 text-[11.5px] leading-snug text-slate-500">
+                  <div className="mb-1.5 flex items-start gap-2 text-lb-xs leading-snug text-slate-500">
                     <span className="min-w-0 flex-1">
                       <span className="font-semibold text-slate-700">{root.target ? describeTarget(root.target) : 'Comentario general'}</span>
                       {root.target?.section && <span> · {root.target.section}</span>}
@@ -394,14 +394,14 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
                       <button
                         onClick={() => resolve(root)}
                         disabled={busy === root.id}
-                        className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-lb-2xs font-bold ${
                           root.status === 'RESOLVED' ? 'border-emerald-300 text-emerald-700 hover:bg-emerald-100' : 'border-slate-300 text-slate-600 hover:bg-slate-100'
                         }`}
                       >
                         <CheckCircle2 size={11} /> {root.status === 'RESOLVED' ? 'Atendido · reabrir' : 'Dar por atendido'}
                       </button>
                     ) : root.status === 'RESOLVED' ? (
-                      <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-bold text-emerald-700"><CheckCircle2 size={11} /> Atendido</span>
+                      <span className="inline-flex shrink-0 items-center gap-1 text-lb-2xs font-bold text-emerald-700"><CheckCircle2 size={11} /> Atendido</span>
                     ) : null}
                   </div>
                   {renderComment(root)}
@@ -418,12 +418,12 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
                         onChange={(event) => setReplies((prev) => ({ ...prev, [root.id]: event.target.value }))}
                         onKeyDown={(event) => { if (event.key === 'Enter') void comment(root.id, replies[root.id] || '', root.id) }}
                         placeholder="Responder…"
-                        className="min-w-0 flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[12.5px]"
+                        className="min-w-0 flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-lb-sm"
                       />
                       <button
                         onClick={() => comment(root.id, replies[root.id] || '', root.id)}
                         disabled={busy === root.id || !(replies[root.id] || '').trim()}
-                        className="rounded-lg bg-slate-800 px-2.5 py-1.5 text-[12px] font-bold text-white disabled:opacity-40"
+                        className="rounded-lg bg-slate-800 px-2.5 py-1.5 text-lb-xs font-bold text-white disabled:opacity-40"
                       >
                         Enviar
                       </button>
@@ -441,12 +441,12 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
                   onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void comment('general', general) }}
                   rows={2}
                   placeholder={`Comentario general sobre ${spec.label.toLowerCase()}…`}
-                  className="w-full resize-none rounded-lg border border-slate-300 px-2.5 py-1.5 text-[13px] focus:border-indigo-500 focus:outline-none"
+                  className="w-full resize-none rounded-lg border border-slate-300 px-2.5 py-1.5 text-lb-sm focus:border-lb-accent-500 focus:outline-none"
                 />
                 <button
                   onClick={() => comment('general', general)}
                   disabled={busy === 'general' || !general.trim()}
-                  className="mt-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-[12.5px] font-bold text-white disabled:opacity-40"
+                  className="mt-1.5 rounded-lg bg-lb-accent-600 px-3 py-1.5 text-lb-sm font-bold text-white disabled:opacity-40"
                 >
                   Comentar
                 </button>

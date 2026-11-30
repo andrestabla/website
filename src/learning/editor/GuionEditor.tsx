@@ -44,7 +44,7 @@ const ITEM_FIELD_LABEL: Record<string, string> = {
   back: 'Reverso',
 }
 
-const inputCls = 'w-full rounded-lg border border-slate-300 px-3 py-2 text-[14px] focus:border-indigo-500 focus:outline-none'
+const inputCls = 'w-full rounded-lg border border-slate-300 px-3 py-2 text-lb-base focus:border-lb-accent-500 focus:outline-none'
 const areaCls = `${inputCls} leading-relaxed`
 
 function emptyBlock(type: LbBlockType): LbBlock {
@@ -155,13 +155,13 @@ export function GuionEditor({
       <aside className="border-b border-slate-200 bg-slate-50 p-3 md:border-b-0 md:border-r">
         <button
           onClick={() => setSelected('cover')}
-          className={`mb-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] font-semibold ${
-            selected === 'cover' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-white'
+          className={`mb-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-lb-sm font-semibold ${
+            selected === 'cover' ? 'bg-lb-accent-600 text-white' : 'text-slate-600 hover:bg-white'
           }`}
         >
           <ImageIcon size={14} /> Portada
         </button>
-        <div className="mb-1 mt-3 px-3 text-[10.5px] font-black uppercase tracking-[0.14em] text-slate-400">
+        <div className="mb-1 mt-3 px-3 text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-400">
           {instructional.lessonLabel}es
         </div>
         {content.lessons.map((row, index) => {
@@ -170,11 +170,11 @@ export function GuionEditor({
             <div key={row.id} className="group flex items-center gap-1">
               <button
                 onClick={() => setSelected(row.id)}
-                className={`flex min-w-0 flex-1 items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] ${
-                  selected === row.id ? 'bg-indigo-600 font-semibold text-white' : 'text-slate-600 hover:bg-white'
+                className={`flex min-w-0 flex-1 items-center gap-2 rounded-lg px-3 py-2 text-left text-lb-sm ${
+                  selected === row.id ? 'bg-lb-accent-600 font-semibold text-white' : 'text-slate-600 hover:bg-white'
                 }`}
               >
-                <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[10.5px] font-bold ${
+                <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-lb-2xs font-bold ${
                   selected === row.id ? 'bg-white/20' : 'bg-slate-200 text-slate-500'
                 }`}>{index + 1}</span>
                 <span className="truncate">{row.title}</span>
@@ -201,7 +201,7 @@ export function GuionEditor({
         })}
         <button
           onClick={addLesson}
-          className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-slate-300 px-3 py-2 text-[12.5px] font-semibold text-slate-500 hover:bg-white"
+          className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-slate-300 px-3 py-2 text-lb-sm font-semibold text-slate-500 hover:bg-white"
         >
           <Plus size={13} /> Añadir {instructional.lessonLabel.toLowerCase()}
         </button>
@@ -212,15 +212,15 @@ export function GuionEditor({
         {selected === 'cover' ? (
           <CoverEditor content={content} instructional={instructional} onChange={onChange} />
         ) : !lesson ? (
-          <div className="grid h-40 place-items-center text-[13px] text-slate-400">Elige una lección.</div>
+          <div className="grid h-40 place-items-center text-lb-sm text-slate-400">Elige una lección.</div>
         ) : (
           <>
             <div className="mb-5 grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
-              <label className="text-[13px]">
+              <label className="text-lb-sm">
                 <span className="mb-1 block font-semibold text-slate-600">Título de la {instructional.lessonLabel.toLowerCase()}</span>
                 <input value={lesson.title} onChange={(e) => patchLesson(lesson.id, { title: e.target.value })} className={inputCls} />
               </label>
-              <label className="text-[13px]">
+              <label className="text-lb-sm">
                 <span className="mb-1 block font-semibold text-slate-600">Sección que cubre</span>
                 <select
                   value={lesson.sectionKey || ''}
@@ -262,22 +262,22 @@ export function GuionEditor({
 
             <div className="mt-4">
               {palette ? (
-                <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
+                <div className="rounded-xl border border-lb-accent-200 bg-lb-accent-50/40 p-4">
                   <div className="mb-3 flex items-center justify-between">
-                    <span className="text-[11px] font-black uppercase tracking-[0.14em] text-indigo-600">Bloques de este cliente</span>
-                    <button onClick={() => setPalette(false)} className="text-[12.5px] font-semibold text-slate-500 hover:text-slate-800">Cerrar</button>
+                    <span className="text-lb-2xs font-black uppercase tracking-[0.14em] text-lb-accent-600">Bloques de este cliente</span>
+                    <button onClick={() => setPalette(false)} className="text-lb-sm font-semibold text-slate-500 hover:text-slate-800">Cerrar</button>
                   </div>
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     {Object.entries(paletteByGroup).map(([group, types]) => (
                       <div key={group}>
-                        <div className="mb-1.5 text-[10.5px] font-bold uppercase tracking-wide text-slate-400">{GROUP_LABEL[group]}</div>
+                        <div className="mb-1.5 text-lb-2xs font-bold uppercase tracking-wide text-slate-400">{GROUP_LABEL[group]}</div>
                         <div className="space-y-1">
                           {types.map((type) => (
                             <button
                               key={type}
                               onClick={() => addBlock(type)}
                               title={LB_BLOCK_SPECS[type].hint}
-                              className="block w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-left text-[13px] font-semibold text-slate-700 hover:border-indigo-400 hover:text-indigo-600"
+                              className="block w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-left text-lb-sm font-semibold text-slate-700 hover:border-lb-accent-400 hover:text-lb-accent-600"
                             >
                               {LB_BLOCK_SPECS[type].label}
                             </button>
@@ -290,7 +290,7 @@ export function GuionEditor({
               ) : (
                 <button
                   onClick={() => setPalette(true)}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 px-3 py-3 text-[13px] font-semibold text-slate-500 hover:border-indigo-400 hover:text-indigo-600"
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 px-3 py-3 text-lb-sm font-semibold text-slate-500 hover:border-lb-accent-400 hover:text-lb-accent-600"
                 >
                   <Plus size={15} /> Añadir bloque
                 </button>
@@ -318,26 +318,26 @@ function CoverEditor({
 
   return (
     <div className="max-w-2xl space-y-4">
-      <h3 className="text-[15px] font-black tracking-tight">Portada</h3>
-      <label className="block text-[13px]">
+      <h3 className="text-lb-lg font-black tracking-tight">Portada</h3>
+      <label className="block text-lb-sm">
         <span className="mb-1 block font-semibold text-slate-600">Antetítulo</span>
         <input value={cover.kicker || ''} onChange={(e) => patch({ kicker: e.target.value })} className={inputCls} placeholder="Nombre del curso o de la unidad" />
       </label>
-      <label className="block text-[13px]">
+      <label className="block text-lb-sm">
         <span className="mb-1 block font-semibold text-slate-600">Título</span>
         <input value={cover.title || ''} onChange={(e) => patch({ title: e.target.value })} className={inputCls} />
       </label>
-      <label className="block text-[13px]">
+      <label className="block text-lb-sm">
         <span className="mb-1 block font-semibold text-slate-600">Subtítulo</span>
         <input value={cover.subtitle || ''} onChange={(e) => patch({ subtitle: e.target.value })} className={inputCls} />
       </label>
-      <label className="block text-[13px]">
+      <label className="block text-lb-sm">
         <span className="mb-1 block font-semibold text-slate-600">
           Presentación {instructional.rules.requireCoverSummary && <em className="not-italic text-rose-500">· obligatoria</em>}
         </span>
         <textarea value={cover.summary || ''} onChange={(e) => patch({ summary: e.target.value })} rows={4} className={areaCls} />
       </label>
-      <label className="block text-[13px]">
+      <label className="block text-lb-sm">
         <span className="mb-1 block font-semibold text-slate-600">Imagen de portada (URL)</span>
         <input
           value={cover.media?.url || ''}
@@ -347,7 +347,7 @@ function CoverEditor({
         />
       </label>
       {cover.media?.url && (
-        <label className="block text-[13px]">
+        <label className="block text-lb-sm">
           <span className="mb-1 block font-semibold text-slate-600">
             Texto alternativo {instructional.rules.requireImageAlt && <em className="not-italic text-rose-500">· obligatorio</em>}
           </span>
@@ -355,7 +355,7 @@ function CoverEditor({
         </label>
       )}
 
-      <div className="text-[13px]">
+      <div className="text-lb-sm">
         <span className="mb-1 block font-semibold text-slate-600">
           Resultados de aprendizaje {instructional.rules.requireOutcomes && <em className="not-italic text-rose-500">· obligatorios</em>}
         </span>
@@ -378,7 +378,7 @@ function CoverEditor({
           ))}
           <button
             onClick={() => patch({ outcomes: [...outcomes, ''] })}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-slate-300 px-3 py-1.5 text-[12.5px] font-semibold text-slate-500 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-slate-300 px-3 py-1.5 text-lb-sm font-semibold text-slate-500 hover:bg-slate-50"
           >
             <Plus size={13} /> Añadir resultado
           </button>
@@ -409,7 +409,7 @@ function CommentBadge({
     </>
   )
   if (!onOpen) {
-    return <span className={`inline-flex shrink-0 items-center gap-0.5 text-[11px] font-bold ${tone}`} title={label}>{inner}</span>
+    return <span className={`inline-flex shrink-0 items-center gap-0.5 text-lb-2xs font-bold ${tone}`} title={label}>{inner}</span>
   }
   return (
     <span
@@ -419,7 +419,7 @@ function CommentBadge({
       aria-label={label}
       onClick={(event) => { event.stopPropagation(); onOpen() }}
       onKeyDown={(event) => { if (event.key === 'Enter') { event.stopPropagation(); onOpen() } }}
-      className={`inline-flex shrink-0 cursor-pointer items-center gap-0.5 text-[11px] font-bold hover:underline ${tone}`}
+      className={`inline-flex shrink-0 cursor-pointer items-center gap-0.5 text-lb-2xs font-bold hover:underline ${tone}`}
     >
       {inner}
     </span>
@@ -467,12 +467,12 @@ function BlockCard({
     <article className={`rounded-xl border bg-white ${issues.some((i) => i.level === 'error') ? 'border-rose-300' : 'border-slate-200'}`}>
       <header className="flex items-center gap-2 border-b border-slate-100 px-3 py-2">
         <GripVertical size={14} className="text-slate-300" />
-        <span className="text-[11px] font-black uppercase tracking-[0.12em] text-slate-500">{spec.label}</span>
+        <span className="text-lb-2xs font-black uppercase tracking-[0.12em] text-slate-500">{spec.label}</span>
         {spec.variants && (
           <select
             value={block.variant || spec.variants[0].value}
             onChange={(e) => patch({ variant: e.target.value })}
-            className="rounded-md border border-slate-200 px-1.5 py-0.5 text-[11.5px] text-slate-600"
+            className="rounded-md border border-slate-200 px-1.5 py-0.5 text-lb-xs text-slate-600"
           >
             {spec.variants.map((variant) => <option key={variant.value} value={variant.value}>{variant.label}</option>)}
           </select>
@@ -481,8 +481,8 @@ function BlockCard({
         <CommentBadge counts={comments} onOpen={onOpenComments} />
         <button
           onClick={() => setEditing((value) => !value)}
-          className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11.5px] font-bold ${
-            editing ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:bg-slate-100'
+          className={`inline-flex items-center gap-1 rounded px-2 py-1 text-lb-xs font-bold ${
+            editing ? 'bg-lb-accent-600 text-white' : 'text-slate-500 hover:bg-slate-100'
           }`}
         >
           {editing ? <><Eye size={12} /> Ver</> : <><Pencil size={12} /> Editar</>}
@@ -494,7 +494,7 @@ function BlockCard({
       </header>
 
       {!editing && issues.length > 0 && (
-        <ul className="space-y-1 border-b border-rose-100 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
+        <ul className="space-y-1 border-b border-rose-100 bg-rose-50 px-3 py-2 text-lb-xs text-rose-700">
           {issues.map((issue, position) => <li key={position}>{issue.message}</li>)}
         </ul>
       )}
@@ -512,7 +512,7 @@ function BlockCard({
 
       <div className={`space-y-3 p-3 ${editing ? '' : 'hidden'}`}>
         {issues.length > 0 && (
-          <ul className="space-y-1 rounded-lg bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
+          <ul className="space-y-1 rounded-lg bg-rose-50 px-3 py-2 text-lb-xs text-rose-700">
             {issues.map((issue, position) => <li key={position}>{issue.message}</li>)}
           </ul>
         )}
@@ -566,14 +566,14 @@ function BlockCard({
 
         {spec.fields.includes('piles') && (
           <div>
-            <div className="mb-1.5 text-[11.5px] font-semibold text-slate-500">Categorías</div>
+            <div className="mb-1.5 text-lb-xs font-semibold text-slate-500">Categorías</div>
             <div className="flex flex-wrap gap-2">
               {(block.piles || []).map((pile, index) => (
                 <div key={pile.id} className="flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1">
                   <input
                     value={pile.title}
                     onChange={(e) => patch({ piles: (block.piles || []).map((row, i) => (i === index ? { ...row, title: e.target.value } : row)) })}
-                    className="w-32 text-[13px] outline-none"
+                    className="w-32 text-lb-sm outline-none"
                   />
                   <button
                     onClick={() => patch({ piles: (block.piles || []).filter((_, i) => i !== index) })}
@@ -586,7 +586,7 @@ function BlockCard({
               ))}
               <button
                 onClick={() => patch({ piles: [...(block.piles || []), { id: newId('p'), title: 'Nueva categoría' }] })}
-                className="rounded-lg border border-dashed border-slate-300 px-2.5 py-1 text-[12.5px] font-semibold text-slate-500 hover:bg-slate-50"
+                className="rounded-lg border border-dashed border-slate-300 px-2.5 py-1 text-lb-sm font-semibold text-slate-500 hover:bg-slate-50"
               >
                 + Categoría
               </button>
@@ -599,7 +599,7 @@ function BlockCard({
             {items.map((item, index) => (
               <div key={item.id} className="rounded-lg border border-slate-200 p-2.5">
                 <div className="mb-1.5 flex items-center gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-400">
+                  <span className="text-lb-2xs font-bold uppercase tracking-wide text-slate-400">
                     {spec.itemLabel || 'Elemento'} {index + 1}
                   </span>
                   <div className="flex-1" />
@@ -612,7 +612,7 @@ function BlockCard({
                     const update = (value: unknown) => setItems(items.map((row, i) => (i === index ? { ...row, [field]: value } : row)))
                     if (field === 'correct') {
                       return (
-                        <label key={field} className="flex items-center gap-2 text-[13px] text-slate-600">
+                        <label key={field} className="flex items-center gap-2 text-lb-sm text-slate-600">
                           <input
                             type={block.variant === 'multiple' ? 'checkbox' : 'radio'}
                             name={`correct-${block.id}`}
@@ -686,7 +686,7 @@ function BlockCard({
             ))}
             <button
               onClick={() => setItems([...items, { id: newId('i'), title: '' }])}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-slate-300 px-3 py-1.5 text-[12.5px] font-semibold text-slate-500 hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-slate-300 px-3 py-1.5 text-lb-sm font-semibold text-slate-500 hover:bg-slate-50"
             >
               <Plus size={13} /> Añadir {(spec.itemLabel || 'elemento').toLowerCase()}
             </button>
@@ -694,8 +694,8 @@ function BlockCard({
         )}
 
         {spec.fields.includes('required') && (
-          <label className="flex items-center gap-2 text-[13px] text-slate-600">
-            <input type="checkbox" checked={!!block.required} onChange={(e) => patch({ required: e.target.checked })} className="h-4 w-4 accent-indigo-600" />
+          <label className="flex items-center gap-2 text-lb-sm text-slate-600">
+            <input type="checkbox" checked={!!block.required} onChange={(e) => patch({ required: e.target.checked })} className="h-4 w-4 accent-lb-accent-600" />
             Exigir acierto para dar la lección por vista
           </label>
         )}

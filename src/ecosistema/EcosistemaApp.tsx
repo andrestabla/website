@@ -28,7 +28,7 @@ export default function EcosistemaApp() {
   // puerta del Ecosistema: si no, se vería primero la pantalla genérica.
   if (pathname.startsWith('/ecosistema/learning')) {
     return (
-      <Suspense fallback={<Centered><div className="text-xs font-black uppercase tracking-[0.3em] text-slate-400">Cargando Learning Builder…</div></Centered>}>
+      <Suspense fallback={<div className="min-h-screen bg-slate-50" aria-busy="true" />}>
         <Routes>
           <Route path="learning/*" element={<LearningApp />} />
         </Routes>

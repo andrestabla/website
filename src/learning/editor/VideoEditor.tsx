@@ -83,15 +83,15 @@ export function VideoEditor({
             <button
               key={key}
               onClick={() => setTab(key)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold ${
-                tab === key ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:bg-slate-100'
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-lb-sm font-semibold ${
+                tab === key ? 'bg-lb-accent-600 text-white' : 'text-slate-500 hover:bg-slate-100'
               }`}
             >
               <Icon size={13} /> {label}
             </button>
           )
         )}
-        <div className="ml-auto flex items-center gap-3 text-[12px] text-slate-500">
+        <div className="ml-auto flex items-center gap-3 text-lb-xs text-slate-500">
           <span>{content.shots.length} planos</span>
           <span className="font-bold text-slate-700">{clock(total)}</span>
           {spoken > 0 && (
@@ -173,28 +173,28 @@ function ShotCard({
   return (
     <article className={`mb-2 rounded-xl border bg-white ${hasErrors ? 'border-rose-300' : 'border-slate-200'}`}>
       <header className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-3 py-2">
-        <span className="font-mono text-[13px] font-bold text-slate-700">{clock(startsAt)}</span>
+        <span className="font-mono text-lb-sm font-bold text-slate-700">{clock(startsAt)}</span>
         <input
           type="number"
           min={1}
           max={3600}
           value={shot.seconds}
           onChange={(event) => onChange({ seconds: Math.max(1, Number(event.target.value) || 1) })}
-          className="w-16 rounded-md border border-slate-200 px-1.5 py-0.5 text-[12.5px]"
+          className="w-16 rounded-md border border-slate-200 px-1.5 py-0.5 text-lb-sm"
           aria-label="Duración en segundos"
         />
-        <span className="text-[11.5px] text-slate-400">s</span>
+        <span className="text-lb-xs text-slate-400">s</span>
         <select
           value={shot.kind}
           onChange={(event) => onChange({ kind: event.target.value as LbShot['kind'] })}
-          className="rounded-md border border-slate-200 px-1.5 py-0.5 text-[11.5px] text-slate-600"
+          className="rounded-md border border-slate-200 px-1.5 py-0.5 text-lb-xs text-slate-600"
         >
           {LB_SHOT_KINDS.map((kind) => <option key={kind} value={kind}>{LB_SHOT_KIND_LABEL[kind]}</option>)}
         </select>
 
         {tight && (
           <span
-            className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-700"
+            className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-lb-2xs font-bold text-amber-700"
             title="Lo que se dice tarda más de lo que dura el plano"
           >
             <AlertTriangle size={11} /> la locución pide {needs} s
@@ -206,7 +206,7 @@ function ShotCard({
         {!!comments?.total && (
           <button
             onClick={onOpenComments}
-            className={`inline-flex items-center gap-0.5 text-[11px] font-bold hover:underline ${
+            className={`inline-flex items-center gap-0.5 text-lb-2xs font-bold hover:underline ${
               comments.open ? 'text-amber-600' : 'text-emerald-600'
             }`}
           >
@@ -234,21 +234,21 @@ function ShotCard({
               className="aspect-video w-full rounded-lg border border-slate-200 object-cover"
             />
           ) : (
-            <div className="grid aspect-video w-full place-items-center rounded-lg border border-dashed border-slate-300 text-[11.5px] text-slate-400">
+            <div className="grid aspect-video w-full place-items-center rounded-lg border border-dashed border-slate-300 text-lb-xs text-slate-400">
               Sin fotograma
             </div>
           )}
           <input
             value={shot.still?.url || ''}
             onChange={(event) => onChange({ still: event.target.value ? { url: event.target.value, alt: shot.still?.alt } : undefined })}
-            className={`${fieldCls} text-[12.5px]`}
+            className={`${fieldCls} text-lb-sm`}
             placeholder="URL del fotograma"
           />
           {shot.still?.url && (
             <input
               value={shot.still.alt || ''}
               onChange={(event) => onChange({ still: { url: shot.still!.url, alt: event.target.value } })}
-              className={`${fieldCls} text-[12.5px]`}
+              className={`${fieldCls} text-lb-sm`}
               placeholder={requireAlt ? 'Texto alternativo · obligatorio' : 'Texto alternativo'}
             />
           )}
@@ -256,11 +256,11 @@ function ShotCard({
 
         <div className="space-y-2">
           {issues.length > 0 && (
-            <ul className="space-y-1 rounded-lg bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
+            <ul className="space-y-1 rounded-lg bg-rose-50 px-3 py-2 text-lb-xs text-rose-700">
               {issues.map((issue, position) => <li key={position}>{issue.message}</li>)}
             </ul>
           )}
-          <label className="block text-[13px]">
+          <label className="block text-lb-sm">
             <span className="mb-1 block font-semibold text-slate-600">Qué se ve</span>
             <textarea
               value={shot.visual || ''}
@@ -270,7 +270,7 @@ function ShotCard({
               placeholder="Encuadre, movimiento, qué entra en cuadro."
             />
           </label>
-          <label className="block text-[13px]">
+          <label className="block text-lb-sm">
             <span className="mb-1 block font-semibold text-slate-600">
               Qué se dice <span className="font-normal text-slate-400">· es también la transcripción</span>
             </span>
@@ -297,7 +297,7 @@ function ShotCard({
             />
           </div>
           <div className="text-right">
-            <button onClick={onAddAfter} className="text-[11.5px] font-semibold text-indigo-600 hover:underline">
+            <button onClick={onAddAfter} className="text-lb-xs font-semibold text-lb-accent-600 hover:underline">
               + Plano debajo
             </button>
           </div>
@@ -322,14 +322,14 @@ function FilmPanel({
 
   return (
     <div className="max-w-2xl space-y-4">
-      <h3 className="text-[15px] font-black tracking-tight">Pieza montada</h3>
-      <p className="text-[13px] text-slate-500">
+      <h3 className="text-lb-lg font-black tracking-tight">Pieza montada</h3>
+      <p className="text-lb-sm text-slate-500">
         Mientras no haya video, el recurso se publica como guion técnico y se puede entregar igual.
         Al pegar la URL, los planos de arriba pasan a ser los capítulos del reproductor: cada uno
         salta al segundo que le corresponde según su duración.
       </p>
 
-      <label className="block text-[13px]">
+      <label className="block text-lb-sm">
         <span className="mb-1 block font-semibold text-slate-600">URL del video (MP4 o WebM)</span>
         <input
           value={film?.url || ''}
@@ -338,7 +338,7 @@ function FilmPanel({
           placeholder="https://…/video.mp4"
         />
       </label>
-      <label className="block text-[13px]">
+      <label className="block text-lb-sm">
         <span className="mb-1 block font-semibold text-slate-600">Imagen de espera (póster)</span>
         <input
           value={film?.poster || ''}
@@ -347,7 +347,7 @@ function FilmPanel({
           placeholder="https://…/poster.jpg"
         />
       </label>
-      <label className="block text-[13px]">
+      <label className="block text-lb-sm">
         <span className="mb-1 block font-semibold text-slate-600">Subtítulos (archivo .vtt)</span>
         <input
           value={film?.captionsUrl || ''}

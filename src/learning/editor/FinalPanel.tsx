@@ -93,7 +93,7 @@ function Banner({ final, onToggle }: { final: LbFinal; onToggle: (deliver: boole
       <span className={`mt-0.5 shrink-0 ${on ? 'text-emerald-600' : 'text-slate-400'}`}>
         {on ? (final.kind === 'MEDIA' ? <FileVideo size={16} /> : <Package size={16} />) : <FileText size={16} />}
       </span>
-      <div className={`min-w-0 flex-1 text-[12.5px] ${on ? 'text-emerald-900' : 'text-slate-600'}`}>
+      <div className={`min-w-0 flex-1 text-lb-sm ${on ? 'text-emerald-900' : 'text-slate-600'}`}>
         <div className="font-bold">
           {on ? <><CheckCircle2 size={12} className="mr-1 inline" />Se está entregando esta pieza</> : 'Guardada, pero no se entrega'}
         </div>
@@ -106,8 +106,8 @@ function Banner({ final, onToggle }: { final: LbFinal; onToggle: (deliver: boole
       </div>
       <button
         onClick={() => onToggle(!on)}
-        className={`shrink-0 rounded-lg px-3 py-1.5 text-[12.5px] font-bold ${
-          on ? 'border border-emerald-300 text-emerald-800 hover:bg-white' : 'bg-indigo-600 text-white hover:bg-indigo-700'
+        className={`shrink-0 rounded-lg px-3 py-1.5 text-lb-sm font-bold ${
+          on ? 'border border-emerald-300 text-emerald-800 hover:bg-white' : 'bg-lb-accent-600 text-white hover:bg-lb-accent-700'
         }`}
       >
         {on ? 'Entregar el guion' : 'Entregar esta pieza'}
@@ -204,13 +204,13 @@ function MediaPiece({
           <audio controls src={final.media!.url} className="w-full" />
         )}
 
-        <dl className="grid grid-cols-[150px_minmax(0,1fr)] gap-y-1.5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-[12.5px]">
+        <dl className="grid grid-cols-[150px_minmax(0,1fr)] gap-y-1.5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-lb-sm">
           <dt className="text-slate-400">Archivo</dt>
           <dd className="truncate">{final.origin.fileName || '—'}</dd>
           <dt className="text-slate-400">Tamaño</dt>
           <dd>{final.origin.bytes ? `${(final.origin.bytes / 1024 / 1024).toFixed(1)} MB` : '—'}</dd>
           <dt className="text-slate-400">Tipo</dt>
-          <dd className="font-mono text-[11.5px]">{final.media!.contentType}</dd>
+          <dd className="font-mono text-lb-xs">{final.media!.contentType}</dd>
           <dt className="text-slate-400">Subtítulos</dt>
           <dd>{final.media!.captionsUrl ? 'sí, pista WebVTT' : 'no'}</dd>
           <dt className="text-slate-400">Adjuntada</dt>
@@ -232,7 +232,7 @@ function MediaPiece({
             }}
           />
           {nueva && (
-            <label className="mb-2 block text-[12.5px] font-semibold text-slate-600">
+            <label className="mb-2 block text-lb-sm font-semibold text-slate-600">
               Qué cambia en la V{live + 1}
               <textarea
                 value={nota}
@@ -247,13 +247,13 @@ function MediaPiece({
             <button
               onClick={() => (nueva ? pedir('version') : setNueva(true))}
               disabled={!!subiendo}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-[12px] font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-lb-accent-600 px-3 py-1.5 text-lb-xs font-bold text-white hover:bg-lb-accent-700 disabled:opacity-50"
             >
               {subiendo ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
               {subiendo || (nueva ? `Elegir el archivo de la V${live + 1}` : `Subir nueva versión (V${live + 1})`)}
             </button>
             {nueva && !subiendo && (
-              <button onClick={() => { setNueva(false); setNota('') }} className="text-[12px] font-semibold text-slate-500 hover:underline">
+              <button onClick={() => { setNueva(false); setNota('') }} className="text-lb-xs font-semibold text-slate-500 hover:underline">
                 Cancelar
               </button>
             )}
@@ -261,23 +261,23 @@ function MediaPiece({
               <button
                 onClick={() => pedir('replace')}
                 disabled={!!subiendo}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-[12px] font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-lb-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
               >
                 <Upload size={12} /> Reemplazar la V{live}
               </button>
             )}
           </div>
-          <p className="mt-2 text-[11.5px] leading-relaxed text-slate-400">
+          <p className="mt-2 text-lb-xs leading-relaxed text-slate-400">
             El {video ? 'video' : 'audio'} y su pista `.vtt` se suben aquí, hasta {MAX_PACKAGE_MB} MB.
             Una versión nueva conserva la anterior con sus comentarios; reemplazar corrige la vigente.
             La pista se añade a la versión vigente, sin abrir otra.
           </p>
-          {error && <p className="mt-2 text-[12.5px] font-semibold text-rose-600">{error}</p>}
+          {error && <p className="mt-2 text-lb-sm font-semibold text-rose-600">{error}</p>}
         </div>
 
         <DeliveriesList resourceId={resourceId} deliveries={deliveries} piece="media" />
 
-        <p className="text-[12.5px] leading-relaxed text-slate-500">
+        <p className="text-lb-sm leading-relaxed text-slate-500">
           El archivo se sirve desde el almacenamiento del workspace, y cada versión
           se puede descargar desde su fila. El guion del {kindLabel.toLowerCase()} sigue
           editándose al lado: es de donde sale el montaje.

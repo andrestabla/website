@@ -304,11 +304,11 @@ export function PackagePanel({
           <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-slate-100 text-slate-400">
             <Upload size={24} />
           </div>
-          <h3 className="text-[17px] font-black tracking-tight">{emptyTitle}</h3>
-          <p className="mt-2 text-[13.5px] leading-relaxed text-slate-500">{emptyHint}</p>
+          <h3 className="text-lb-lg font-black tracking-tight">{emptyTitle}</h3>
+          <p className="mt-2 text-lb-base leading-relaxed text-slate-500">{emptyHint}</p>
           <PackageButton uploading={uploading} onPick={upload} accept={aceptados} />
-          {error && <p className="mt-3 text-[12.5px] font-semibold text-rose-600">{error}</p>}
-          <p className="mt-4 text-[11.5px] text-slate-400">
+          {error && <p className="mt-3 text-lb-sm font-semibold text-rose-600">{error}</p>}
+          <p className="mt-4 text-lb-xs text-slate-400">
             Un SCORM, un sitio comprimido o una página HTML
             {allowMedia ? ', o el archivo si la pieza es un video o un audio' : ''}. Hasta{' '}
             {MAX_PACKAGE_MB} MB.
@@ -354,7 +354,7 @@ export function PackagePanel({
                   <Fragment key={row.id}>
                     <button onClick={() => setPage(row.path)} className={sideItemCls(abierta)} title={row.path}>
                       <span
-                        className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[10.5px] font-bold ${
+                        className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-lb-2xs font-bold ${
                           abierta ? 'bg-white/20' : 'bg-slate-200 text-slate-500'
                         }`}
                       >
@@ -363,7 +363,7 @@ export function PackagePanel({
                       <span className="truncate">{row.title}</span>
                       {count > 0 && (
                         <span
-                          className={`ml-auto shrink-0 text-[11px] font-bold ${
+                          className={`ml-auto shrink-0 text-lb-2xs font-bold ${
                             abierta ? 'text-white/80' : 'text-emerald-600'
                           }`}
                         >
@@ -394,11 +394,11 @@ export function PackagePanel({
         <DeliveriesList resourceId={resourceId} deliveries={deliveries} piece="package" />
 
         <div className="mt-3 space-y-2 border-t border-slate-200 pt-3">
-          <div className="flex items-center justify-between text-[12px]">
+          <div className="flex items-center justify-between text-lb-xs">
             <span className="text-slate-500">Retoques</span>
             <b className={packageEditCount(pkg) ? 'text-emerald-600' : ''}>{packageEditCount(pkg)}</b>
           </div>
-          <div className="flex items-center gap-1.5 text-[11.5px] text-slate-400">
+          <div className="flex items-center gap-1.5 text-lb-xs text-slate-400">
             {saving === 'saving' ? (
               <>
                 <Loader2 size={11} className="animate-spin" /> Guardando…
@@ -415,7 +415,7 @@ export function PackagePanel({
                 onChange({ ...pkg, patches: {} })
                 reload()
               }}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-[12px] font-semibold text-slate-600 hover:bg-white"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-lb-xs font-semibold text-slate-600 hover:bg-white"
             >
               <RotateCcw size={12} /> Descartar todo
             </button>
@@ -423,7 +423,7 @@ export function PackagePanel({
           <button
             onClick={() => setNewVersion(true)}
             disabled={!!uploading}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-[12px] font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-lb-accent-600 px-3 py-1.5 text-lb-xs font-bold text-white hover:bg-lb-accent-700 disabled:opacity-50"
           >
             <Upload size={12} /> Subir nueva versión (V{live + 1})
           </button>
@@ -437,16 +437,16 @@ export function PackagePanel({
           <button
             onClick={clearPackage}
             disabled={!!uploading}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-[12px] font-semibold text-slate-500 hover:bg-white hover:text-rose-600 disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-lb-xs font-semibold text-slate-500 hover:bg-white hover:text-rose-600 disabled:opacity-50"
           >
             <Trash2 size={12} /> Quitar el paquete
           </button>
-          {error && <p className="text-[12px] font-semibold text-rose-600">{error}</p>}
+          {error && <p className="text-lb-xs font-semibold text-rose-600">{error}</p>}
         </div>
       </aside>
 
       <div className="relative flex min-h-0 min-w-0 flex-col">
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-3 py-2 text-[12px]">
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-3 py-2 text-lb-xs">
           <span className="font-mono text-slate-500">{page}</span>
           {hayIndice && secciones[seccion] && (
             <span className="min-w-0 max-w-[40ch] truncate font-semibold text-slate-700">
@@ -477,17 +477,20 @@ export function PackagePanel({
             href={`${previewBase}&path=${encodeURIComponent(page)}`}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1 font-semibold text-indigo-600 hover:underline"
+            className="inline-flex items-center gap-1 font-semibold text-lb-accent-600 hover:underline"
           >
             <ExternalLink size={12} /> Ver sin editar
           </a>
         </div>
 
-        <p className="border-b border-slate-100 bg-amber-50/60 px-3 py-1.5 text-[11.5px] text-amber-800">
-          {counts?.propiedades
-            ? 'Lección hecha con bloques de Rise: pulsa un texto para reescribirlo o una imagen para cambiarla; cada bloque trae sus colores, sus tamaños y los botones para subirlo, bajarlo o quitarlo. Cómo queda se ve en la vista previa.'
-            : 'Pulsa un texto para reescribirlo o una imagen para cambiarla; en cada bloque, la barra de la esquina añade encima, añade debajo o lo quita. La diagramación y los estilos son los del original y no se tocan.'}
-        </p>
+        {/* La lección de Rise nativo ya trae su propio aviso dentro del lienzo
+            (lb-rise-native); repetirlo aquí lo mostraba dos veces seguidas. */}
+        {!counts?.propiedades && (
+          <p className="border-b border-slate-100 bg-amber-50/60 px-3 py-1.5 text-lb-xs text-amber-800">
+            Pulsa un texto para reescribirlo o una imagen para cambiarla; en cada bloque, la barra de la esquina añade
+            encima, añade debajo o lo quita. La diagramación y los estilos son los del original y no se tocan.
+          </p>
+        )}
 
         <iframe
           key={`${page}-${frameKey}`}
@@ -553,11 +556,11 @@ function SeccionRow({
       onClick={onClick}
       title={title}
       className={`flex w-full min-w-0 items-center gap-2 rounded-lg px-3 py-1.5 text-left ${
-        anidada ? 'text-[12px]' : 'text-[13px]'
-      } ${active ? 'bg-indigo-600 font-semibold text-white' : 'text-slate-600 hover:bg-white'}`}
+        anidada ? 'text-lb-xs' : 'text-lb-sm'
+      } ${active ? 'bg-lb-accent-600 font-semibold text-white' : 'text-slate-600 hover:bg-white'}`}
     >
       <span
-        className={`w-5 shrink-0 text-right text-[10.5px] font-bold tabular-nums ${
+        className={`w-5 shrink-0 text-right text-lb-2xs font-bold tabular-nums ${
           active ? 'text-white/70' : 'text-slate-400'
         }`}
       >
@@ -565,7 +568,7 @@ function SeccionRow({
       </span>
       <span className="truncate">{title}</span>
       {count > 0 && (
-        <span className={`ml-auto shrink-0 text-[11px] font-bold ${active ? 'text-white/80' : 'text-emerald-600'}`}>
+        <span className={`ml-auto shrink-0 text-lb-2xs font-bold ${active ? 'text-white/80' : 'text-emerald-600'}`}>
           {count}
         </span>
       )}
@@ -620,30 +623,30 @@ function ImageDialog({
           if (file) void subir(file)
         }}
       />
-      <label className="mb-2 block text-[13px]">
+      <label className="mb-2 block text-lb-sm">
         <span className="mb-1 block font-semibold text-slate-600">Texto alternativo</span>
         <input value={alt} onChange={(event) => setAlt(event.target.value)} className={fieldCls} />
       </label>
       <button
         onClick={() => input.current?.click()}
         disabled={!!busy}
-        className="mb-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-[13.5px] font-bold text-white hover:bg-indigo-700 disabled:opacity-60"
+        className="mb-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-lb-accent-600 px-4 py-2.5 text-lb-base font-bold text-white hover:bg-lb-accent-700 disabled:opacity-60"
       >
         {busy ? <Loader2 size={15} className="animate-spin" /> : <ImageIcon size={15} />}
         {busy || 'Subir una imagen del equipo'}
       </button>
-      <div className="mb-1 text-[11.5px] text-slate-400">o pega la dirección de una que ya esté en línea</div>
+      <div className="mb-1 text-lb-xs text-slate-400">o pega la dirección de una que ya esté en línea</div>
       <div className="flex gap-2">
         <input value={url} onChange={(event) => setUrl(event.target.value)} className={fieldCls} placeholder="https://…" />
         <button
           onClick={() => url.trim() && onPick(url.trim(), alt)}
           disabled={!url.trim()}
-          className="shrink-0 rounded-lg border border-slate-300 px-3 text-[13px] font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+          className="shrink-0 rounded-lg border border-slate-300 px-3 text-lb-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-40"
         >
           Usar
         </button>
       </div>
-      {error && <p className="mt-3 text-[12.5px] font-semibold text-rose-600">{error}</p>}
+      {error && <p className="mt-3 text-lb-sm font-semibold text-rose-600">{error}</p>}
     </Overlay>
   )
 }
@@ -661,8 +664,8 @@ function AddDialog({ onClose, onAdd }: { onClose: () => void; onAdd: (html: stri
           <button
             key={row.id}
             onClick={() => setTipo(row)}
-            className={`rounded-lg px-2 py-2 text-[12.5px] font-semibold ${
-              tipo.id === row.id ? 'bg-indigo-600 text-white' : 'border border-slate-200 text-slate-600 hover:bg-slate-50'
+            className={`rounded-lg px-2 py-2 text-lb-sm font-semibold ${
+              tipo.id === row.id ? 'bg-lb-accent-600 text-white' : 'border border-slate-200 text-slate-600 hover:bg-slate-50'
             }`}
           >
             {row.label}
@@ -679,13 +682,13 @@ function AddDialog({ onClose, onAdd }: { onClose: () => void; onAdd: (html: stri
           autoFocus
         />
       )}
-      <p className="mb-3 text-[11.5px] text-slate-400">
+      <p className="mb-3 text-lb-xs text-slate-400">
         Se inserta como {tipo.label.toLowerCase()} de la propia pieza, así que hereda sus estilos.
       </p>
       <button
         onClick={() => onAdd(tipo.html(escape(texto.trim())))}
         disabled={necesitaTexto && !texto.trim()}
-        className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-[13.5px] font-bold text-white hover:bg-indigo-700 disabled:opacity-40"
+        className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-lb-accent-600 px-4 py-2.5 text-lb-base font-bold text-white hover:bg-lb-accent-700 disabled:opacity-40"
       >
         <Plus size={15} /> Añadir
       </button>
@@ -698,7 +701,7 @@ function Overlay({ title, onClose, children }: { title: string; onClose: () => v
     <div className="absolute inset-0 z-20 grid place-items-center bg-slate-900/40 p-6" onClick={onClose}>
       <div className="w-full max-w-sm rounded-2xl bg-white p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}>
         <div className="mb-3 flex items-center gap-2">
-          <h4 className="text-[14.5px] font-black tracking-tight">{title}</h4>
+          <h4 className="text-lb-base font-black tracking-tight">{title}</h4>
           <div className="flex-1" />
           <button
             onClick={onClose}
@@ -746,8 +749,8 @@ function PackageButton({
         disabled={!!uploading}
         className={
           compact
-            ? 'inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-[12px] font-semibold text-slate-600 hover:bg-white disabled:opacity-50'
-            : 'mt-5 inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-[14px] font-bold text-white hover:bg-indigo-700 disabled:opacity-60'
+            ? 'inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-lb-xs font-semibold text-slate-600 hover:bg-white disabled:opacity-50'
+            : 'mt-5 inline-flex items-center justify-center gap-2 rounded-xl bg-lb-accent-600 px-5 py-2.5 text-lb-base font-bold text-white hover:bg-lb-accent-700 disabled:opacity-60'
         }
       >
         {uploading ? <Loader2 size={compact ? 12 : 15} className="animate-spin" /> : <Upload size={compact ? 12 : 15} />}
@@ -782,11 +785,11 @@ function NewVersionDialog({
     <div className="absolute inset-0 z-30 grid place-items-center bg-slate-900/40 p-4" onClick={uploading ? undefined : onClose}>
       <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-2">
-          <History size={17} className="text-indigo-600" />
-          <h3 className="flex-1 text-[15px] font-bold">Subir la V{next}</h3>
+          <History size={17} className="text-lb-accent-600" />
+          <h3 className="flex-1 text-lb-lg font-bold">Subir la V{next}</h3>
           <button onClick={onClose} disabled={!!uploading} aria-label="Cerrar" className="text-slate-400 hover:text-slate-700"><X size={16} /></button>
         </div>
-        <p className="mt-1.5 text-[12.5px] leading-relaxed text-slate-500">
+        <p className="mt-1.5 text-lb-sm leading-relaxed text-slate-500">
           La versión vigente queda guardada con sus archivos, sus retoques y sus comentarios. La V{next} pasa a ser la
           que se publica y la que se revisa.
         </p>
@@ -800,14 +803,14 @@ function NewVersionDialog({
         <button
           onClick={() => input.current?.click()}
           disabled={!!uploading}
-          className="mt-4 flex w-full items-center gap-2 rounded-xl border border-dashed border-slate-300 px-3 py-3 text-left text-[13px] hover:border-indigo-400 disabled:opacity-60"
+          className="mt-4 flex w-full items-center gap-2 rounded-xl border border-dashed border-slate-300 px-3 py-3 text-left text-lb-sm hover:border-lb-accent-400 disabled:opacity-60"
         >
           <Upload size={15} className="text-slate-400" />
           <span className={`min-w-0 flex-1 truncate ${file ? 'font-semibold text-slate-700' : 'text-slate-400'}`}>
             {file ? file.name : pickLabel}
           </span>
         </button>
-        <label className="mt-3 block text-[12.5px] font-semibold text-slate-600">
+        <label className="mt-3 block text-lb-sm font-semibold text-slate-600">
           ¿Qué se ajustó?
           <textarea
             value={notes}
@@ -821,7 +824,7 @@ function NewVersionDialog({
         <button
           onClick={() => file && onSubmit(file, notes)}
           disabled={!file || !!uploading}
-          className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-[14px] font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+          className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-lb-accent-600 px-4 py-2.5 text-lb-base font-bold text-white hover:bg-lb-accent-700 disabled:opacity-50"
         >
           {uploading ? <><Loader2 size={15} className="animate-spin" /> {uploading}</> : <><Upload size={15} /> Subir la V{next}</>}
         </button>

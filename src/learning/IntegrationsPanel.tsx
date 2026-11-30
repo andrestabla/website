@@ -23,7 +23,7 @@ import {
 } from './lib/integrations'
 import { learningApi, type ProbeRow } from './lib/api'
 
-const inputCls = 'w-full rounded-lg border border-slate-300 px-3 py-2 text-[14px] focus:border-indigo-500 focus:outline-none'
+const inputCls = 'w-full rounded-lg border border-slate-300 px-3 py-2 text-lb-base focus:border-lb-accent-500 focus:outline-none'
 
 const SOURCE_LABEL: Record<LbProviderStatus['source'], string> = {
   own: 'Clave propia del workspace',
@@ -63,11 +63,11 @@ export function IntegrationsPanel({ workspaceId }: { workspaceId: string }) {
   }, [workspaceId])
 
   if (error) {
-    return <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-rose-700">{error}</div>
+    return <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-lb-sm text-rose-700">{error}</div>
   }
   if (!providers || !specs) {
     return (
-      <div className="flex items-center gap-2 text-[13px] text-slate-400">
+      <div className="flex items-center gap-2 text-lb-sm text-slate-400">
         <Loader2 size={14} className="animate-spin" /> Leyendo las integraciones…
       </div>
     )
@@ -75,7 +75,7 @@ export function IntegrationsPanel({ workspaceId }: { workspaceId: string }) {
 
   return (
     <div className="space-y-4">
-      <p className="text-[13px] leading-relaxed text-slate-500">
+      <p className="text-lb-sm leading-relaxed text-slate-500">
         Mientras no se declare nada, este workspace usa las integraciones de la plataforma. Declara
         una clave aquí solo cuando el cliente ponga la suya: a partir de ese momento, todo lo que se
         produzca en este workspace se cargará a su cuenta.
@@ -164,63 +164,63 @@ function ProviderCard({
     <section className="rounded-xl border border-slate-200 bg-white">
       <header className="flex flex-wrap items-center gap-3 px-4 py-3">
         <div className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${
-          status.source === 'none' ? 'bg-slate-100 text-slate-400' : 'bg-indigo-50 text-indigo-600'
+          status.source === 'none' ? 'bg-slate-100 text-slate-400' : 'bg-lb-accent-50 text-lb-accent-600'
         }`}>
           <Plug size={16} />
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <h4 className="text-[14.5px] font-black tracking-tight">{spec.label}</h4>
-            <span className={`rounded-full border px-2 py-0.5 text-[10.5px] font-bold ${SOURCE_STYLE[status.source]}`}>
+            <h4 className="text-lb-base font-black tracking-tight">{spec.label}</h4>
+            <span className={`rounded-full border px-2 py-0.5 text-lb-2xs font-bold ${SOURCE_STYLE[status.source]}`}>
               {SOURCE_LABEL[status.source]}
             </span>
           </div>
-          <p className="mt-0.5 text-[12.5px] text-slate-500">{spec.purpose}</p>
+          <p className="mt-0.5 text-lb-sm text-slate-500">{spec.purpose}</p>
         </div>
         <button
           onClick={() => setOpen((value) => !value)}
-          className="rounded-lg border border-slate-300 px-3 py-1.5 text-[12.5px] font-semibold text-slate-600 hover:bg-slate-50"
+          className="rounded-lg border border-slate-300 px-3 py-1.5 text-lb-sm font-semibold text-slate-600 hover:bg-slate-50"
         >
           {open ? 'Cerrar' : status.source === 'own' ? 'Cambiar clave' : 'Usar clave propia'}
         </button>
       </header>
 
       {unavailable && !open && (
-        <p className="border-t border-amber-100 bg-amber-50 px-4 py-2 text-[12px] text-amber-800">
+        <p className="border-t border-amber-100 bg-amber-50 px-4 py-2 text-lb-xs text-amber-800">
           La plataforma no tiene cuenta de {spec.label}: mientras el cliente no ponga la suya, esta
           función no estará disponible en el workspace.
         </p>
       )}
       {status.source === 'inherited' && !open && (
-        <p className="border-t border-slate-100 px-4 py-2 text-[12px] text-slate-500">
+        <p className="border-t border-slate-100 px-4 py-2 text-lb-xs text-slate-500">
           Funcionando con la cuenta de Algoritmo T. No hace falta hacer nada.
         </p>
       )}
       {status.source === 'none' && spec.inheritable && !platformReady && !open && (
-        <p className="border-t border-amber-100 bg-amber-50 px-4 py-2 text-[12px] text-amber-800">
+        <p className="border-t border-amber-100 bg-amber-50 px-4 py-2 text-lb-xs text-amber-800">
           Ni el workspace ni la plataforma lo tienen configurado.
         </p>
       )}
 
       {open && (
         <div className="space-y-3 border-t border-slate-100 p-4">
-          <label className="flex items-center gap-2 text-[13px] font-semibold text-slate-700">
+          <label className="flex items-center gap-2 text-lb-sm font-semibold text-slate-700">
             <input
               type="checkbox"
               checked={enabled}
               onChange={(event) => setEnabled(event.target.checked)}
-              className="h-4 w-4 accent-indigo-600"
+              className="h-4 w-4 accent-lb-accent-600"
             />
             Usar la clave de este workspace
           </label>
 
           {spec.fields.map((field) => (
-            <label key={field.key} className="block text-[13px]">
+            <label key={field.key} className="block text-lb-sm">
               <span className="mb-1 flex items-center gap-1.5 font-semibold text-slate-600">
                 {field.secret && <Key size={11} className="text-slate-400" />}
                 {field.label}
                 {field.secret && status.hints[field.key] && (
-                  <span className="font-mono text-[11px] font-normal text-slate-400">
+                  <span className="font-mono text-lb-2xs font-normal text-slate-400">
                     guardada {status.hints[field.key]}
                   </span>
                 )}
@@ -236,11 +236,11 @@ function ProviderCard({
                   (field.secret && status.hints[field.key] ? 'Déjalo vacío para conservar la actual' : '')
                 }
               />
-              {field.hint && <span className="mt-1 block text-[11.5px] text-slate-400">{field.hint}</span>}
+              {field.hint && <span className="mt-1 block text-lb-xs text-slate-400">{field.hint}</span>}
             </label>
           ))}
 
-          <label className="block text-[13px]">
+          <label className="block text-lb-sm">
             <span className="mb-1 block font-semibold text-slate-600">Nota interna</span>
             <input
               value={notes}
@@ -250,10 +250,10 @@ function ProviderCard({
             />
           </label>
 
-          {error && <div className="rounded-lg bg-rose-50 px-3 py-2 text-[12.5px] text-rose-700">{error}</div>}
+          {error && <div className="rounded-lg bg-rose-50 px-3 py-2 text-lb-sm text-rose-700">{error}</div>}
 
           {probe && (
-            <div className={`flex items-start gap-2 rounded-lg px-3 py-2 text-[12.5px] ${
+            <div className={`flex items-start gap-2 rounded-lg px-3 py-2 text-lb-sm ${
               probe.reachable ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'
             }`}>
               {probe.reachable ? <ShieldCheck size={14} className="mt-0.5 shrink-0" /> : <AlertTriangle size={14} className="mt-0.5 shrink-0" />}
@@ -271,14 +271,14 @@ function ProviderCard({
             <button
               onClick={save}
               disabled={saving}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-[13px] font-bold text-white hover:bg-indigo-700 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-lb-accent-600 px-3.5 py-2 text-lb-sm font-bold text-white hover:bg-lb-accent-700 disabled:opacity-60"
             >
               {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Guardar
             </button>
             <button
               onClick={test}
               disabled={probing}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3.5 py-2 text-[13px] font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3.5 py-2 text-lb-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-60"
             >
               {probing ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Probar conexión
             </button>
@@ -287,7 +287,7 @@ function ProviderCard({
               href={spec.docsUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-indigo-600 hover:underline"
+              className="inline-flex items-center gap-1 text-lb-sm font-semibold text-lb-accent-600 hover:underline"
             >
               Dónde se saca <ExternalLink size={12} />
             </a>

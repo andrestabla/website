@@ -107,8 +107,8 @@ export default function PublicReview() {
     return (
       <div className="grid min-h-screen place-items-center bg-slate-100 p-6 text-center">
         <div className="max-w-sm rounded-2xl border border-slate-200 bg-white p-8">
-          <h1 className="text-[20px] font-bold text-slate-900">Revisión no disponible</h1>
-          <p className="mt-2 text-[14.5px] leading-relaxed text-slate-500">{fatal || 'Este enlace de revisión ya no está activo.'}</p>
+          <h1 className="text-lb-xl font-bold text-slate-900">Revisión no disponible</h1>
+          <p className="mt-2 text-lb-base leading-relaxed text-slate-500">{fatal || 'Este enlace de revisión ya no está activo.'}</p>
         </div>
       </div>
     )
@@ -136,47 +136,47 @@ function Identify({ token, info, onDone }: { token: string; info: Info; onDone: 
     } catch (e: any) { setError(e.message) } finally { setBusy(false) }
   }
 
-  const field = 'mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-[15px] outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100'
+  const field = 'mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-lb-lg outline-none focus:border-lb-accent-500 focus:ring-2 focus:ring-lb-accent-100'
 
   return (
     <div className="grid min-h-screen place-items-center bg-slate-100 px-4 py-10">
       <form onSubmit={submit} className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
-        <div className="text-[11px] font-black uppercase tracking-[0.16em] text-indigo-600">Revisión{info.stageLabel ? ` · ${info.stageLabel}` : ''} · {info.workspaceName}</div>
-        <h1 className="mt-2 text-[22px] font-bold leading-tight text-slate-900">{info.title}</h1>
-        {info.subtitle && <p className="mt-1 text-[14px] text-slate-500">{info.subtitle}</p>}
-        <p className="mt-4 text-[14px] leading-relaxed text-slate-600">
+        <div className="text-lb-2xs font-black uppercase tracking-[0.16em] text-lb-accent-600">Revisión{info.stageLabel ? ` · ${info.stageLabel}` : ''} · {info.workspaceName}</div>
+        <h1 className="mt-2 text-lb-xl font-bold leading-tight text-slate-900">{info.title}</h1>
+        {info.subtitle && <p className="mt-1 text-lb-base text-slate-500">{info.subtitle}</p>}
+        <p className="mt-4 text-lb-base leading-relaxed text-slate-600">
           Te invitaron a revisar {info.stageLabel ? `el ${info.stageLabel.toLowerCase()} de este recurso` : 'este recurso'}. Indica quién eres para que el equipo sepa de quién es cada comentario.
         </p>
 
-        <label className="mt-5 block text-[13px] font-semibold text-slate-700">
+        <label className="mt-5 block text-lb-sm font-semibold text-slate-700">
           Nombre completo
           <input value={name} onChange={(e) => setName(e.target.value)} required autoComplete="name" className={field} />
         </label>
-        <label className="mt-3 block text-[13px] font-semibold text-slate-700">
+        <label className="mt-3 block text-lb-sm font-semibold text-slate-700">
           Correo
           <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" className={field} />
         </label>
-        <label className="mt-3 block text-[13px] font-semibold text-slate-700">
+        <label className="mt-3 block text-lb-sm font-semibold text-slate-700">
           Organización o rol <span className="font-normal text-slate-400">(opcional)</span>
           <input value={org} onChange={(e) => setOrg(e.target.value)} autoComplete="organization" placeholder="p. ej. Unicafam · Docente par" className={field} />
         </label>
 
-        <label className="mt-4 flex items-start gap-2.5 text-[12.5px] leading-snug text-slate-500">
-          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-indigo-600" />
+        <label className="mt-4 flex items-start gap-2.5 text-lb-sm leading-snug text-slate-500">
+          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-lb-accent-600" />
           <span>
             Autorizo a Algoritmo T a tratar mi nombre, correo y comentarios para gestionar esta revisión, según la{' '}
-            <a href="/politica-tratamiento-datos" target="_blank" rel="noreferrer" className="font-semibold text-indigo-600 underline">
+            <a href="/politica-tratamiento-datos" target="_blank" rel="noreferrer" className="font-semibold text-lb-accent-600 underline">
               política de tratamiento de datos
             </a>.
           </span>
         </label>
 
-        {error && <div className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-[13px] font-semibold text-rose-700">{error}</div>}
+        {error && <div className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-lb-sm font-semibold text-rose-700">{error}</div>}
 
         <button
           type="submit"
           disabled={busy || !consent}
-          className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-[15px] font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+          className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-lb-accent-600 px-4 py-3 text-lb-lg font-bold text-white hover:bg-lb-accent-700 disabled:opacity-50"
         >
           {busy ? <Loader2 size={16} className="animate-spin" /> : <ShieldCheck size={16} />} Entrar a revisar
         </button>
@@ -393,11 +393,11 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
   const renderBody = (row: ReviewComment) => (
     <div>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-        <span className="text-[12.5px] font-bold text-slate-800">{row.authorName}</span>
+        <span className="text-lb-sm font-bold text-slate-800">{row.authorName}</span>
         {row.authorOrg && (
-          <span className={`text-[11px] ${row.fromTeam ? 'font-semibold text-indigo-600' : 'text-slate-400'}`}>{row.authorOrg}</span>
+          <span className={`text-lb-2xs ${row.fromTeam ? 'font-semibold text-lb-accent-600' : 'text-slate-400'}`}>{row.authorOrg}</span>
         )}
-        <span className="text-[11px] text-slate-400">{timeAgo(row.createdAt)}</span>
+        <span className="text-lb-2xs text-slate-400">{timeAgo(row.createdAt)}</span>
         <div className="flex-1" />
         {row.mine && editing?.id !== row.id && (
           <>
@@ -416,15 +416,15 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
             value={editing.body}
             onChange={(e) => setEditing({ ...editing, body: e.target.value })}
             rows={3}
-            className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-[13px]"
+            className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-lb-sm"
           />
           <div className="flex gap-1.5">
-            <button onClick={saveEdit} disabled={busy === row.id} className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[12px] font-bold text-white disabled:opacity-40">Guardar</button>
-            <button onClick={() => setEditing(null)} className="rounded-lg px-2.5 py-1 text-[12px] font-semibold text-slate-500 hover:bg-slate-100">Cancelar</button>
+            <button onClick={saveEdit} disabled={busy === row.id} className="rounded-lg bg-lb-accent-600 px-2.5 py-1 text-lb-xs font-bold text-white disabled:opacity-40">Guardar</button>
+            <button onClick={() => setEditing(null)} className="rounded-lg px-2.5 py-1 text-lb-xs font-semibold text-slate-500 hover:bg-slate-100">Cancelar</button>
           </div>
         </div>
       ) : (
-        <p className="mt-1 whitespace-pre-wrap text-[13.5px] leading-relaxed text-slate-700">{row.body}</p>
+        <p className="mt-1 whitespace-pre-wrap text-lb-base leading-relaxed text-slate-700">{row.body}</p>
       )}
     </div>
   )
@@ -433,15 +433,15 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
     <div className="flex h-[100dvh] flex-col bg-slate-100">
       <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-200 bg-white px-4 py-2.5">
         <div className="min-w-0 flex-1">
-          <div className="text-[10.5px] font-black uppercase tracking-[0.16em] text-indigo-600">Revisión{info.stageLabel ? ` · ${info.stageLabel}` : ''} · {info.workspaceName}</div>
-          <div className="truncate text-[15px] font-bold text-slate-900">{info.title}</div>
+          <div className="text-lb-2xs font-black uppercase tracking-[0.16em] text-lb-accent-600">Revisión{info.stageLabel ? ` · ${info.stageLabel}` : ''} · {info.workspaceName}</div>
+          <div className="truncate text-lb-lg font-bold text-slate-900">{info.title}</div>
         </div>
         {versions.list.length > 0 && (
           <select
             value={viewing}
             onChange={(e) => switchVersion(Number(e.target.value))}
             aria-label="Versión que se revisa"
-            className={`rounded-xl border px-3 py-2 text-[13px] font-bold ${isLive ? 'border-slate-300 text-slate-700' : 'border-amber-400 bg-amber-50 text-amber-900'}`}
+            className={`rounded-xl border px-3 py-2 text-lb-sm font-bold ${isLive ? 'border-slate-300 text-slate-700' : 'border-amber-400 bg-amber-50 text-amber-900'}`}
           >
             {versions.list.map((row) => (
               <option key={row.version} value={row.version}>
@@ -454,8 +454,8 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
           disabled={!isLive}
           title={isLive ? undefined : 'Las versiones anteriores son solo de consulta'}
           onClick={() => { setPointing((on) => !on); setPick(null) }}
-          className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-[13.5px] font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${
-            pointing ? 'bg-amber-500 text-amber-950 shadow-inner' : 'bg-indigo-600 text-white hover:bg-indigo-700'
+          className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-lb-base font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${
+            pointing ? 'bg-amber-500 text-amber-950 shadow-inner' : 'bg-lb-accent-600 text-white hover:bg-lb-accent-700'
           }`}
         >
           <Crosshair size={15} /> {pointing ? 'Señalando… (Esc para salir)' : 'Señalar para comentar'}
@@ -463,16 +463,16 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
         <button
           disabled={!isLive}
           onClick={() => { setPick({ target: null, anchor: '' }); setPointing(false); setPanelOpen(true) }}
-          className="hidden disabled:opacity-40 items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-2 text-[13px] font-semibold text-slate-600 hover:bg-slate-50 sm:inline-flex"
+          className="hidden disabled:opacity-40 items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-2 text-lb-sm font-semibold text-slate-600 hover:bg-slate-50 sm:inline-flex"
         >
           <MessageSquarePlus size={14} /> Comentario general
         </button>
-        <div className="flex items-center gap-2 text-[12px] text-slate-500">
+        <div className="flex items-center gap-2 text-lb-xs text-slate-500">
           <span className="hidden md:inline">
             {reviewer.name}{reviewer.org ? ` · ${reviewer.org}` : ''}
           </span>
 {viaSession ? (
-            <span className="rounded-lg bg-indigo-50 px-2 py-1 font-semibold text-indigo-700" title="Entraste con tu sesión de Learning Builder">
+            <span className="rounded-lg bg-lb-accent-50 px-2 py-1 font-semibold text-lb-accent-700" title="Entraste con tu sesión de Learning Builder">
               Con tu sesión
             </span>
           ) : (
@@ -487,19 +487,19 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
       </header>
 
       {!isLive && (
-        <div className="shrink-0 bg-amber-100 px-4 py-1.5 text-center text-[12.5px] font-semibold text-amber-900">
+        <div className="shrink-0 bg-amber-100 px-4 py-1.5 text-center text-lb-sm font-semibold text-amber-900">
           Estás viendo la V{viewing}, una versión anterior, con los comentarios que se hicieron sobre ella. Es solo de
           consulta: los comentarios nuevos van sobre la V{versions.live}.{' '}
           <button onClick={() => switchVersion(versions.live)} className="underline">Ir a la vigente</button>
         </div>
       )}
       {isLive && versions.list.length > 1 && versions.list.find((row) => row.live)?.notes && (
-        <div className="shrink-0 bg-indigo-50 px-4 py-1.5 text-center text-[12.5px] text-indigo-900">
+        <div className="shrink-0 bg-lb-accent-50 px-4 py-1.5 text-center text-lb-sm text-lb-accent-900">
           <b>Novedades de la V{versions.live}:</b> {versions.list.find((row) => row.live)?.notes}
         </div>
       )}
       {pointing && (
-        <div className="shrink-0 bg-amber-100 px-4 py-1.5 text-center text-[12.5px] font-semibold text-amber-900">
+        <div className="shrink-0 bg-amber-100 px-4 py-1.5 text-center text-lb-sm font-semibold text-amber-900">
           Pasa el ratón por la pieza y haz clic sobre la foto, el texto o el botón que quieras comentar. En una imagen, el
           comentario queda en el punto exacto donde hagas clic.
         </div>
@@ -518,14 +518,14 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
         {panelOpen && (
           <aside className="flex max-h-[60vh] w-full min-w-0 shrink-0 flex-col border-t border-slate-200 bg-white [overflow-wrap:anywhere] lg:max-h-none lg:w-[400px] lg:border-l lg:border-t-0">
             {pick && (
-              <div className="border-b border-indigo-100 bg-indigo-50/60 p-3">
+              <div className="border-b border-lb-accent-100 bg-lb-accent-50/60 p-3">
                 <div className="flex items-start gap-2">
-                  {pick.target ? <Crosshair size={14} className="mt-0.5 shrink-0 text-indigo-600" /> : <MessageSquare size={14} className="mt-0.5 shrink-0 text-indigo-600" />}
-                  <div className="min-w-0 flex-1 text-[12.5px]">
-                    <div className="font-bold text-indigo-900">{pick.target ? describeTarget(pick.target) : `Comentario general sobre ${info.stageLabel ? `el ${info.stageLabel.toLowerCase()}` : 'el recurso'}`}</div>
-                    {pick.target?.section && <div className="truncate text-indigo-700/80">en «{pick.target.section}»</div>}
+                  {pick.target ? <Crosshair size={14} className="mt-0.5 shrink-0 text-lb-accent-600" /> : <MessageSquare size={14} className="mt-0.5 shrink-0 text-lb-accent-600" />}
+                  <div className="min-w-0 flex-1 text-lb-sm">
+                    <div className="font-bold text-lb-accent-900">{pick.target ? describeTarget(pick.target) : `Comentario general sobre ${info.stageLabel ? `el ${info.stageLabel.toLowerCase()}` : 'el recurso'}`}</div>
+                    {pick.target?.section && <div className="truncate text-lb-accent-700/80">en «{pick.target.section}»</div>}
                   </div>
-                  <button onClick={() => setPick(null)} className="text-indigo-400 hover:text-indigo-700" aria-label="Descartar"><X size={15} /></button>
+                  <button onClick={() => setPick(null)} className="text-lb-accent-400 hover:text-lb-accent-700" aria-label="Descartar"><X size={15} /></button>
                 </div>
                 <textarea
                   autoFocus
@@ -534,17 +534,17 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
                   onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void send() }}
                   rows={4}
                   placeholder="¿Qué cambiarías aquí y por qué?"
-                  className="mt-2 w-full rounded-lg border border-indigo-200 bg-white px-3 py-2 text-[13.5px] outline-none focus:border-indigo-500"
+                  className="mt-2 w-full rounded-lg border border-lb-accent-200 bg-white px-3 py-2 text-lb-base outline-none focus:border-lb-accent-500"
                 />
                 <div className="mt-2 flex items-center gap-2">
                   <button
                     onClick={send}
                     disabled={busy === 'new' || !draft.trim()}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-[13px] font-bold text-white disabled:opacity-40"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-lb-accent-600 px-3.5 py-2 text-lb-sm font-bold text-white disabled:opacity-40"
                   >
                     {busy === 'new' ? <Loader2 size={13} className="animate-spin" /> : null} Publicar comentario
                   </button>
-                  <span className="text-[11px] text-slate-400">⌘/Ctrl + Enter</span>
+                  <span className="text-lb-2xs text-slate-400">⌘/Ctrl + Enter</span>
                 </div>
               </div>
             )}
@@ -555,14 +555,14 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
                   <button
                     key={value}
                     onClick={() => setScope(value)}
-                    className={`rounded-md px-2.5 py-1 text-[12px] font-semibold ${scope === value ? 'bg-slate-800 text-white' : 'text-slate-500 hover:bg-slate-100'}`}
+                    className={`rounded-md px-2.5 py-1 text-lb-xs font-semibold ${scope === value ? 'bg-slate-800 text-white' : 'text-slate-500 hover:bg-slate-100'}`}
                   >
                     {value === 'all' ? 'Todos' : slide ? `Esta pantalla (${slide.split(' ').pop()})` : 'Esta página'}
                   </button>
                 ))}
               </div>
               <div className="flex-1" />
-              <span className="text-[11.5px] text-slate-500">{openCount} abierto(s) · {roots.length} en total</span>
+              <span className="text-lb-xs text-slate-500">{openCount} abierto(s) · {roots.length} en total</span>
             </div>
 
             {/* En qué punto está cada hilo, y sobre qué versión se dijo. */}
@@ -571,7 +571,7 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
                 <button
                   key={value || 'todos'}
                   onClick={() => setStateFilter(value)}
-                  className={`rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold ${
+                  className={`rounded-full border px-2.5 py-0.5 text-lb-xs font-semibold ${
                     stateFilter === value
                       ? value === 'resolved' ? 'border-emerald-500 bg-emerald-500 text-white'
                         : value === 'answered' ? 'border-sky-500 bg-sky-500 text-white'
@@ -588,7 +588,7 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
                   value={listVersion}
                   onChange={(e) => setListVersion(Number(e.target.value))}
                   aria-label="Filtrar los hilos por versión"
-                  className="ml-auto rounded-lg border border-slate-200 px-2 py-0.5 text-[11.5px] font-semibold text-slate-600"
+                  className="ml-auto rounded-lg border border-slate-200 px-2 py-0.5 text-lb-xs font-semibold text-slate-600"
                 >
                   <option value={0}>Todas las versiones</option>
                   {versions.list.map((row) => <option key={row.version} value={row.version}>Sobre la V{row.version}</option>)}
@@ -597,13 +597,13 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
             </div>
 
             {notice && (
-              <div className="mx-3 mt-2 flex items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-2 text-[12.5px] text-amber-800">
+              <div className="mx-3 mt-2 flex items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-2 text-lb-sm text-amber-800">
                 <span>{notice}</span>
                 <button onClick={() => setNotice('')} aria-label="Cerrar aviso"><X size={13} /></button>
               </div>
             )}
             {error && (
-              <div className="mx-3 mt-2 flex items-center justify-between gap-2 rounded-lg bg-rose-50 px-3 py-2 text-[12.5px] text-rose-700">
+              <div className="mx-3 mt-2 flex items-center justify-between gap-2 rounded-lg bg-rose-50 px-3 py-2 text-lb-sm text-rose-700">
                 <span>{error}</span>
                 <button onClick={() => setError('')} aria-label="Cerrar aviso"><X size={13} /></button>
               </div>
@@ -611,12 +611,12 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
 
             <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overflow-x-hidden p-3">
               {visibleRoots.length === 0 && !pick && !!(stateFilter || listVersion) && (
-                <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-[13px] text-slate-400">
+                <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-lb-sm text-slate-400">
                   Ningún hilo coincide con el filtro.
                 </div>
               )}
               {visibleRoots.length === 0 && !pick && !stateFilter && !listVersion && (
-                <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-[13px] leading-relaxed text-slate-400">
+                <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-lb-sm leading-relaxed text-slate-400">
                   Aún no hay comentarios. Pulsa <b className="text-slate-600">Señalar para comentar</b> y haz clic sobre lo que quieras revisar.
                 </div>
               )}
@@ -625,20 +625,20 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
                   key={root.id}
                   id={`hilo-${root.id}`}
                   className={`rounded-xl border p-3 transition ${
-                    activeId === root.id ? 'border-indigo-400 ring-2 ring-indigo-100' : root.status === 'RESOLVED' ? 'border-emerald-200 bg-emerald-50/40' : 'border-slate-200'
+                    activeId === root.id ? 'border-lb-accent-400 ring-2 ring-lb-accent-100' : root.status === 'RESOLVED' ? 'border-emerald-200 bg-emerald-50/40' : 'border-slate-200'
                   }`}
                 >
                   <button onClick={() => goTo(root)} className="mb-1.5 flex w-full items-start gap-2 text-left">
                     <span
-                      className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-[11px] font-black ${
+                      className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-lb-2xs font-black ${
                         root.status === 'RESOLVED' ? 'bg-emerald-500 text-white' : 'bg-amber-400 text-amber-950'
                       }`}
                     >
                       {root.n}
                     </span>
-                    <span className="min-w-0 flex-1 text-[11.5px] leading-snug text-slate-500">
+                    <span className="min-w-0 flex-1 text-lb-xs leading-snug text-slate-500">
                       {versions.list.length > 0 && (
-                        <span className={`mr-1 rounded px-1 py-px text-[10px] font-bold ${(root.version ?? 1) === versions.live ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-500'}`}>
+                        <span className={`mr-1 rounded px-1 py-px text-lb-2xs font-bold ${(root.version ?? 1) === versions.live ? 'bg-lb-accent-50 text-lb-accent-700' : 'bg-slate-100 text-slate-500'}`}>
                           V{root.version ?? 1}
                         </span>
                       )}
@@ -646,11 +646,11 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
                       {root.target?.section && <span> · {root.target.section}</span>}
                     </span>
                     {stateOf(root) === 'resolved' ? (
-                      <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-bold text-emerald-700"><CheckCircle2 size={12} /> Atendido</span>
+                      <span className="inline-flex shrink-0 items-center gap-1 text-lb-2xs font-bold text-emerald-700"><CheckCircle2 size={12} /> Atendido</span>
                     ) : stateOf(root) === 'answered' ? (
-                      <span className="shrink-0 text-[11px] font-bold text-sky-700">Respondido</span>
+                      <span className="shrink-0 text-lb-2xs font-bold text-sky-700">Respondido</span>
                     ) : (
-                      <span className="shrink-0 text-[11px] font-bold text-amber-700">Sin responder</span>
+                      <span className="shrink-0 text-lb-2xs font-bold text-amber-700">Sin responder</span>
                     )}
                   </button>
                   {renderBody(root)}
@@ -666,12 +666,12 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
                       onChange={(e) => setReplies((prev) => ({ ...prev, [root.id]: e.target.value }))}
                       onKeyDown={(e) => { if (e.key === 'Enter') void reply(root) }}
                       placeholder="Responder…"
-                      className="min-w-0 flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[12.5px]"
+                      className="min-w-0 flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-lb-sm"
                     />
                     <button
                       onClick={() => reply(root)}
                       disabled={busy === root.id || !(replies[root.id] || '').trim()}
-                      className="rounded-lg bg-slate-800 px-2.5 py-1.5 text-[12px] font-bold text-white disabled:opacity-40"
+                      className="rounded-lg bg-slate-800 px-2.5 py-1.5 text-lb-xs font-bold text-white disabled:opacity-40"
                     >
                       {busy === root.id ? <Loader2 size={12} className="animate-spin" /> : 'Enviar'}
                     </button>
