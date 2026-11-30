@@ -17,6 +17,7 @@ import { generateJsonWithAI } from '../_lib/ai.js'
 import { denied, guard, requireModule } from '../_lib/lb-auth.js'
 import { lbDataSources, lbSources, loadResource } from '../_lib/lb-store.js'
 import { planningContextFor, planningPrompt } from '../_lib/lb-planning.js'
+import { canEditStage } from '../../src/learning/lib/roles.js'
 import { LB_BLOCK_SPECS, sanitizeContent, validateOva, type LbBlockType } from '../../src/learning/lib/blocks.js'
 import type { LbDirectives } from '../../src/learning/lib/directives.js'
 
@@ -99,6 +100,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const check = await guard(req, resource.workspaceId, 'ai.use', gate.session)
     if (!check.ok) return denied(res, check)
+    // El asistente escribe el recurso producido: es de quien edita esa etapa.
+    if (!canEditStage(check.role, 'producido')) {
+      return res.status(403).json({ ok: false, error: 'El recurso producido lo editan el gestor y el diseñador gráfico' })
+    }
 
     // Las fuentes de datos abiertas del workspace se le nombran a la IA para
     // que sepa de dónde puede tomar cifras y cómo citarlas.
@@ -164,7 +169,7 @@ Devuelve el guion completo ya modificado, conservando intacto todo lo que la pet
       return res.status(400).json({ ok: false, error: `Operación desconocida: ${op}` })
     }
 
-    const { providerUsed, data } = await generateJsonWithAI({ prompt, temperature: 0.4, maxTokens: 12_000 })
+    const { providerUsed, data } = await generateJsonWithAI({ prompt, provider: 'claude-first', temperature: 0.4, maxTokens: 16_000 })
     const proposal = sanitizeContent(data, directives)
     if (!proposal.lessons.length) {
       return res.status(502).json({ ok: false, error: 'La IA no devolvió un guion utilizable. Reintenta o ajusta la indicación.' })

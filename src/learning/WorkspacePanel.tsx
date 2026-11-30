@@ -14,7 +14,7 @@ import { Check, Loader2, Plus, Save, Trash2, X, Users, Palette, GraduationCap, P
 import { useDialogs } from '../cotizador/ui/dialogs'
 import { LB_BLOCK_SPECS, LB_BLOCK_TYPES, type LbBlockType } from './lib/blocks'
 import type { LbDirectives } from './lib/directives'
-import { LB_ROLES, LB_ROLE_HINT, LB_ROLE_LABEL, LB_ROLE_STYLE, can, type LbRole } from './lib/roles'
+import { LB_ROLE_ORDER, LB_ROLE_HINT, LB_ROLE_LABEL, LB_ROLE_STYLE, can, type LbRole } from './lib/roles'
 import { learningApi, type DataSourceRow, type MemberRow, type WorkspaceRow } from './lib/api'
 import { IntegrationsPanel } from './IntegrationsPanel'
 
@@ -101,7 +101,7 @@ export function WorkspacePanel({
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
 
-  const [invite, setInvite] = useState({ identifier: '', role: 'EDITOR' as LbRole })
+  const [invite, setInvite] = useState({ identifier: '', role: 'AUTHOR' as LbRole })
   const [newSource, setNewSource] = useState({ name: '', provider: 'GENERIC', endpoint: '', notes: '' })
 
   useEffect(() => { setDraft(structuredClone(workspace)); setSaved(false) }, [workspace])
@@ -157,7 +157,7 @@ export function WorkspacePanel({
     setBusy('invite'); setError('')
     try {
       await learningApi.workspaces.memberAdd(workspace.id, invite.identifier.trim(), invite.role)
-      setInvite({ identifier: '', role: 'EDITOR' })
+      setInvite({ identifier: '', role: 'AUTHOR' })
       await loadTeam()
     } catch (e: any) { setError(e.message) } finally { setBusy('') }
   }
@@ -584,7 +584,7 @@ export function WorkspacePanel({
                         className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-lb-sm"
                         aria-label={`Rol de ${member.displayName}`}
                       >
-                        {LB_ROLES.map((value) => <option key={value} value={value}>{LB_ROLE_LABEL[value]}</option>)}
+                        {LB_ROLE_ORDER.map((value) => <option key={value} value={value}>{LB_ROLE_LABEL[value]}{value === 'EDITOR' ? ' (todas las etapas)' : ''}</option>)}
                       </select>
                     ) : (
                       <span className={`rounded-full border px-2.5 py-0.5 text-lb-2xs font-semibold ${LB_ROLE_STYLE[member.role]}`}>
@@ -626,7 +626,7 @@ export function WorkspacePanel({
                       className="rounded-lg border border-slate-300 px-3 py-2 text-lb-sm"
                       aria-label="Rol"
                     >
-                      {LB_ROLES.map((value) => <option key={value} value={value}>{LB_ROLE_LABEL[value]}</option>)}
+                      {LB_ROLE_ORDER.map((value) => <option key={value} value={value}>{LB_ROLE_LABEL[value]}{value === 'EDITOR' ? ' (todas las etapas)' : ''}</option>)}
                     </select>
                     <button
                       onClick={addMember}

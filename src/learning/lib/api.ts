@@ -10,7 +10,7 @@ import type { LbPodcastContent } from './podcast.js'
 import type { LbCapability, LbRole } from './roles.js'
 import type { LbResourceKind, LbShareMode, LbStatus } from './resources.js'
 import type { LbReviewTarget } from './review.js'
-import type { LbDocStage, LbStageState } from './stages.js'
+import type { LbDocStage, LbStageKey, LbStageProgress, LbStageState, LbStageStatus } from './stages.js'
 import type { LbFolderType } from './folders.js'
 import type { LbPlanning, LbPlanningField, LbPlanningPayload } from './planning.js'
 
@@ -132,6 +132,8 @@ export type ResourceRow = {
   role?: LbRole
   /** Solo en la metabiblioteca: hilos de revisión sin atender. */
   openComments?: number
+  /** Estado de cada etapa que ya tiene uno; las que faltan van «en curso». */
+  progress?: Partial<Record<LbStageKey, LbStageStatus>>
 }
 
 export type ResourceDetail = ResourceRow & {
@@ -172,6 +174,8 @@ export type ProbeRow = {
 export type StagesPayload = {
   stages: LbStageState[]
   comments: Array<{ stage: LbDocStage; version: number | null; status: 'OPEN' | 'RESOLVED'; count: number }>
+  /** En qué va cada una de las cuatro etapas. Falta en respuestas anteriores a la fase 2. */
+  progress?: Partial<Record<LbStageKey, LbStageProgress>>
 }
 
 export type CommentRow = {
@@ -415,6 +419,8 @@ export const learningApi = {
       post('/api/learning/stages', { op: 'publish', resourceId, stage, published, rotate }),
     remove: (resourceId: string, stage: LbDocStage, version: number): Promise<StagesPayload> =>
       post('/api/learning/stages', { op: 'delete', resourceId, stage, version }),
+    setStatus: (resourceId: string, stage: LbStageKey, status: LbStageStatus): Promise<StagesPayload> =>
+      post('/api/learning/stages', { op: 'status', resourceId, stage, status }),
     previewUrl: (resourceId: string, stage: LbDocStage, version?: number) =>
       `/api/learning/stages?preview=${encodeURIComponent(resourceId)}&stage=${stage}${version ? `&v=${version}` : ''}`,
     downloadUrl: (resourceId: string, stage: LbDocStage, version?: number) =>

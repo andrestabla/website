@@ -79,7 +79,10 @@
       "maxDuration": 30
     },
     "api/learning/planning.ts": {
-      "maxDuration": 60
+      "maxDuration": 300
+    },
+    "api/learning/ai.ts": {
+      "maxDuration": 300
     },
     "api/learning/stages.ts": {
       "memory": 1024,

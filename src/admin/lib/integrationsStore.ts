@@ -19,6 +19,12 @@ export type OpenAIConfig = {
   maxTokens: number
 }
 
+export type AnthropicConfig = {
+  apiKey: string
+  model: string
+  effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+}
+
 export type SMTPConfig = {
   provider: string
   host: string
@@ -48,6 +54,7 @@ export type TavilyConfig = {
 export type IntegrationsState = {
   gemini: { enabled: boolean; status: IntegrationStatus; config: GeminiConfig }
   openai: { enabled: boolean; status: IntegrationStatus; config: OpenAIConfig }
+  anthropic: { enabled: boolean; status: IntegrationStatus; config: AnthropicConfig }
   smtp: { enabled: boolean; status: IntegrationStatus; config: SMTPConfig }
   r2: { enabled: boolean; status: IntegrationStatus; config: R2Config }
   tavily: { enabled: boolean; status: IntegrationStatus; config: TavilyConfig }
@@ -64,6 +71,11 @@ export const defaultIntegrations: IntegrationsState = {
     enabled: false,
     status: 'unconfigured',
     config: { apiKey: '', orgId: '', model: 'gpt-4o', maxTokens: 4096 },
+  },
+  anthropic: {
+    enabled: false,
+    status: 'unconfigured',
+    config: { apiKey: '', model: 'claude-opus-5-5', effort: 'medium' },
   },
   smtp: {
     enabled: false,
@@ -96,6 +108,7 @@ export function isConfigured(state: IntegrationsState, key: keyof IntegrationsSt
   const required: Record<keyof IntegrationsState, string[]> = {
     gemini: ['apiKey'],
     openai: ['apiKey'],
+    anthropic: ['apiKey'],
     smtp: ['host', 'user', 'password', 'fromEmail'],
     r2: ['accountId', 'accessKeyId', 'secretAccessKey', 'bucketName'],
     tavily: ['apiKey'],

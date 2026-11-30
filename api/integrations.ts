@@ -22,6 +22,7 @@ function preserveMaskedSecrets(next: any, prev: any) {
   const pairs: Array<[string[], string[]]> = [
     [['gemini', 'config', 'apiKey'], ['gemini', 'config', 'apiKey']],
     [['openai', 'config', 'apiKey'], ['openai', 'config', 'apiKey']],
+    [['anthropic', 'config', 'apiKey'], ['anthropic', 'config', 'apiKey']],
     [['smtp', 'config', 'password'], ['smtp', 'config', 'password']],
     [['r2', 'config', 'secretAccessKey'], ['r2', 'config', 'secretAccessKey']],
     [['r2', 'config', 'accessKeyId'], ['r2', 'config', 'accessKeyId']],

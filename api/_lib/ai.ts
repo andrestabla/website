@@ -1,8 +1,15 @@
 import { GoogleGenerativeAI } from '@google/generative-ai'
 import { prisma } from './prisma.js'
 import { INTEGRATIONS_SNAPSHOT_ID, applyServerEnv, defaultIntegrations, sanitizeIntegrations } from './integrations.js'
+import { generateJsonWithClaude, researchWithClaude, type ClaudeConfig } from './ai-anthropic.js'
 
-export type AIProvider = 'gemini' | 'openai' | 'auto'
+/**
+ * 'auto' conserva el orden de siempre (OpenAI, Gemini y Claude al final) para no
+ * cambiarle el proveedor a lo que ya funciona. 'claude-first' pone a Claude
+ * delante y deja a los otros de respaldo: es lo que usa el Learning Builder.
+ */
+export type AIProvider = 'gemini' | 'openai' | 'anthropic' | 'auto' | 'claude-first'
+type ProviderName = 'openai' | 'gemini' | 'anthropic'
 
 type AiIntegrations = ReturnType<typeof sanitizeIntegrations>
 
@@ -27,15 +34,20 @@ async function getServerIntegrations(): Promise<AiIntegrations> {
   }
 }
 
-function getProviderOrder(provider: AIProvider, integrations: AiIntegrations): Array<'openai' | 'gemini'> {
-  const openaiReady = integrations.openai.enabled && !!integrations.openai.config.apiKey
-  const geminiReady = integrations.gemini.enabled && !!integrations.gemini.config.apiKey
-  if (provider === 'openai') return openaiReady ? ['openai'] : []
-  if (provider === 'gemini') return geminiReady ? ['gemini'] : []
-  const order: Array<'openai' | 'gemini'> = []
-  if (openaiReady) order.push('openai')
-  if (geminiReady) order.push('gemini')
-  return order
+function getProviderOrder(provider: AIProvider, integrations: AiIntegrations): ProviderName[] {
+  const ready: Record<ProviderName, boolean> = {
+    openai: integrations.openai.enabled && !!integrations.openai.config.apiKey,
+    gemini: integrations.gemini.enabled && !!integrations.gemini.config.apiKey,
+    anthropic: integrations.anthropic.enabled && !!integrations.anthropic.config.apiKey,
+  }
+  if (provider === 'openai' || provider === 'gemini' || provider === 'anthropic') return ready[provider] ? [provider] : []
+  const order: ProviderName[] = provider === 'claude-first' ? ['anthropic', 'openai', 'gemini'] : ['openai', 'gemini', 'anthropic']
+  return order.filter((name) => ready[name])
+}
+
+function claudeConfig(integrations: AiIntegrations): ClaudeConfig {
+  const config = integrations.anthropic.config
+  return { apiKey: config.apiKey, model: config.model, effort: config.effort }
 }
 
 /** Los gpt-5/o-series usan max_completion_tokens y no aceptan temperature explícita. */
@@ -204,7 +216,8 @@ export async function generateChatWithAI({
   model?: string
 }): Promise<{ providerUsed: 'openai' | 'gemini'; text: string }> {
   const integrations = await getServerIntegrations()
-  const order = getProviderOrder(provider, integrations)
+  // El chat libre sigue en OpenAI y Gemini; Claude entra por las respuestas JSON.
+  const order = getProviderOrder(provider, integrations).filter((name): name is 'openai' | 'gemini' => name !== 'anthropic')
   if (order.length === 0) {
     throw new Error('No AI provider configured (OpenAI/Gemini)')
   }
@@ -231,6 +244,7 @@ export async function getAiAvailability() {
   return {
     openai: integrations.openai.enabled && !!integrations.openai.config.apiKey,
     gemini: integrations.gemini.enabled && !!integrations.gemini.config.apiKey,
+    anthropic: integrations.anthropic.enabled && !!integrations.anthropic.config.apiKey,
   }
 }
 
@@ -240,6 +254,7 @@ export async function generateJsonWithAI({
   temperature = 0.3,
   maxTokens = 1200,
   model,
+  schema,
 }: {
   prompt: string
   provider?: AIProvider
@@ -247,16 +262,23 @@ export async function generateJsonWithAI({
   maxTokens?: number
   /** Override de modelo OpenAI para esta llamada (p. ej. el Cotizador usa gpt-5.5). */
   model?: string
-}): Promise<{ providerUsed: 'openai' | 'gemini'; data: any }> {
+  /** JSON Schema de la respuesta; Claude lo usa como salida estructurada. */
+  schema?: Record<string, unknown>
+}): Promise<{ providerUsed: ProviderName; data: any }> {
   const integrations = await getServerIntegrations()
   const order = getProviderOrder(provider, integrations)
   if (order.length === 0) {
-    throw new Error('No AI provider configured (OpenAI/Gemini)')
+    throw new Error('No AI provider configured (OpenAI/Gemini/Claude)')
   }
 
   let lastError: unknown = null
   for (const selected of order) {
     try {
+      if (selected === 'anthropic') {
+        // El override de modelo es de OpenAI: Claude usa el suyo.
+        const data = await generateJsonWithClaude({ prompt, config: claudeConfig(integrations), maxTokens: Math.max(maxTokens, 4000), schema })
+        return { providerUsed: 'anthropic', data }
+      }
       if (selected === 'openai') {
         const data = await generateJsonWithOpenAI({ prompt, integrations, temperature, maxTokens, modelOverride: model })
         return { providerUsed: 'openai', data }
@@ -269,4 +291,16 @@ export async function generateJsonWithAI({
   }
 
   throw new Error(lastError instanceof Error ? lastError.message : 'AI generation failed')
+}
+
+/**
+ * Investigar en la web y responder con fuentes. Solo Claude lo hace aquí: sin
+ * Claude configurado, se dice en vez de inventar sin buscar.
+ */
+export async function researchWithAI(args: Omit<Parameters<typeof researchWithClaude>[0], 'config'>) {
+  const integrations = await getServerIntegrations()
+  if (!(integrations.anthropic.enabled && integrations.anthropic.config.apiKey)) {
+    throw new Error('La búsqueda web necesita Claude: configúralo en Integraciones o con ANTHROPIC_API_KEY')
+  }
+  return researchWithClaude({ ...args, config: claudeConfig(integrations) })
 }

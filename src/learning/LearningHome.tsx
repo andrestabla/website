@@ -34,6 +34,7 @@ import { WorkspacePanel } from './WorkspacePanel'
 import { FolderDialog } from './FolderDialog'
 import { FolderTypeIcon, PlanningPanel } from './PlanningPanel'
 import { folderSpec, moveError, type LbFolderType } from './lib/folders'
+import { LB_STAGE_KEYS, LB_STAGE_SPECS, LB_STAGE_STATUS_LABEL, currentFlowStage } from './lib/stages'
 import { CardsSkeleton, Notice } from './ui'
 
 /** Los iconos que declara cada tipo de recurso, resueltos aquí. */
@@ -430,6 +431,25 @@ export function LearningHome() {
           )}
           {resource.status === 'PUBLISHED' && <span><b className="text-slate-700">{resource.views}</b> lecturas</span>}
         </div>
+        {/* En qué etapa va: la primera que el gestor no ha aprobado. */}
+        {(() => {
+          const progress = resource.progress || {}
+          // Los recursos de antes del flujo no tienen estado: no se les inventa uno.
+          if (!Object.keys(progress).length) return null
+          const key = currentFlowStage(progress, true)
+          const status = progress[key] || 'EN_CURSO'
+          const allDone = LB_STAGE_KEYS.every((stage) => progress[stage] === 'APROBADA' || (stage === 'texto' && !progress.texto))
+          return (
+            <div className="mt-2 flex items-center gap-1.5 text-lb-2xs">
+              <span className="font-semibold text-slate-400">{allDone ? 'Flujo' : `Etapa ${LB_STAGE_SPECS[key].n}`}</span>
+              <span className={`rounded-full px-1.5 py-0.5 font-bold ${
+                allDone ? 'bg-emerald-100 text-emerald-800' : status === 'EN_REVISION' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
+              }`}>
+                {allDone ? 'Completo' : `${LB_STAGE_SPECS[key].label} · ${LB_STAGE_STATUS_LABEL[status]}`}
+              </span>
+            </div>
+          )
+        })()}
         {!!resource.openComments && (
           <div className="mt-2 inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-lb-2xs font-semibold text-amber-700">
             <MessageSquare size={11} /> {resource.openComments} de revisión sin atender

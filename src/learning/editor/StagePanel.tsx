@@ -18,7 +18,7 @@ import {
 import { useDialogs } from '../../cotizador/ui/dialogs'
 import { learningApi, timeAgo, toBase64, type CommentRow, type StagesPayload } from '../lib/api'
 import { describeTarget } from '../lib/review'
-import { can, type LbRole } from '../lib/roles'
+import { can, canEditStage, type LbRole } from '../lib/roles'
 import {
   LB_DOC_STAGE_FORMATS, stageAnchor, stageFormatOf, type LbDocStage, type LbStageSpec, type LbStageState,
 } from '../lib/stages'
@@ -41,11 +41,13 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
   const stage = spec.doc as LbDocStage
   const { confirm, prompt, dialogs } = useDialogs()
   const fileRef = useRef<HTMLInputElement>(null)
-  const editable = can(role, 'resource.edit')
+  // Escriben en la Escritura y el Guion el gestor, el autor y el diseñador
+  // instruccional; los demás miembros la leen y la comentan.
+  const editable = canEditStage(role, spec.key)
   const maySeeComments = can(role, 'comment.view')
   const mayComment = can(role, 'comment.create')
   const mayResolve = can(role, 'comment.resolve')
-  const mayShare = can(role, 'resource.share')
+  const mayShare = editable || can(role, 'resource.share')
 
   const docs = state?.docs || []
   const live = docs[0]

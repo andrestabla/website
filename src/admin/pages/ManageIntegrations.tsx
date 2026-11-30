@@ -3,10 +3,10 @@
  * Each provider has a step-by-step wizard in a slide-over panel.
  */
 import { useState, useEffect } from 'react'
-import { Zap, ChevronRight, CheckCircle2, XCircle, AlertCircle, Eye, EyeOff, X, ArrowRight, ArrowLeft, Save, RefreshCw, Cloud, Mail, Bot, Cpu, Globe } from 'lucide-react'
+import { Zap, ChevronRight, CheckCircle2, XCircle, AlertCircle, Eye, EyeOff, X, ArrowRight, ArrowLeft, Save, RefreshCw, Cloud, Mail, Bot, Cpu, Globe, Sparkles } from 'lucide-react'
 import {
     defaultIntegrations, fetchIntegrations, persistIntegrations, isConfigured,
-    type IntegrationsState, type GeminiConfig, type OpenAIConfig, type SMTPConfig, type R2Config, type TavilyConfig,
+    type IntegrationsState, type GeminiConfig, type OpenAIConfig, type AnthropicConfig, type SMTPConfig, type R2Config, type TavilyConfig,
 } from '../lib/integrationsStore'
 
 // ─── Types ─────────────────────────────────────────────────────────────────
@@ -119,6 +119,15 @@ const integrationDefs = [
         color: 'bg-emerald-600',
         tagline: 'GPT-4o, embeddings y Whisper para tu stack de IA',
         docs: 'https://platform.openai.com/docs',
+        steps: ['Credenciales', 'Modelo', 'Confirmar'],
+    },
+    {
+        key: 'anthropic' as IntegrationKey,
+        label: 'Claude (Anthropic)',
+        icon: Sparkles,
+        color: 'bg-orange-600',
+        tagline: 'Claude Opus 5.5 con búsqueda web — el asistente del Learning Builder',
+        docs: 'https://platform.claude.com/docs',
         steps: ['Credenciales', 'Modelo', 'Confirmar'],
     },
     {
@@ -245,6 +254,49 @@ function OpenAIWizard({ step, config, onChange }: { step: number; config: OpenAI
                 <ConfirmRow label="API Key" value={config.apiKey ? `${'•'.repeat(12)}${config.apiKey.slice(-4)}` : '—'} />
                 <ConfirmRow label="Org ID" value={config.orgId || 'N/A'} />
                 <ConfirmRow label="Max Tokens" value={String(config.maxTokens)} />
+            </div>
+        </div>
+    )
+}
+
+function AnthropicWizard({ step, config, onChange }: { step: number; config: AnthropicConfig; onChange: (c: Partial<AnthropicConfig>) => void }) {
+    if (step === 0) return (
+        <div className="space-y-6">
+            <div className="bg-orange-50 border border-orange-200 p-4 text-sm text-orange-900">
+                <strong>¿Cómo obtener tu API Key?</strong><br />
+                En <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer" className="underline font-bold">platform.claude.com → API Keys</a> crea una clave para este sitio.
+                También puedes definirla como <code className="bg-orange-100 px-1">ANTHROPIC_API_KEY</code> en las variables de entorno del servidor, que tienen prioridad.
+            </div>
+            <FormField label="API Key" hint="Empieza con 'sk-ant-...'">
+                <SecretInput value={config.apiKey} onChange={v => onChange({ apiKey: v })} placeholder="sk-ant-..." />
+            </FormField>
+        </div>
+    )
+    if (step === 1) return (
+        <div className="space-y-6">
+            <FormField label="Modelo" hint="Claude Opus 5.5 es el recomendado: el más capaz de la línea Opus, con búsqueda web incorporada.">
+                <SelectInput value={config.model} onChange={v => onChange({ model: v })} options={[
+                    { value: 'claude-opus-5-5', label: 'Claude Opus 5.5 (recomendado)' },
+                    { value: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 (más rápido y económico)' },
+                    { value: 'claude-fable-5-2', label: 'Claude Fable 5.2 (el más capaz, mayor costo)' },
+                ]} />
+            </FormField>
+            <FormField label="Profundidad de razonamiento" hint="Más profundidad mejora las tareas difíciles y cuesta más tokens. Media es un buen punto de partida.">
+                <SelectInput value={config.effort} onChange={v => onChange({ effort: v as AnthropicConfig['effort'] })} options={[
+                    { value: 'low', label: 'Baja (rápida)' },
+                    { value: 'medium', label: 'Media (recomendada)' },
+                    { value: 'high', label: 'Alta' },
+                    { value: 'xhigh', label: 'Muy alta' },
+                ]} />
+            </FormField>
+        </div>
+    )
+    return (
+        <div className="space-y-4">
+            <div className="bg-slate-50 border border-slate-200 p-6 space-y-3 font-mono text-sm">
+                <ConfirmRow label="Modelo" value={config.model} />
+                <ConfirmRow label="API Key" value={config.apiKey ? `${'•'.repeat(12)}${config.apiKey.slice(-4)}` : '—'} />
+                <ConfirmRow label="Razonamiento" value={config.effort} />
             </div>
         </div>
     )
@@ -587,6 +639,8 @@ export function ManageIntegrations() {
                 return <GeminiWizard step={step} config={draftConfig as unknown as GeminiConfig} onChange={handleChange as (c: Partial<GeminiConfig>) => void} />
             case 'openai':
                 return <OpenAIWizard step={step} config={draftConfig as unknown as OpenAIConfig} onChange={handleChange as (c: Partial<OpenAIConfig>) => void} />
+            case 'anthropic':
+                return <AnthropicWizard step={step} config={draftConfig as unknown as AnthropicConfig} onChange={handleChange as (c: Partial<AnthropicConfig>) => void} />
             case 'smtp':
                 return <SMTPWizard step={step} config={draftConfig as unknown as SMTPConfig} onChange={handleChange as (c: Partial<SMTPConfig>) => void} />
             case 'r2':
@@ -637,7 +691,7 @@ export function ManageIntegrations() {
                 <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
                 <div>
                     <p className="text-amber-900 font-bold text-sm mb-1">Persistencia en servidor (producción)</p>
-                    <p className="text-amber-700 font-light text-sm">La configuración se guarda en <code className="bg-amber-100 px-1">Neon/Postgres</code> vía <code className="bg-amber-100 px-1">/api/integrations</code>. Las variables de entorno del servidor tienen prioridad para Gemini/OpenAI.</p>
+                    <p className="text-amber-700 font-light text-sm">La configuración se guarda en <code className="bg-amber-100 px-1">Neon/Postgres</code> vía <code className="bg-amber-100 px-1">/api/integrations</code>. Las variables de entorno del servidor tienen prioridad para Gemini, OpenAI y Claude.</p>
                 </div>
             </div>
 
