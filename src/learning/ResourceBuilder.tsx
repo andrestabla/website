@@ -43,7 +43,7 @@ import { CommentsPanel } from './CommentsPanel'
 import type { CommentRow, StagesPayload } from './lib/api'
 import { StagePanel } from './editor/StagePanel'
 import { StageWriter } from './editor/StageWriter'
-import { LB_STAGE_KEYS, LB_STAGE_SPECS, stageOfAnchor, type LbDocStage, type LbStageKey, type LbStageStatus } from './lib/stages'
+import { LB_STAGE_KEYS, LB_STAGE_SPECS, stageFormatOf, stageOfAnchor, type LbDocStage, type LbStageKey, type LbStageStatus } from './lib/stages'
 import { StageStatusBar } from './builder/StageStatusBar'
 import { stageRow, type ReadinessRow } from './lib/readiness'
 import { BuilderHeader, type BuilderLayout } from './builder/BuilderHeader'
@@ -630,7 +630,9 @@ export function ResourceBuilder() {
   const stageDocsForDelivery = (['TEXTO', 'GUION'] as const)
     .map((stage) => ({ stage, doc: stageState(stage)?.docs[0] }))
     .filter((row): row is { stage: 'TEXTO' | 'GUION'; doc: NonNullable<typeof row.doc> } => !!row.doc)
-    .map(({ stage, doc }) => ({ stage, label: stage === 'TEXTO' ? 'Escritura' : 'Guion', version: doc.version, format: doc.format }))
+    .map(({ stage, doc }) => ({ stage, label: stage === 'TEXTO' ? 'Escritura' : 'Guion', version: doc.version,
+      // Una versión escrita en línea se descarga en el formato de su archivo: Word o, el guion por pantallas, PowerPoint.
+      format: doc.format === 'online' ? stageFormatOf(doc.fileName) || 'docx' : doc.format }))
 
   const visibleStages = LB_STAGE_KEYS.filter((key) => stageTabs[key].length > 0)
   const tabItems: TabItem<Tab>[] = tabs.map(([key, label, icon]) => ({
