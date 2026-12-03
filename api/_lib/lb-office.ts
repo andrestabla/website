@@ -456,6 +456,39 @@ function renderDocx(pack: Pack): { html: string; units: number } {
     return { text, level }
   }
 
+  // ── Comentarios al margen ──
+  // En muchos guiones las indicaciones de producción viven en los comentarios
+  // de Word. Sin ellos la lectura queda incompleta: cada uno se pinta junto al
+  // párrafo que señala, con una llamada numerada en el punto exacto.
+  const notes = new Map<string, { author: string; text: string[] }>()
+  const commentsDoc = pack.doc('word/comments.xml')
+  if (commentsDoc) {
+    for (const comment of findAll(commentsDoc, 'comment')) {
+      const text = findAll(comment, 'p')
+        .map((p) => findAll(p, 't').map((t) => t.textContent || '').join('').trim())
+        .filter(Boolean)
+      if (text.length) notes.set(at(comment, 'id'), { author: at(comment, 'author'), text })
+    }
+  }
+  const noteNumber = new Map<string, number>()
+  /** Los comentarios que se abren en el párrafo en curso. */
+  let cited: string[] = []
+  const cite = (id: string): string => {
+    if (!notes.has(id) || noteNumber.has(id)) return ''
+    noteNumber.set(id, noteNumber.size + 1)
+    cited.push(id)
+    return `<span class="lb-cref" data-n="${noteNumber.size}"></span>`
+  }
+  const citedNotes = (): string => {
+    const out = cited.map((id) => {
+      const note = notes.get(id)!
+      const body = note.text.map((line) => esc(line)).join('<br>')
+      return `<aside class="lb-coment" data-n="${noteNumber.get(id)}"><span class="lb-coment-rot">Comentario al margen${note.author ? ` · ${esc(note.author)}` : ''}:</span> ${body}</aside>`
+    }).join('')
+    cited = []
+    return out
+  }
+
   let headings = 0
   /** Cajas de texto flotantes de un párrafo: se pintan después de él. */
   let floating: string[] = []
@@ -491,6 +524,7 @@ function renderDocx(pack: Pack): { html: string; units: number } {
         case 'softHyphen': break
         case 'sym': out += '•'; break
         case 'drawing': out += drawing(child); break
+        case 'commentReference': out += cite(at(child, 'id')); break
         case 'pict': case 'object': {
           const data = find(child, 'imagedata')
           const rel = data ? rels.get(rid(data)) : null
@@ -567,12 +601,15 @@ function renderDocx(pack: Pack): { html: string; units: number } {
     const base: RunFmt = { ...docRun, ...style.run }
     floating = []
     runStats = { text: 0, bold: 0, size: 0 }
+    const outer = cited
+    cited = []
     const content = inline(p, base)
     const stats = runStats
-    const after = floating.join('')
+    const after = floating.join('') + citedNotes()
+    cited = outer
     floating = []
 
-    const hasText = content.replace(/<span class="lb-tab"><\/span>|<br>/g, '').trim() !== ''
+    const hasText = content.replace(/<span class="lb-tab"><\/span>|<br>|<span class="lb-cref"[^>]*><\/span>/g, '').trim() !== ''
     if (!hasText) {
       if (lastEmpty || after) return after
       lastEmpty = true
@@ -1233,6 +1270,15 @@ export const OFFICE_CSS = `
 .lb-math{font-family:'Cambria Math',Cambria,serif;font-style:italic}
 .lb-noimg{display:inline-block;padding:.3em .6em;border:1px dashed #cbd5e1;border-radius:4px;color:#64748b;font-size:9pt}
 .lb-caja{border:1px solid #cbd5e1;border-radius:4px;padding:.6em .8em;margin:.6em 0}
+.lb-cref::after{content:attr(data-n);display:inline-block;min-width:1.35em;margin:0 .15em;padding:0 .3em;border-radius:999px;background:#fde68a;color:#78350f;
+  font:700 .68em/1.5 system-ui,sans-serif;text-align:center;vertical-align:super;text-indent:0}
+.lb-coment{position:relative;margin:.15em 0 .8em 38%;padding:.45em .7em .5em 2.1em;border-left:3px solid #f59e0b;border-radius:0 6px 6px 0;background:#fffbeb;
+  color:#57534e;font:400 .82em/1.4 system-ui,sans-serif;text-align:left;text-indent:0}
+.lb-coment::before{content:attr(data-n);position:absolute;left:.55em;top:.5em;min-width:1.35em;padding:0 .3em;border-radius:999px;background:#fde68a;color:#78350f;
+  font-weight:700;font-size:.85em;line-height:1.5;text-align:center}
+.lb-coment-rot{font-weight:700;color:#92400e}
+td .lb-coment{margin-left:0}
+@media (max-width:640px){.lb-coment{margin-left:0}}
 .lb-tabla{border-collapse:collapse;width:100%;margin:.7em 0 1em;table-layout:fixed}
 .lb-tabla td{border:1px solid #94a3b8;padding:.35em .55em;vertical-align:top}
 .lb-tabla td>p:last-child{margin-bottom:0}
