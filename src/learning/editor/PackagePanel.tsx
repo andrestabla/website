@@ -47,6 +47,7 @@ type Incoming =
       propiedades?: number
     }
   | { source: 'lb-mirror'; type: 'prop'; at: number; value: string }
+  | { source: 'lb-mirror'; type: 'native-add'; kind: string; order: string }
   | { source: 'lb-mirror'; type: 'text'; at: number; value: string }
   | { source: 'lb-mirror'; type: 'image'; at: number; src: string; alt: string }
   | { source: 'lb-mirror'; type: 'add-before' | 'add-after' | 'remove'; at: number }
@@ -74,7 +75,7 @@ function porSeccion(patches: LbPatch[], secciones: Seccion[]): number[] {
   }
   for (const row of patches) {
     // Las propiedades no cuelgan de una sección del documento.
-    if (row.op === 'prop') continue
+    if (row.op === 'prop' || row.op === 'add') continue
     const starts = row.op === 'text' ? inicios.text : row.op === 'image' ? inicios.image : inicios.block
     let cual = 0
     for (let s = 0; s < starts.length; s += 1) {
@@ -168,6 +169,10 @@ export function PackagePanel({
   const frame = useRef<HTMLIFrameElement>(null)
   const [frameKey, setFrameKey] = useState(0)
   const reload = () => setFrameKey((value) => value + 1)
+  const awaitingSave = useRef(false)
+  useEffect(() => {
+    if (awaitingSave.current && saving === 'saved') { awaitingSave.current = false; setFrameKey((value) => value + 1) }
+  }, [saving])
 
   // El paquete cambia en cada tecleo dentro del marco; el manejador tiene que
   // ver siempre el último, y no el que había cuando se registró.
@@ -214,6 +219,25 @@ export function PackagePanel({
           // muestra, así que no hace falta recargar la pieza.
           patch({ op: 'prop', at: data.at, value: data.value })
           return
+        case 'native-add': {
+          // Un bloque nuevo en una lección de Rise: se crea y se coloca en el
+          // orden de una sola vez, y se recarga para verlo ya con sus textos.
+          const current = latest.current
+          if (!current) return
+          const path = pageRef.current
+          const previous = current.patches[path] || []
+          const seq = previous.filter((row) => row.op === 'add').length
+          const rest = previous.filter((row) => !(row.op === 'prop' && row.at === 0))
+          onChange({
+            ...current,
+            patches: { ...current.patches, [path]: [...rest, { op: 'add', at: seq, kind: String(data.kind) }, { op: 'prop', at: 0, value: String(data.order) }] },
+          })
+          // La página de trabajo la arma el servidor: se recarga cuando el
+          // retoque ya está guardado, no antes.
+          awaitingSave.current = true
+          window.setTimeout(() => { if (awaitingSave.current) { awaitingSave.current = false; reload() } }, 6000)
+          return
+        }
         case 'add-before':
           setAsking({ kind: 'add', at: data.at, where: 'before' })
           return
