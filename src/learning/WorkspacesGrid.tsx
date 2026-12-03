@@ -11,7 +11,8 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Library, Loader2, Plus, Users } from 'lucide-react'
 import { BRAND_MARK } from '../lib/seo'
 import { LB_ROLE_HINT, LB_ROLE_LABEL, LB_ROLE_STYLE } from './lib/roles'
-import { learningApi, timeAgo, type WorkspaceRow } from './lib/api'
+import { learningApi, timeAgo, type InboxItem, type WorkspaceRow } from './lib/api'
+import { InboxPanel } from './InboxPanel'
 import { CardsSkeleton, Notice } from './ui'
 
 const KIND_LABEL: Record<string, string> = {
@@ -28,6 +29,8 @@ export function WorkspacesGrid() {
   const [error, setError] = useState('')
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
+  /** La bandeja llega aparte: si tarda o falla, los workspaces ya están a la vista. */
+  const [inbox, setInbox] = useState<InboxItem[] | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -41,6 +44,11 @@ export function WorkspacesGrid() {
     }
   }, [])
   useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    let alive = true
+    learningApi.resources.inbox().then((payload) => { if (alive) setInbox(payload.items || []) }).catch(() => { if (alive) setInbox([]) })
+    return () => { alive = false }
+  }, [])
 
   const create = async () => {
     if (!name.trim()) return
@@ -65,14 +73,18 @@ export function WorkspacesGrid() {
         <img src={BRAND_MARK} alt="Algoritmo T" className="h-8 w-8 shrink-0" />
         <div className="leading-tight">
           <div className="text-sm font-black tracking-tight">Learning Builder</div>
-          <div className="text-lb-2xs text-slate-400">Tus workspaces</div>
+          <div className="text-lb-2xs text-slate-400">Tu trabajo y tus workspaces</div>
         </div>
       </header>
 
       {error && <Notice tone="danger" variant="band" onClose={() => setError('')}>{error}</Notice>}
 
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
-        <h1 className="text-2xl font-black tracking-tight">Workspaces</h1>
+        {/* Quien solo es invitado en todo no tiene trabajo que mostrar. */}
+        {workspaces.some((workspace) => workspace.role !== 'GUEST') && (
+          <InboxPanel items={inbox || []} loading={inbox === null} manyWorkspaces={workspaces.length > 1} />
+        )}
+        <h2 className="text-2xl font-black tracking-tight">Workspaces</h2>
         <p className="mb-8 mt-1 text-sm text-slate-500">
           Cada workspace es un cliente, con su equipo, su línea gráfica y su modelo instruccional. Entra al que vas a
           trabajar.

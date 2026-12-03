@@ -25,7 +25,7 @@ import {
   type LbResourceKind,
 } from './lib/resources'
 import { LB_STAT_LABELS, familyOf } from './lib/content'
-import { LB_ROLE_LABEL, LB_ROLE_STYLE, can, canApproveStage, canEditStage, type LbRole } from './lib/roles'
+import { LB_ROLE_LABEL, LB_ROLE_STYLE, can, type LbRole } from './lib/roles'
 import {
   learningApi, timeAgo,
   type FolderRow, type ResourceRow, type TrashRow, type WorkspaceRow,
@@ -35,21 +35,15 @@ import { FolderDialog } from './FolderDialog'
 import { FolderTypeIcon, PlanningPanel } from './PlanningPanel'
 import { folderSpec, moveError, type LbFolderType } from './lib/folders'
 import { LB_STAGE_KEYS, LB_STAGE_SPECS, LB_STAGE_STATUS_LABEL, currentFlowStage } from './lib/stages'
-import { CardsSkeleton, Notice } from './ui'
+import { CardsSkeleton, Notice, Segmented } from './ui'
+import { LB_TURN_LABEL, flowState, isActionable } from './lib/flow'
+import { FlowBoard } from './FlowBoard'
+import { Columns3, LayoutGrid } from 'lucide-react'
 
-/**
- * Qué le toca hacer a quien mira con un recurso, según la etapa en la que va:
- * escribirla, aprobarla, o nada (solo puede leerla o comentarla). Sale de lo
- * que la biblioteca ya trae, así que sirve para la tarjeta y para el filtro.
- */
-function turnOf(role: LbRole | null, progress: ResourceRow['progress']): 'write' | 'approve' | null {
-  const stages = progress || {}
-  if (!role || !Object.keys(stages).length) return null
-  const done = LB_STAGE_KEYS.every((stage) => stages[stage] === 'APROBADA' || (stage === 'texto' && !stages.texto))
-  if (done) return null
-  const key = currentFlowStage(stages, true)
-  if (stages[key] === 'EN_REVISION') return canApproveStage(role) ? 'approve' : null
-  return canEditStage(role, key) ? 'write' : null
+/** ¿Este recurso le pide algo a quien mira? Lo que cuenta el filtro «Me toca». */
+function turnOf(role: LbRole | null, progress: ResourceRow['progress']) {
+  const turn = flowState(role, progress).turn
+  return isActionable(turn) ? turn : null
 }
 
 /** Los iconos que declara cada tipo de recurso, resueltos aquí. */
@@ -85,6 +79,11 @@ export function LearningHome() {
   const [statusFilter, setStatusFilter] = useState('')
   /** Solo los recursos en los que a quien mira le toca escribir o aprobar. */
   const [mineOnly, setMineOnly] = useState(false)
+  /** Biblioteca (dónde está guardado) o tablero (en qué etapa va). Se recuerda entre visitas. */
+  const [view, setView] = useState<'library' | 'board'>(() => {
+    try { return localStorage.getItem('learning:vista') === 'board' ? 'board' : 'library' } catch { return 'library' }
+  })
+  useEffect(() => { try { localStorage.setItem('learning:vista', view) } catch { /* sin persistencia */ } }, [view])
   /** El workspace cuya biblioteca ya llegó: mientras no coincida, se está cargando. */
   const [libraryFor, setLibraryFor] = useState('')
   const [folders, setFolders] = useState<FolderRow[]>([])
@@ -224,6 +223,26 @@ export function LearningHome() {
      quedar escondido en otra y la búsqueda parecería no encontrar nada. */
   const filtrando = Boolean(needle || kindFilter || statusFilter || mineOnly)
   const libraryLoading = !!current && libraryFor !== current.code
+  // El tablero es del taller: el invitado solo consulta lo publicado. Y solo
+  // tiene sentido cuando algún recurso del workspace lleva flujo de etapas.
+  const canBoard = role !== 'GUEST' && !!role && resources.some((resource) => Object.keys(resource.progress || {}).length > 0)
+  /**
+   * Lo que entra al tablero: con búsqueda o filtros, lo encontrado en todo el
+   * workspace; sin ellos, lo de la carpeta abierta y todas las que cuelgan de
+   * ella, porque un curso se mira entero y no carpeta por carpeta.
+   */
+  const boardResources = useMemo(() => {
+    if (filtrando || !here) return filtered
+    const inside = new Set<string>([here])
+    let grew = true
+    while (grew) {
+      grew = false
+      for (const folder of folders) {
+        if (folder.parentId && inside.has(folder.parentId) && !inside.has(folder.id)) { inside.add(folder.id); grew = true }
+      }
+    }
+    return filtered.filter((resource) => resource.folderId && inside.has(resource.folderId))
+  }, [filtrando, here, filtered, folders])
   /** Cuántos recursos esperan a quien mira: es lo primero que quiere saber al entrar. */
   const mineCount = useMemo(() => resources.filter((resource) => turnOf(role, resource.progress) !== null).length, [resources, role])
 
@@ -481,7 +500,7 @@ export function LearningHome() {
               </span>
               {turnOf(role, progress) && (
                 <span className="rounded-full bg-lb-accent-600 px-1.5 py-0.5 font-bold text-white">
-                  {turnOf(role, progress) === 'approve' ? 'Por aprobar' : 'Te toca'}
+                  {LB_TURN_LABEL[turnOf(role, progress)!]}
                 </span>
               )}
             </div>
@@ -881,6 +900,17 @@ export function LearningHome() {
                   <Layers size={14} /> Limpiar
                 </button>
               )}
+              {canBoard && !inTrash && (
+                <Segmented
+                  className="ml-auto"
+                  value={view}
+                  onChange={setView}
+                  items={[
+                    { key: 'library', label: 'Biblioteca', icon: LayoutGrid },
+                    { key: 'board', label: 'Tablero', icon: Columns3 },
+                  ]}
+                />
+              )}
             </div>
 
             {inTrash ? (
@@ -993,7 +1023,16 @@ export function LearningHome() {
               )
             })()}
 
-            {filtrando ? (
+            {view === 'board' && canBoard ? (
+              <FlowBoard
+                resources={boardResources}
+                role={role}
+                onOpen={(resource) => navigate(`/ecosistema/learning/${resource.workspaceCode}/${resource.code}`)}
+                emptyHint={here
+                  ? 'Sube a una carpeta más alta, o vuelve a la biblioteca para ver los recursos de esta.'
+                  : 'Un recurso entra al flujo cuando se le sube un documento o se cambia el estado de una etapa.'}
+              />
+            ) : filtrando ? (
               filtered.length === 0 ? (
                 <div className="grid min-h-[30vh] place-items-center rounded-2xl border border-dashed border-slate-300 text-center">
                   <div>
