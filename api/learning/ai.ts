@@ -80,7 +80,7 @@ const SHAPE = `Devuelve SOLO un objeto JSON con esta forma exacta:
 {
   "cover": { "kicker": "", "title": "", "subtitle": "", "summary": "", "outcomes": ["…"] },
   "lessons": [
-    { "title": "", "kicker": "", "sectionKey": "", "blocks": [ { "type": "", "variant": "", "text": "", "caption": "", "items": [ { "title": "", "description": "" } ], "piles": [ { "id": "", "title": "" } ] } ] }
+    { "title": "", "kicker": "", "sectionKey": "", "blocks": [ { "type": "", "variant": "", "text": "", "caption": "", "brief": "", "items": [ { "title": "", "description": "" } ], "piles": [ { "id": "", "title": "" } ] } ] }
   ]
 }
 Reglas del JSON: sin comentarios, sin campos fuera de los descritos, sin Markdown alrededor.
@@ -109,6 +109,7 @@ const RISE_GUION_TO_BLOCKS = `CÓMO PASAR EL GUION AL OVA (guion vertical por le
 - La prosa va a "paragraph" (o "list" si son viñetas), literal y completa. La frase de impacto en negrita que abre la lección es su PRIMER bloque: "statement" (sube a la cabecera de la lección).
 - Notas, con el variant que les da su banda: «Idea clave» → "note" variant "key" · «Importante» → "important" · «Pregunta orientadora» → "question" · «Para recordar» → "remember" · «Aplicación al caso» de un solo párrafo → "case". No repitas el rótulo en el caption: la banda ya lo pone. Las demás notas → "info", "warning", "success" o "example" con su rótulo en el caption.
 - Interacciones, según su línea [Producción] (usa solo bloques de la lista de arriba; si falta uno, el más cercano): objetivos de la lección → "objectives" · proceso o pasos → "process" variant "cards" · línea de tiempo → "timeline" · acordeón → "accordion" · pestañas → "tabs" · tarjetas → "flashcards" (title = anverso, back = reverso) · carrusel o «Aplicación al caso» en varias láminas → "carousel" · imagen o documento con marcadores → "hotspots" · clasificación → "sorting" · relacionar columnas → "check" variant "matching" · tarjetas de completar o de respuesta → "reveal" (title con ___ en el hueco, back = respuesta) · escenario con decisiones → "scenario" · verdadero o falso → "truefalse" · comparación de dos o tres opciones → "compare" · cifras → "stats" · pódcast o audio → "audio" · enlaces de consulta → "links". Elementos «Rótulo — contenido»: rótulo a "title", contenido completo a "description".
+- Imágenes: donde el guion pide una fotografía, ilustración, infografía o documento (en su línea [Producción] o en un comentario «PIEZA SUGERIDA») pon un bloque "image" sin "media" y con "brief": qué debe mostrar la imagen, en una o dos frases tomadas del guion (encuadre, personas, objeto, estilo). Variant "aside" si acompaña a un párrafo (ese párrafo va en su "text" y no se repite como "paragraph"); "wide" si va sola o es una infografía. El pie, si el guion lo da, en "caption". No inventes direcciones de imagen. Si la pieza es un documento o imagen con marcadores → "hotspots" con su "brief".
 - Tablas → "table" (encabezados en "text" separados por " | ", una fila por item).
 - Comprobación → "check": las opciones con « ✔» llevan "correct" true; cada línea «Si elegiste…» es el "feedback" de su opción. El ✔ y los rótulos «Si elegiste…» no se muestran.
 - Referencias → última lección, "list" variant "bulleted", una referencia por item.
