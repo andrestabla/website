@@ -242,3 +242,108 @@ export async function notifyComment(options: {
     console.error('[lb-notify] comentario', error)
   }
 }
+
+/** Quiénes del equipo aparecen mencionados («@Nombre Apellido») en un texto. */
+function mentionedIn(body: string, members: Member[]): Member[] {
+  const text = body.toLowerCase()
+  return members.filter((member) => member.name.trim().length >= 3 && text.includes(`@${member.name.trim().toLowerCase()}`))
+}
+
+/** Alguien mencionó a compañeros en un comentario: se les avisa aunque no escriban esa etapa. */
+export async function notifyMentions(options: {
+  origin: string
+  resource: { id: string; code: string; title: string; workspaceId: string }
+  workspace: { code: string; name: string }
+  body: string
+  actor: { userId?: string; name: string }
+}): Promise<void> {
+  try {
+    const { origin, resource, workspace, body, actor } = options
+    if (!body.includes('@')) return
+    const url = builderUrl(origin, workspace, resource)
+    const targets = mentionedIn(body, await membersOf(resource.workspaceId)).filter((member) => member.userId !== actor.userId)
+    await deliver(targets.map((member) => ({
+      to: member.email,
+      subject: `${actor.name} te mencionó en «${resource.title}»`,
+      html: letter({
+        title: 'Te mencionaron en un comentario',
+        lead: `<b>${esc(actor.name)}</b> te mencionó en un comentario del recurso <b>«${esc(resource.title)}»</b>, en ${esc(workspace.name)}.`,
+        quote: excerpt(body),
+        who: actor.name,
+        url,
+        cta: 'Ver el comentario',
+        foot: `Recibes este aviso porque te mencionaron por tu nombre en el workspace ${esc(workspace.name)} de Learning Builder.`,
+      }),
+    })))
+  } catch (error) {
+    console.error('[lb-notify] mención', error)
+  }
+}
+
+/** Un hilo quedó asignado a alguien: es suyo hasta que lo dé por atendido. */
+export async function notifyAssigned(options: {
+  origin: string
+  resource: { id: string; code: string; title: string; workspaceId: string }
+  workspace: { code: string; name: string }
+  assigneeId: string
+  body: string
+  actor: { userId?: string; name: string }
+}): Promise<void> {
+  try {
+    const { origin, resource, workspace, assigneeId, body, actor } = options
+    if (assigneeId === actor.userId) return
+    const member = (await membersOf(resource.workspaceId)).find((row) => row.userId === assigneeId)
+    if (!member) return
+    await deliver([{
+      to: member.email,
+      subject: `Te asignaron un comentario en «${resource.title}»`,
+      html: letter({
+        title: 'Te asignaron un comentario',
+        lead: `<b>${esc(actor.name)}</b> te asignó un comentario del recurso <b>«${esc(resource.title)}»</b>. Queda a tu nombre hasta que lo des por atendido.`,
+        quote: excerpt(body),
+        url: builderUrl(origin, workspace, resource),
+        cta: 'Abrir el recurso',
+        foot: `Recibes este aviso porque eres ${esc(LB_ROLE_LABEL[member.role].toLowerCase())} en el workspace ${esc(workspace.name)} de Learning Builder.`,
+      }),
+    }])
+  } catch (error) {
+    console.error('[lb-notify] asignación', error)
+  }
+}
+
+/** Quien revisaba dio por terminada su revisión: se avisa a quien escribe la etapa y al gestor. */
+export async function notifyVerdict(options: {
+  origin: string
+  resource: { id: string; code: string; title: string; workspaceId: string }
+  workspace: { code: string; name: string }
+  stage: LbStageKey
+  version: number | null
+  verdict: 'APPROVED' | 'CHANGES'
+  note: string
+  actor: { userId?: string; name: string; org?: string }
+}): Promise<void> {
+  try {
+    const { origin, resource, workspace, stage, version, verdict, note, actor } = options
+    const label = LB_STAGE_SPECS[stage].label
+    const what = verdict === 'APPROVED' ? 'la aprobó' : 'pidió ajustes'
+    const who = actor.org ? `${actor.name} · ${actor.org}` : actor.name
+    const recipients = (await membersOf(resource.workspaceId))
+      .filter((member) => member.userId !== actor.userId && (member.role === 'MANAGER' || LB_STAGE_WRITERS[stage as LbFlowStage].includes(member.role)))
+    const url = builderUrl(origin, workspace, resource)
+    await deliver(recipients.map((member) => ({
+      to: member.email,
+      subject: `${verdict === 'APPROVED' ? 'Aprobado' : 'Con ajustes'}: ${label} de «${resource.title}»`,
+      html: letter({
+        title: verdict === 'APPROVED' ? 'Terminaron la revisión: aprobado' : 'Terminaron la revisión: con ajustes',
+        lead: `<b>${esc(who)}</b> terminó de revisar la etapa <b>${esc(label)}</b>${version ? ` (V${version})` : ''} del recurso <b>«${esc(resource.title)}»</b> y ${what}.`,
+        quote: note ? excerpt(note) : undefined,
+        who: note ? actor.name : undefined,
+        url,
+        cta: 'Abrir el recurso',
+        foot: `Recibes este aviso porque eres ${esc(LB_ROLE_LABEL[member.role].toLowerCase())} en el workspace ${esc(workspace.name)} de Learning Builder.`,
+      }),
+    })))
+  } catch (error) {
+    console.error('[lb-notify] veredicto', error)
+  }
+}

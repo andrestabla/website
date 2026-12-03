@@ -16,6 +16,7 @@ import { kindSpec } from './lib/resources'
 import { LB_STAGE_SPECS } from './lib/stages'
 
 const GROUPS: Array<{ turn: InboxItem['turn']; title: string; hint: string; tone: string }> = [
+  { turn: 'assigned', title: 'Comentarios a tu nombre', hint: 'Hilos que te asignaron y siguen sin atender.', tone: 'bg-rose-100 text-rose-800' },
   { turn: 'approve', title: 'Por aprobar', hint: 'Etapas en revisión que esperan tu visto bueno para que el flujo siga.', tone: 'bg-amber-100 text-amber-800' },
   { turn: 'write', title: 'Te toca', hint: 'Etapas en curso que escribe o produce tu rol.', tone: 'bg-lb-accent-100 text-lb-accent-800' },
   { turn: 'review', title: 'Para revisar', hint: 'Etapas en revisión que puedes leer y comentar.', tone: 'bg-sky-100 text-sky-800' },

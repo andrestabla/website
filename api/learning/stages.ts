@@ -24,7 +24,7 @@ import { lbComments, loadResource, newReviewToken } from '../_lib/lb-store.js'
 import { resourceFolder, uploadPartKey, workspaceBucket } from '../_lib/lb-storage.js'
 import {
   LbStageError, ensureStage, ingestStageDoc, lbStageDocs, lbStages, removeStageFiles, saveOnlineVersion, stageCommentTally,
-  stageDocAt, stageDocText, stagePage, stageStates, versionForEditing,
+  stageDocAt, stageDocText, stageDiffPage, stagePage, stageStates, versionForEditing,
 } from '../_lib/lb-stages.js'
 import { LB_DOC_MAX_CHARS, docIsEmpty, docText, isDoc } from '../../src/learning/lib/doc.js'
 import { finishWriting, writingPrompt } from '../_lib/lb-writing.js'
@@ -98,13 +98,16 @@ async function read(req: VercelRequest, res: VercelResponse) {
   }
 
   const live = await stageDocAt(resourceId, stage)
-  const html = await stagePage({
-    workspace: loaded.workspace,
-    doc,
-    stage,
-    title: loaded.resource.title,
-    live: live?.version === doc.version,
-  })
+  // ?diff=1 enseña qué cambió en esta versión respecto a la anterior.
+  const html = req.query?.diff
+    ? await stageDiffPage({ workspace: loaded.workspace, resourceId, stage, doc, title: loaded.resource.title })
+    : await stagePage({
+        workspace: loaded.workspace,
+        doc,
+        stage,
+        title: loaded.resource.title,
+        live: live?.version === doc.version,
+      })
   if (html === null) return shell('Documento incompleto', 'La lectura de este documento ya no está en el almacenamiento.', 404, res)
   res.setHeader('Content-Type', 'text/html; charset=utf-8')
   res.setHeader('Cache-Control', 'private, no-store')

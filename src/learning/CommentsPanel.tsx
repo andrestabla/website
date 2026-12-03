@@ -9,6 +9,7 @@
  * Un hilo cuyo bloque desaparezca no se pierde: queda agrupado aparte, con la
  * etiqueta que la pieza tenía cuando se comentó.
  */
+import { AssigneeControl, MentionField, VerdictBadge, type TeamMember } from './CommentBits'
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import {
   MessageSquare, MessageSquarePlus, Check, CornerDownRight, Loader2, Trash2, Pencil, X,
@@ -44,7 +45,7 @@ export function CommentsPanel({
   comments,
   reload,
   focusAnchor,
-}: {
+ team = [], }: {
   resourceId: string
   kind: string
   content: LbResourceContent
@@ -55,6 +56,8 @@ export function CommentsPanel({
   reload: () => Promise<void>
   /** Ancla que debe abrirse al entrar (al pulsar el globo de un bloque en el editor). */
   focusAnchor?: string
+  /** El equipo del workspace, para mencionar y asignar. */
+  team?: TeamMember[]
 }) {
   const { confirm, dialogs } = useDialogs()
   const [error, setError] = useState('')
@@ -199,19 +202,33 @@ export function CommentsPanel({
             {root.status === 'RESOLVED' ? <><RotateCcw size={12} /> Reabrir</> : <><Check size={12} /> Dar por atendido</>}
           </button>
         )}
-        {root.status === 'RESOLVED' && root.resolvedByName && (
+        {!root.verdict && (
+          <AssigneeControl
+            root={root}
+            team={team}
+            canAssign={mayResolve}
+            busy={busy === root.id}
+            onAssign={async (assigneeId) => {
+              setBusy(root.id); setError('')
+              try { await learningApi.comments.assign(resourceId, root.id, assigneeId); await reload() }
+              catch (e: any) { setError(e.message) } finally { setBusy('') }
+            }}
+          />
+        )}
+        {root.status === 'RESOLVED' && root.resolvedByName && !root.verdict && (
           <span className="text-lb-xs text-emerald-700">Atendido por {root.resolvedByName} · {timeAgo(root.resolvedAt)}</span>
         )}
       </div>
 
       {mayComment && (
         <div className="mt-2 flex gap-2">
-          <input
+          <MentionField
+            team={team}
             value={drafts[root.id] || ''}
-            onChange={(e) => setDrafts((prev) => ({ ...prev, [root.id]: e.target.value }))}
-            onKeyDown={(e) => { if (e.key === 'Enter' && busy !== root.id) void submit(root.anchor, root.id) }}
-            placeholder="Responder…"
-            className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-lb-sm"
+            onChange={(next) => setDrafts((prev) => ({ ...prev, [root.id]: next }))}
+            onSubmit={() => { if (busy !== root.id) void submit(root.anchor, root.id) }}
+            placeholder="Responder… (@ para mencionar)"
+            className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-lb-sm"
           />
           <button
             onClick={() => submit(root.anchor, root.id)}
@@ -242,6 +259,7 @@ export function CommentsPanel({
             V{comment.version}
           </span>
         )}
+        {comment.verdict && <VerdictBadge verdict={comment.verdict} />}
         <span className="text-lb-2xs text-slate-400">{timeAgo(comment.createdAt)}</span>
         {comment.updatedAt !== comment.createdAt && <span className="text-lb-2xs text-slate-300">editado</span>}
         <div className="flex-1" />

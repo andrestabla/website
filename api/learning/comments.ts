@@ -17,8 +17,9 @@ import { liveVersion } from '../_lib/lb-delivery.js'
 import { can } from '../../src/learning/lib/roles.js'
 import { LB_DOC_STAGE_LABEL, stageOfAnchor } from '../../src/learning/lib/stages.js'
 import { stageDocAt } from '../_lib/lb-stages.js'
-import { sanitizeTarget } from '../../src/learning/lib/review.js'
-import { notifyComment, originOf } from '../_lib/lb-notify.js'
+import { commentMeta, sanitizeTarget } from '../../src/learning/lib/review.js'
+import { notifyAssigned, notifyComment, notifyMentions, originOf } from '../_lib/lb-notify.js'
+import { lbMembers } from '../_lib/lb-store.js'
 
 type VercelRequest = any
 type VercelResponse = any
@@ -61,6 +62,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const authors = await usersByIds([
         ...rows.map((row: any) => row.authorId),
         ...rows.map((row: any) => row.resolvedById).filter(Boolean),
+        ...rows.map((row: any) => commentMeta(row.target).assignee).filter(Boolean),
       ])
       const named = (id: string | null) => (id ? authors.get(id)?.displayName || '(usuario eliminado)' : null)
 
@@ -81,6 +83,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           guest: row.authorId ? null : { name: row.guestName || '', email: row.guestEmail || '', org: row.guestOrg || '' },
           // Solo lo señalado: la llave de autoría del revisor externo no sale del servidor.
           target: sanitizeTarget(row.target),
+          /** Cierre de una revisión externa: con qué veredicto terminó quien revisaba. */
+          verdict: commentMeta(row.target).verdict,
+          /** A quién está asignado el hilo, si a alguien. */
+          assignee: commentMeta(row.target).assignee
+            ? { id: commentMeta(row.target).assignee, name: named(commentMeta(row.target).assignee) }
+            : null,
           /** Versión entregada sobre la que se comentó (V1, V2…). */
           version: row.version ?? null,
           body: row.body,
@@ -145,13 +153,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           body: content_,
         },
       })
-      await notifyComment({
-        origin: originOf(req),
-        resource,
-        workspace: loaded.workspace,
-        comment: created,
-        actor: { userId: me, name: check.session.displayName || check.session.username },
-      })
+      const actor = { userId: me, name: check.session.displayName || check.session.username }
+      await notifyComment({ origin: originOf(req), resource, workspace: loaded.workspace, comment: created, actor })
+      // Mencionar a alguien («@Nombre») le avisa aunque no escriba esa etapa.
+      await notifyMentions({ origin: originOf(req), resource, workspace: loaded.workspace, body: content_, actor })
       return res.status(200).json({ ok: true, comment: created })
     }
 
@@ -169,6 +174,35 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const next = text(body.body, MAX_BODY)
       if (!next) return res.status(400).json({ ok: false, error: 'El comentario está vacío' })
       const updated = await lbComments().update({ where: { id: commentId }, data: { body: next } })
+      return res.status(200).json({ ok: true, comment: updated })
+    }
+
+    // Asignar un hilo: queda a nombre de alguien del equipo hasta que se atienda.
+    if (op === 'assign') {
+      if (!can(role, 'comment.resolve')) {
+        return res.status(403).json({ ok: false, error: 'Tu rol no asigna comentarios' })
+      }
+      if (comment.parentId) return res.status(400).json({ ok: false, error: 'Se asigna el comentario que abre el hilo' })
+      const assigneeId = text(body.assigneeId, 60)
+      if (assigneeId) {
+        const member = await lbMembers().findFirst({ where: { workspaceId: resource.workspaceId, userId: assigneeId } })
+        if (!member) return res.status(400).json({ ok: false, error: 'Esa persona no es del equipo de este workspace' })
+      }
+      // Lo demás que viaja con el objetivo —lo señalado, la llave del revisor— se conserva.
+      const previous = comment.target && typeof comment.target === 'object' ? { ...(comment.target as Record<string, unknown>) } : {}
+      if (assigneeId) previous.assignee = assigneeId
+      else delete previous.assignee
+      const updated = await lbComments().update({
+        where: { id: commentId },
+        // Vacío y no nulo: un objeto sin nada se lee igual que «sin objetivo».
+        data: { target: previous as any },
+      })
+      if (assigneeId) {
+        await notifyAssigned({
+          origin: originOf(req), resource, workspace: loaded.workspace, assigneeId, body: comment.body,
+          actor: { userId: me, name: check.session.displayName || check.session.username },
+        })
+      }
       return res.status(200).json({ ok: true, comment: updated })
     }
 

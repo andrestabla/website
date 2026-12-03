@@ -31,9 +31,9 @@ import { riseLessonPath } from '../_lib/lb-rise.js'
 import { lbComments, lbResources, loadResource, usersByIds } from '../_lib/lb-store.js'
 import { parseAnchor } from '../../src/learning/lib/comments.js'
 import { anchorTargetsFor, familyOf } from '../../src/learning/lib/content.js'
-import { describeTarget, sanitizeTarget } from '../../src/learning/lib/review.js'
-import { lbStageDocs, lbStages, stageDocAt, stagePage } from '../_lib/lb-stages.js'
-import { notifyComment, originOf } from '../_lib/lb-notify.js'
+import { LB_VERDICT_LABEL, commentMeta, describeTarget, isVerdict, sanitizeTarget } from '../../src/learning/lib/review.js'
+import { lbStageDocs, lbStages, stageDiffPage, stageDocAt, stagePage } from '../_lib/lb-stages.js'
+import { notifyComment, notifyVerdict, originOf } from '../_lib/lb-notify.js'
 import { LB_DOC_STAGE_LABEL, isDocStage, stageAnchor, stageOfAnchor, type LbDocStage } from '../../src/learning/lib/stages.js'
 
 type VercelRequest = any
@@ -172,14 +172,17 @@ async function frame(req: VercelRequest, res: VercelResponse) {
     const liveDoc = await stageDocAt(resource.id, stage.stage)
     const doc = Number(req.query?.v) ? await stageDocAt(resource.id, stage.stage, Number(req.query?.v)) : liveDoc
     if (!doc || !liveDoc) return shell('Versión no encontrada', 'Esa versión del documento no existe.', 404, res)
-    const page = await stagePage({
-      workspace,
-      doc,
-      stage: stage.stage,
-      title: resource.title,
-      live: doc.version === liveDoc.version,
-      extra: `<script>window.__lbNoSlide=true</script>${reviewLayer('')}`,
-    })
+    // ?diff=1 enseña qué cambió en esta versión; ahí no se señala, se lee.
+    const page = req.query?.diff
+      ? await stageDiffPage({ workspace, resourceId: resource.id, stage: stage.stage, doc, title: resource.title })
+      : await stagePage({
+          workspace,
+          doc,
+          stage: stage.stage,
+          title: resource.title,
+          live: doc.version === liveDoc.version,
+          extra: `<script>window.__lbNoSlide=true</script>${reviewLayer('')}`,
+        })
     if (page === null) return shell('Documento incompleto', 'La lectura de este documento ya no está en el almacenamiento.', 404, res)
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
     return res.status(200).send(page)
@@ -313,6 +316,8 @@ async function api(req: VercelRequest, res: VercelResponse) {
       anchorLabel: row.anchorLabel,
       // Solo lo señalado: la llave de autoría no sale del servidor.
       target: sanitizeTarget(row.target),
+      /** Cierre de una revisión: con qué veredicto terminó quien revisaba. */
+      verdict: commentMeta(row.target).verdict,
       body: row.body,
       status: row.status,
       createdAt: row.createdAt,
@@ -339,6 +344,43 @@ async function api(req: VercelRequest, res: VercelResponse) {
     // Quien entró con su cuenta es un miembro: no se le avisa de lo suyo.
     actor: { userId: reviewer?.key?.startsWith('u:') ? reviewer.key.slice(2) : undefined, name: reviewer?.name || 'Revisor', org: reviewer?.org || '' },
   })
+
+  // ── Terminar la revisión: quien revisa dice que acabó y con qué veredicto ──
+  // Queda como un comentario más del hilo general —se ve en la conversación y
+  // en el builder—, ya atendido, porque no pide respuesta: es una constancia.
+  if (op === 'finish') {
+    if (!isVerdict(body.verdict)) return res.status(400).json({ ok: false, error: 'Indica si apruebas o pides ajustes' })
+    const note = text(body.note, MAX_BODY)
+    const stageDoc = stage ? await stageDocAt(resourceId, stage.stage) : null
+    const version = stageDoc ? stageDoc.version : (await packageAt(loaded)) ? liveVersion(resource) : null
+    const label = stage ? LB_DOC_STAGE_LABEL[stage.stage] : 'El recurso completo'
+    const created = await lbComments().create({
+      data: {
+        resourceId,
+        anchor: stage ? stageAnchor(stage.stage) : 'resource',
+        anchorLabel: `${label} · Revisión terminada: ${LB_VERDICT_LABEL[body.verdict as 'APPROVED' | 'CHANGES'].toLowerCase()}`,
+        target: { ...(reviewer.key ? { by: reviewer.key } : {}), verdict: body.verdict },
+        version,
+        body: note || (body.verdict === 'APPROVED' ? 'Revisión terminada: aprobado, sin más observaciones.' : 'Revisión terminada: hay ajustes por atender en los comentarios.'),
+        status: 'RESOLVED',
+        resolvedAt: new Date(),
+        guestName: reviewer.name,
+        guestEmail: reviewer.email,
+        guestOrg: reviewer.org || null,
+      },
+    })
+    await notifyVerdict({
+      origin: originOf(req),
+      resource,
+      workspace,
+      stage: stage ? (stage.stage === 'TEXTO' ? 'texto' : 'guion') : 'producido',
+      version,
+      verdict: body.verdict,
+      note,
+      actor: { userId: reviewer.key?.startsWith('u:') ? reviewer.key.slice(2) : undefined, name: reviewer.name, org: reviewer.org || '' },
+    })
+    return res.status(200).json({ ok: true, id: created.id })
+  }
 
   if (op === 'create') {
     const content_ = text(body.body, MAX_BODY)

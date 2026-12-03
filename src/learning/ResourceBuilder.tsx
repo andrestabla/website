@@ -42,6 +42,7 @@ import { VideoEditor } from './editor/VideoEditor'
 import { CommentsPanel } from './CommentsPanel'
 import type { CommentRow, StagesPayload } from './lib/api'
 import { StagePanel } from './editor/StagePanel'
+import type { TeamMember } from './CommentBits'
 import { StageWriter } from './editor/StageWriter'
 import { LB_STAGE_KEYS, LB_STAGE_SPECS, currentFlowStage, stageFormatOf, stageOfAnchor, type LbDocStage, type LbStageKey, type LbStageStatus } from './lib/stages'
 import { StageStatusBar } from './builder/StageStatusBar'
@@ -121,6 +122,8 @@ export function ResourceBuilder() {
   /** Etapas 1 y 2: el texto plano y el guion, con sus versiones. */
   const [stages, setStages] = useState<StagesPayload | null>(null)
   const [focusAnchor, setFocusAnchor] = useState('')
+  /** El equipo del workspace: a quién se puede mencionar o asignar un hilo. */
+  const [team, setTeam] = useState<TeamMember[]>([])
   /** El curso y el programa con planeación de los que parte el recurso. */
   const [planningContext, setPlanningContext] = useState<Array<{ folderId: string; name: string; type: string }>>([])
 
@@ -193,7 +196,13 @@ export function ResourceBuilder() {
         const sourcesPayload = await learningApi.sources.list(payload.resource.id)
         setSources(sourcesPayload.sources || [])
       }
-      if (can(payload.role, 'comment.view')) await loadComments(payload.resource.id)
+      if (can(payload.role, 'comment.view')) {
+        await loadComments(payload.resource.id)
+        // Accesorio: si falla, se comenta igual, solo que sin mencionar ni asignar.
+        learningApi.workspaces.team(payload.resource.workspaceId)
+          .then((result) => setTeam((result.members || []).filter((member) => member.role !== 'GUEST').map((member) => ({ userId: member.userId, displayName: member.displayName, role: member.role }))))
+          .catch(() => setTeam([]))
+      }
       // Las etapas de documento son accesorias al abrir: si fallan, el builder sigue.
       const stagesPayload = await learningApi.stages.list(payload.resource.id).catch(() => null)
       setStages(stagesPayload)
@@ -830,6 +839,7 @@ export function ResourceBuilder() {
                     onStages={setStages}
                     reloadComments={reloadComments}
                     archived={resource.status === 'ARCHIVED'}
+                    team={team}
                     onWrite={canEditStage(role, stageSpec.key) ? () => setTab(tab === 'texto' ? 'texto-escribir' : 'documento-escribir') : undefined}
                   />
                 )
@@ -915,6 +925,7 @@ export function ResourceBuilder() {
                   comments={resourceComments}
                   reload={reloadComments}
                   focusAnchor={focusAnchor}
+                  team={team}
                 />
               )}
 

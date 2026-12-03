@@ -151,7 +151,8 @@ export type InboxItem = {
   role: LbRole
   stage: LbStageKey
   status: LbStageStatus
-  turn: 'write' | 'approve' | 'review' | 'waiting'
+  /** `assigned`: tiene hilos de comentarios a su nombre; `openComments` dice cuántos. */
+  turn: 'write' | 'approve' | 'review' | 'waiting' | 'assigned'
   since: string
   openComments: number
 }
@@ -211,6 +212,10 @@ export type CommentRow = {
   guest: { name: string; email: string; org: string } | null
   /** El elemento exacto que señaló, cuando se comentó sobre la pieza. */
   target: LbReviewTarget | null
+  /** Si es el cierre de una revisión externa: con qué veredicto terminó. */
+  verdict?: 'APPROVED' | 'CHANGES' | null
+  /** A quién está asignado el hilo. */
+  assignee?: { id: string; name: string | null } | null
   /** Versión entregada sobre la que se comentó (V1, V2…). */
   version: number | null
   body: string
@@ -470,6 +475,9 @@ export const learningApi = {
       post('/api/learning/comments', { op: 'create', resourceId, ...data }),
     edit: (resourceId: string, commentId: string, body: string) =>
       post('/api/learning/comments', { op: 'edit', resourceId, commentId, body }),
+    /** Deja el hilo a nombre de alguien del equipo; sin persona, lo libera. */
+    assign: (resourceId: string, commentId: string, assigneeId: string | null) =>
+      post('/api/learning/comments', { op: 'assign', resourceId, commentId, assigneeId: assigneeId || '' }),
     resolve: (resourceId: string, commentId: string, resolved: boolean) =>
       post('/api/learning/comments', { op: 'resolve', resourceId, commentId, resolved }),
     remove: (resourceId: string, commentId: string) =>
@@ -557,8 +565,9 @@ export const learningApi = {
         (jobId) => post('/api/learning/stages', { op: 'write-job', resourceId, stage, jobId }), onStatus, aiJobKey.write(resourceId, stage)),
     resumeWrite: (resourceId: string, stage: LbDocStage, onStatus?: AiWaitStatus): Promise<AiWriteAnswer> | null =>
       resumeAi(aiJobKey.write(resourceId, stage), (jobId) => post('/api/learning/stages', { op: 'write-job', resourceId, stage, jobId }), onStatus),
-    previewUrl: (resourceId: string, stage: LbDocStage, version?: number) =>
-      `/api/learning/stages?preview=${encodeURIComponent(resourceId)}&stage=${stage}${version ? `&v=${version}` : ''}`,
+    /** Con `diff`, lo que cambió en esa versión respecto a la anterior. */
+    previewUrl: (resourceId: string, stage: LbDocStage, version?: number, diff = false) =>
+      `/api/learning/stages?preview=${encodeURIComponent(resourceId)}&stage=${stage}${version ? `&v=${version}` : ''}${diff ? '&diff=1' : ''}`,
     downloadUrl: (resourceId: string, stage: LbDocStage, version?: number) =>
       `/api/learning/stages?download=${encodeURIComponent(resourceId)}&stage=${stage}${version ? `&v=${version}` : ''}`,
   },

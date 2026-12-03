@@ -13,9 +13,10 @@
 import { useMemo, useRef, useState } from 'react'
 import {
   CheckCircle2, Copy, CornerDownRight, Crosshair, Download, ExternalLink, FileText, Globe, Loader2,
-  MessageSquare, PenLine, Presentation, RefreshCw, RotateCcw, Trash2, Upload, UserRound,
+  GitCompare, MessageSquare, PenLine, Presentation, RefreshCw, RotateCcw, Trash2, Upload, UserRound,
 } from 'lucide-react'
 import { useDialogs } from '../../cotizador/ui/dialogs'
+import { AssigneeControl, MentionField, VerdictBadge, type TeamMember } from '../CommentBits'
 import { learningApi, timeAgo, toBase64, type CommentRow, type StagesPayload } from '../lib/api'
 import { describeTarget } from '../lib/review'
 import { useFillHeight } from '../lib/useFillHeight'
@@ -38,9 +39,11 @@ type Props = {
   archived: boolean
   /** Abre el editor en línea de esta etapa (solo para quien la escribe). */
   onWrite?: () => void
+  /** El equipo del workspace, para mencionar y asignar. */
+  team?: TeamMember[]
 }
 
-export function StagePanel({ resourceId, spec, state, role, comments, onStages, reloadComments, archived, onWrite }: Props) {
+export function StagePanel({ resourceId, spec, state, role, comments, onStages, reloadComments, archived, onWrite, team = [] }: Props) {
   const stage = spec.doc as LbDocStage
   const { confirm, prompt, dialogs } = useDialogs()
   const fileRef = useRef<HTMLInputElement>(null)
@@ -65,6 +68,8 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
   const [general, setGeneral] = useState('')
   const [replies, setReplies] = useState<Record<string, string>>({})
   const [onlyOpen, setOnlyOpen] = useState(false)
+  /** En vez del documento, lo que cambió en él respecto a la versión anterior. */
+  const [showDiff, setShowDiff] = useState(false)
 
   const accept = LB_DOC_STAGE_FORMATS[stage].map((format) => `.${format}`).join(',')
   const formatsLabel = LB_DOC_STAGE_FORMATS[stage].map((format) => (format === 'docx' ? 'Word (.docx)' : 'PowerPoint (.pptx)')).join(' o ')
@@ -76,10 +81,19 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
     for (const row of comments) if (row.parentId) map.set(row.parentId, [...(map.get(row.parentId) || []), row])
     return map
   }, [comments])
-  const shown = roots
+  // El cierre de una revisión no es un hilo: es una constancia, y va aparte.
+  const verdicts = roots.filter((row) => row.verdict && doc && (row.version ?? doc.version) === doc.version)
+  const threads = roots.filter((row) => !row.verdict)
+  const shown = threads
     .filter((row) => !doc || (row.version ?? doc.version) === doc.version)
     .filter((row) => !onlyOpen || row.status === 'OPEN')
-  const openHere = roots.filter((row) => doc && (row.version ?? doc.version) === doc.version && row.status === 'OPEN').length
+  const openHere = threads.filter((row) => doc && (row.version ?? doc.version) === doc.version && row.status === 'OPEN').length
+  // Lo que quedó sin atender en versiones anteriores sigue pendiente en la
+  // vigente: se trae aquí para que subir una versión nueva no lo entierre.
+  const carried = doc && live && doc.version === live.version
+    ? threads.filter((row) => row.status === 'OPEN' && typeof row.version === 'number' && row.version < doc.version)
+    : []
+  const hasPrevious = !!doc && docs.some((row) => row.version < doc.version)
 
   const upload = async (file: File) => {
     setError('')
@@ -161,6 +175,9 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
       else setGeneral('')
       await reloadComments()
     })
+
+  const assign = (row: CommentRow, assigneeId: string | null) =>
+    run(row.id, async () => { await learningApi.comments.assign(resourceId, row.id, assigneeId); await reloadComments() })
 
   const resolve = (row: CommentRow) =>
     run(row.id, async () => { await learningApi.comments.resolve(resourceId, row.id, row.status === 'OPEN'); await reloadComments() })
@@ -261,6 +278,62 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
     </div>
   )
 
+  const renderThread = (root: CommentRow) => (
+                <div key={root.id} className={`rounded-xl border p-3 ${root.status === 'RESOLVED' ? 'border-emerald-200 bg-emerald-50/40' : 'border-slate-200'}`}>
+                  <div className="mb-1.5 flex items-start gap-2 text-lb-xs leading-snug text-slate-500">
+                    <span className="min-w-0 flex-1">
+                      {doc && typeof root.version === 'number' && root.version !== doc.version && (
+                        <button onClick={() => { setShowDiff(false); setViewing(root.version === live.version ? 0 : root.version!) }} className="mr-1 rounded bg-slate-100 px-1 py-px text-lb-2xs font-bold text-slate-600 hover:bg-slate-200" title="Ver la versión en que se comentó">
+                          V{root.version}
+                        </button>
+                      )}
+                      <span className="font-semibold text-slate-700">{root.target ? describeTarget(root.target) : 'Comentario general'}</span>
+                      {root.target?.section && <span> · {root.target.section}</span>}
+                      <span className="mt-1 block"><AssigneeControl root={root} team={team} canAssign={mayResolve} busy={busy === root.id} onAssign={(id) => void assign(root, id)} /></span>
+                    </span>
+                    {mayResolve || root.canEdit ? (
+                      <button
+                        onClick={() => resolve(root)}
+                        disabled={busy === root.id}
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-lb-2xs font-bold ${
+                          root.status === 'RESOLVED' ? 'border-emerald-300 text-emerald-700 hover:bg-emerald-100' : 'border-slate-300 text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        <CheckCircle2 size={11} /> {root.status === 'RESOLVED' ? 'Atendido · reabrir' : 'Dar por atendido'}
+                      </button>
+                    ) : root.status === 'RESOLVED' ? (
+                      <span className="inline-flex shrink-0 items-center gap-1 text-lb-2xs font-bold text-emerald-700"><CheckCircle2 size={11} /> Atendido</span>
+                    ) : null}
+                  </div>
+                  {renderComment(root)}
+                  {(repliesOf.get(root.id) || []).map((child) => (
+                    <div key={child.id} className="mt-2 flex gap-2 border-l-2 border-slate-100 pl-2.5">
+                      <CornerDownRight size={12} className="mt-1 shrink-0 text-slate-300" />
+                      <div className="min-w-0 flex-1">{renderComment(child)}</div>
+                    </div>
+                  ))}
+                  {mayComment && (
+                    <div className="mt-2 flex gap-1.5">
+                      <MentionField
+                        team={team}
+                        value={replies[root.id] || ''}
+                        onChange={(next) => setReplies((prev) => ({ ...prev, [root.id]: next }))}
+                        onSubmit={() => { if (busy !== root.id) void comment(root.id, replies[root.id] || '', root.id) }}
+                        placeholder="Responder… (@ para mencionar)"
+                        className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-lb-sm"
+                      />
+                      <button
+                        onClick={() => comment(root.id, replies[root.id] || '', root.id)}
+                        disabled={busy === root.id || !(replies[root.id] || '').trim()}
+                        className="rounded-lg bg-slate-800 px-2.5 py-1.5 text-lb-xs font-bold text-white disabled:opacity-40"
+                      >
+                        Enviar
+                      </button>
+                    </div>
+                  )}
+                </div>
+  )
+
   return (
     <div ref={fill.ref} style={fill.style} className="flex min-h-[420px] flex-col">
       {dialogs}{picker}
@@ -279,7 +352,7 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
           {docs.length > 1 ? (
             <select
               value={doc.version}
-              onChange={(event) => setViewing(Number(event.target.value) === live.version ? 0 : Number(event.target.value))}
+              onChange={(event) => { setShowDiff(false); setViewing(Number(event.target.value) === live.version ? 0 : Number(event.target.value)) }}
               aria-label="Versión del documento"
               className={`rounded-lg border px-2.5 py-1.5 text-lb-sm font-bold ${isLive ? 'border-slate-300 text-slate-700' : 'border-amber-400 bg-amber-50 text-amber-900'}`}
             >
@@ -287,6 +360,16 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
             </select>
           ) : (
             <span className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-lb-sm font-bold text-slate-600">V{doc.version}</span>
+          )}
+          {hasPrevious && (
+            <button
+              onClick={() => setShowDiff((value) => !value)}
+              aria-pressed={showDiff}
+              title="Lo añadido, quitado y modificado respecto a la versión anterior"
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-lb-sm font-semibold ${showDiff ? 'border-lb-accent-500 bg-lb-accent-50 text-lb-accent-700' : 'border-slate-300 text-slate-600 hover:bg-slate-100'}`}
+            >
+              <GitCompare size={13} /> {showDiff ? 'Ver el documento' : 'Qué cambió'}
+            </button>
           )}
           <a
             href={learningApi.stages.downloadUrl(resourceId, stage, doc.version)}
@@ -383,8 +466,8 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <iframe
-          key={`${stage}-${doc.version}`}
-          src={learningApi.stages.previewUrl(resourceId, stage, doc.version)}
+          key={`${stage}-${doc.version}-${showDiff ? 'cambios' : 'doc'}`}
+          src={learningApi.stages.previewUrl(resourceId, stage, doc.version, showDiff && hasPrevious)}
           title={`${spec.label} · V${doc.version}`}
           className="min-h-[50vh] w-full flex-1 border-0 bg-slate-100 lg:min-h-0"
         />
@@ -404,71 +487,44 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
             </div>
 
             <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
-              {shown.length === 0 && (
+              {shown.length === 0 && carried.length === 0 && verdicts.length === 0 && (
                 <div className="rounded-xl border border-dashed border-slate-300 p-5 text-center text-lb-sm leading-relaxed text-slate-400">
                   {onlyOpen ? 'No queda ningún hilo abierto en esta versión.' : (
                     <>Nadie ha comentado esta versión. Con <b className="text-slate-600">Señalar y comentar</b> se marca el punto exacto del documento.</>
                   )}
                 </div>
               )}
-              {shown.map((root) => (
-                <div key={root.id} className={`rounded-xl border p-3 ${root.status === 'RESOLVED' ? 'border-emerald-200 bg-emerald-50/40' : 'border-slate-200'}`}>
-                  <div className="mb-1.5 flex items-start gap-2 text-lb-xs leading-snug text-slate-500">
-                    <span className="min-w-0 flex-1">
-                      <span className="font-semibold text-slate-700">{root.target ? describeTarget(root.target) : 'Comentario general'}</span>
-                      {root.target?.section && <span> · {root.target.section}</span>}
-                    </span>
-                    {mayResolve || root.canEdit ? (
-                      <button
-                        onClick={() => resolve(root)}
-                        disabled={busy === root.id}
-                        className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-lb-2xs font-bold ${
-                          root.status === 'RESOLVED' ? 'border-emerald-300 text-emerald-700 hover:bg-emerald-100' : 'border-slate-300 text-slate-600 hover:bg-slate-100'
-                        }`}
-                      >
-                        <CheckCircle2 size={11} /> {root.status === 'RESOLVED' ? 'Atendido · reabrir' : 'Dar por atendido'}
-                      </button>
-                    ) : root.status === 'RESOLVED' ? (
-                      <span className="inline-flex shrink-0 items-center gap-1 text-lb-2xs font-bold text-emerald-700"><CheckCircle2 size={11} /> Atendido</span>
-                    ) : null}
+              {verdicts.map((row) => (
+                <div key={row.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <VerdictBadge verdict={row.verdict!} />
+                    <span className="text-lb-xs font-semibold text-slate-700">{row.authorName}{row.guest?.org ? ` · ${row.guest.org}` : ''}</span>
+                    <span className="text-lb-2xs text-slate-400">{timeAgo(row.createdAt)}</span>
                   </div>
-                  {renderComment(root)}
-                  {(repliesOf.get(root.id) || []).map((child) => (
-                    <div key={child.id} className="mt-2 flex gap-2 border-l-2 border-slate-100 pl-2.5">
-                      <CornerDownRight size={12} className="mt-1 shrink-0 text-slate-300" />
-                      <div className="min-w-0 flex-1">{renderComment(child)}</div>
-                    </div>
-                  ))}
-                  {mayComment && (
-                    <div className="mt-2 flex gap-1.5">
-                      <input
-                        value={replies[root.id] || ''}
-                        onChange={(event) => setReplies((prev) => ({ ...prev, [root.id]: event.target.value }))}
-                        onKeyDown={(event) => { if (event.key === 'Enter' && busy !== root.id) void comment(root.id, replies[root.id] || '', root.id) }}
-                        placeholder="Responder…"
-                        className="min-w-0 flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-lb-sm"
-                      />
-                      <button
-                        onClick={() => comment(root.id, replies[root.id] || '', root.id)}
-                        disabled={busy === root.id || !(replies[root.id] || '').trim()}
-                        className="rounded-lg bg-slate-800 px-2.5 py-1.5 text-lb-xs font-bold text-white disabled:opacity-40"
-                      >
-                        Enviar
-                      </button>
-                    </div>
-                  )}
+                  <p className="mt-1.5 whitespace-pre-wrap text-lb-sm leading-relaxed text-slate-600">{row.body}</p>
                 </div>
               ))}
+              {carried.length > 0 && !onlyOpen && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-2.5">
+                  <div className="mb-2 px-0.5 text-lb-xs font-bold text-amber-900">
+                    Sin atender de versiones anteriores · {carried.length}
+                    <span className="block font-normal text-amber-800/80">Se abrieron antes de la V{doc.version}. Si esta versión ya los resuelve, dalos por atendidos.</span>
+                  </div>
+                  <div className="space-y-2">{carried.map((root) => renderThread(root))}</div>
+                </div>
+              )}
+              {shown.map((root) => renderThread(root))}
             </div>
 
             {mayComment && isLive && (
               <div className="border-t border-slate-100 p-3">
-                <textarea
+                <MentionField
+                  multiline
+                  team={team}
                   value={general}
-                  onChange={(event) => setGeneral(event.target.value)}
-                  onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void comment('general', general) }}
-                  rows={2}
-                  placeholder={`Comentario general sobre ${spec.label.toLowerCase()}…`}
+                  onChange={setGeneral}
+                  onSubmit={() => void comment('general', general)}
+                  placeholder={`Comentario general sobre ${spec.label.toLowerCase()}… (@ para mencionar)`}
                   className="w-full resize-none rounded-lg border border-slate-300 px-2.5 py-1.5 text-lb-sm focus:border-lb-accent-500 focus:outline-none"
                 />
                 <button
