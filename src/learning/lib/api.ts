@@ -1,4 +1,5 @@
 /** Cliente de la API del Learning Builder (sesión por cookie del sitio). */
+import type { LbNotifyKind } from './notify.js'
 import type { LbIssue } from './blocks.js'
 import type { LbResourceContent } from './content.js'
 import type { LbDirectives } from './directives.js'
@@ -444,6 +445,10 @@ export const learningApi = {
       post('/api/learning/resources', { op: 'activity', resourceId }),
     /** Lo que hicieron otros y atañe a quien entra, en todos sus workspaces. */
     news: (): Promise<{ events: NewsEvent[] }> => post('/api/learning/resources', { op: 'news' }),
+    /** Qué avisos por correo apagó quien entra. `ready` es falso si aún no se pueden guardar. */
+    notifyGet: (): Promise<{ off: LbNotifyKind[]; ready: boolean }> => post('/api/learning/resources', { op: 'notify-get' }),
+    notifySave: (off: LbNotifyKind[]): Promise<{ off: LbNotifyKind[]; ready: boolean }> =>
+      post('/api/learning/resources', { op: 'notify-save', off }),
     publish: (resourceId: string) => post('/api/learning/resources', { op: 'publish', resourceId }),
     unpublish: (resourceId: string) => post('/api/learning/resources', { op: 'unpublish', resourceId }),
     archive: (resourceId: string) => post('/api/learning/resources', { op: 'archive', resourceId }),

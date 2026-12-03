@@ -27,6 +27,8 @@ import { lbComments, lbMembers, usersByIds } from './lb-store.js'
 import { LB_ROLE_LABEL, LB_STAGE_WRITERS, normalizeRole, type LbFlowStage, type LbRole } from '../../src/learning/lib/roles.js'
 import { LB_STAGE_ROW, LB_STAGE_SPECS, stageOfAnchor, type LbStageKey } from '../../src/learning/lib/stages.js'
 import { prisma } from './prisma.js'
+import { mutedFor } from './lb-notify-prefs.js'
+import type { LbNotifyKind } from '../../src/learning/lib/notify.js'
 
 type VercelRequest = any
 
@@ -66,6 +68,15 @@ async function membersOf(workspaceId: string): Promise<Member[]> {
   }
   return out
 }
+
+/** Quita a quienes apagaron este aviso en sus preferencias. */
+async function wanting(members: Member[], kind: LbNotifyKind): Promise<Member[]> {
+  if (!members.length) return members
+  const muted = await mutedFor(members.map((member) => member.userId), kind)
+  return muted.size ? members.filter((member) => !muted.has(member.userId)) : members
+}
+
+const HOW_TO_MUTE = ' Puedes apagar este aviso en Learning Builder: campana de novedades → «Avisos por correo».'
 
 function builderUrl(origin: string, workspace: { code: string }, resource: { code: string }): string {
   return `${origin}/ecosistema/learning/${encodeURIComponent(workspace.code)}/${encodeURIComponent(resource.code)}`
@@ -114,8 +125,8 @@ export async function notifyReviewRequested(options: {
   try {
     const { origin, resource, workspace, stage, actor } = options
     const label = LB_STAGE_SPECS[stage].label
-    const recipients = (await membersOf(resource.workspaceId))
-      .filter((member) => member.userId !== actor.userId && (member.role === 'MANAGER' || member.role === 'AUDITOR'))
+    const recipients = await wanting((await membersOf(resource.workspaceId))
+      .filter((member) => member.userId !== actor.userId && (member.role === 'MANAGER' || member.role === 'AUDITOR')), 'review')
     const url = builderUrl(origin, workspace, resource)
     await deliver(recipients.map((member) => ({
       to: member.email,
@@ -126,7 +137,7 @@ export async function notifyReviewRequested(options: {
           member.role === 'MANAGER' ? ' Como gestor, puedes comentarla y aprobarla para que el flujo siga.' : ' Puedes leerla y comentarla.'}`,
         url,
         cta: 'Abrir el recurso',
-        foot: `Recibes este aviso porque eres ${esc(LB_ROLE_LABEL[member.role].toLowerCase())} en el workspace ${esc(workspace.name)} de Learning Builder.`,
+        foot: `Recibes este aviso porque eres ${esc(LB_ROLE_LABEL[member.role].toLowerCase())} en el workspace ${esc(workspace.name)} de Learning Builder.${HOW_TO_MUTE}`,
       }),
     })))
   } catch (error) {
@@ -162,7 +173,7 @@ export async function notifyComment(options: {
     })
     if (earlier > 0) return
 
-    const members = await membersOf(resource.workspaceId)
+    const members = await wanting(await membersOf(resource.workspaceId), comment.parentId ? 'reply' : 'comment')
     const writers = members.filter((member) => LB_STAGE_WRITERS[stage as LbFlowStage].includes(member.role))
     const url = builderUrl(origin, workspace, resource)
     const who = actor.org ? `${actor.name} · ${actor.org}` : actor.name
@@ -179,7 +190,7 @@ export async function notifyComment(options: {
           who,
           url,
           cta: 'Ver el comentario',
-          foot: `Recibes este aviso porque eres ${esc(LB_ROLE_LABEL[member.role].toLowerCase())} en el workspace ${esc(workspace.name)} de Learning Builder. Los comentarios seguidos de una misma persona se avisan una sola vez.`,
+          foot: `Recibes este aviso porque eres ${esc(LB_ROLE_LABEL[member.role].toLowerCase())} en el workspace ${esc(workspace.name)} de Learning Builder. Los comentarios seguidos de una misma persona se avisan una sola vez.${HOW_TO_MUTE}`,
         }),
       })
     }
@@ -261,7 +272,7 @@ export async function notifyMentions(options: {
     const { origin, resource, workspace, body, actor } = options
     if (!body.includes('@')) return
     const url = builderUrl(origin, workspace, resource)
-    const targets = mentionedIn(body, await membersOf(resource.workspaceId)).filter((member) => member.userId !== actor.userId)
+    const targets = await wanting(mentionedIn(body, await membersOf(resource.workspaceId)).filter((member) => member.userId !== actor.userId), 'mention')
     await deliver(targets.map((member) => ({
       to: member.email,
       subject: `${actor.name} te mencionó en «${resource.title}»`,
@@ -272,7 +283,7 @@ export async function notifyMentions(options: {
         who: actor.name,
         url,
         cta: 'Ver el comentario',
-        foot: `Recibes este aviso porque te mencionaron por tu nombre en el workspace ${esc(workspace.name)} de Learning Builder.`,
+        foot: `Recibes este aviso porque te mencionaron por tu nombre en el workspace ${esc(workspace.name)} de Learning Builder.${HOW_TO_MUTE}`,
       }),
     })))
   } catch (error) {
@@ -293,7 +304,7 @@ export async function notifyAssigned(options: {
     const { origin, resource, workspace, assigneeId, body, actor } = options
     if (assigneeId === actor.userId) return
     const member = (await membersOf(resource.workspaceId)).find((row) => row.userId === assigneeId)
-    if (!member) return
+    if (!member || !(await wanting([member], 'assigned')).length) return
     await deliver([{
       to: member.email,
       subject: `Te asignaron un comentario en «${resource.title}»`,
@@ -303,7 +314,7 @@ export async function notifyAssigned(options: {
         quote: excerpt(body),
         url: builderUrl(origin, workspace, resource),
         cta: 'Abrir el recurso',
-        foot: `Recibes este aviso porque eres ${esc(LB_ROLE_LABEL[member.role].toLowerCase())} en el workspace ${esc(workspace.name)} de Learning Builder.`,
+        foot: `Recibes este aviso porque eres ${esc(LB_ROLE_LABEL[member.role].toLowerCase())} en el workspace ${esc(workspace.name)} de Learning Builder.${HOW_TO_MUTE}`,
       }),
     }])
   } catch (error) {
@@ -327,8 +338,8 @@ export async function notifyVerdict(options: {
     const label = LB_STAGE_SPECS[stage].label
     const what = verdict === 'APPROVED' ? 'la aprobó' : 'pidió ajustes'
     const who = actor.org ? `${actor.name} · ${actor.org}` : actor.name
-    const recipients = (await membersOf(resource.workspaceId))
-      .filter((member) => member.userId !== actor.userId && (member.role === 'MANAGER' || LB_STAGE_WRITERS[stage as LbFlowStage].includes(member.role)))
+    const recipients = await wanting((await membersOf(resource.workspaceId))
+      .filter((member) => member.userId !== actor.userId && (member.role === 'MANAGER' || LB_STAGE_WRITERS[stage as LbFlowStage].includes(member.role))), 'verdict')
     const url = builderUrl(origin, workspace, resource)
     await deliver(recipients.map((member) => ({
       to: member.email,
@@ -340,7 +351,7 @@ export async function notifyVerdict(options: {
         who: note ? actor.name : undefined,
         url,
         cta: 'Abrir el recurso',
-        foot: `Recibes este aviso porque eres ${esc(LB_ROLE_LABEL[member.role].toLowerCase())} en el workspace ${esc(workspace.name)} de Learning Builder.`,
+        foot: `Recibes este aviso porque eres ${esc(LB_ROLE_LABEL[member.role].toLowerCase())} en el workspace ${esc(workspace.name)} de Learning Builder.${HOW_TO_MUTE}`,
       }),
     })))
   } catch (error) {
