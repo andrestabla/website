@@ -11,11 +11,12 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Bell } from 'lucide-react'
+import { Bell, Mail } from 'lucide-react'
 import { learningApi, timeAgo, type NewsEvent } from './lib/api'
 import { LB_STAGE_SPECS } from './lib/stages'
 import { usePoll } from './lib/usePoll'
 import { EVENT_ICON, actorOf } from './builder/ActivityView'
+import { NotifyPrefsDialog } from './NotifyPrefsDialog'
 
 const SEEN_KEY = 'lb:novedades-vistas'
 const readSeen = () => { try { return Number(localStorage.getItem(SEEN_KEY)) || 0 } catch { return 0 } }
@@ -25,6 +26,7 @@ export function NewsBell() {
   const [seen, setSeen] = useState(readSeen)
   const [open, setOpen] = useState(false)
   const [loaded, setLoaded] = useState(false)
+  const [prefs, setPrefs] = useState(false)
   const box = useRef<HTMLDivElement>(null)
 
   const load = useCallback(async () => {
@@ -127,8 +129,18 @@ export function NewsBell() {
               })}
             </ul>
           )}
+          <div className="border-t border-slate-100 px-2 py-1.5">
+            <button
+              type="button"
+              onClick={() => { setOpen(false); setPrefs(true) }}
+              className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-lb-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lb-accent-500"
+            >
+              <Mail size={13} /> Avisos por correo
+            </button>
+          </div>
         </div>
       )}
+      {prefs && <NotifyPrefsDialog onClose={() => setPrefs(false)} />}
     </div>
   )
 }

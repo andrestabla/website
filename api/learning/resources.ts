@@ -52,6 +52,7 @@ import {
 
 import { planningProgress, sanitizePlanning } from '../../src/learning/lib/planning.js'
 import { planningContextFor } from '../_lib/lb-planning.js'
+import { notifyPrefsOf, saveNotifyPrefs } from '../_lib/lb-notify-prefs.js'
 
 type VercelRequest = any
 type VercelResponse = any
@@ -205,6 +206,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         roles: new Map(visible.map((entry) => [entry.workspace.id, entry.role])),
       })
       return res.status(200).json({ ok: true, events })
+    }
+
+    // ── Avisos por correo: qué apagó quien entra ──
+    if (op === 'notify-get' || op === 'notify-save') {
+      const { session, allowed } = await lbSessionState(req)
+      if (!session) return res.status(401).json({ ok: false, error: 'Unauthenticated' })
+      if (!allowed) return res.status(403).json({ ok: false, error: 'Sin acceso a Learning Builder' })
+      const prefs = op === 'notify-save' ? await saveNotifyPrefs(session.userId, body.off) : await notifyPrefsOf(session.userId)
+      if (op === 'notify-save' && !prefs.ready) return res.status(400).json({ ok: false, error: 'Las preferencias todavía no se pueden guardar: falta activarlas en la base de datos.' })
+      return res.status(200).json({ ok: true, ...prefs })
     }
 
     // ── La bandeja: lo que espera a quien entra, en todos sus workspaces ──
