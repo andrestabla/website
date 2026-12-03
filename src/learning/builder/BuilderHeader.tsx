@@ -11,7 +11,7 @@ import {
   AlertTriangle, Archive, ArrowLeft, CheckCircle2, Copy, CopyPlus, ExternalLink, EyeOff, Globe, Lock,
   MoreVertical, Package, PanelLeft, PanelRight, Trash2,
 } from 'lucide-react'
-import { LB_ROLE_LABEL, LB_ROLE_STYLE, can, type LbRole } from '../lib/roles'
+import { LB_ROLE_LABEL, LB_ROLE_STYLE, can, canEditStage, type LbRole } from '../lib/roles'
 import { LB_STATUS_LABEL, LB_STATUS_STYLE, type LbResourceKindSpec } from '../lib/resources'
 import { learningApi, timeAgo, type ResourceDetail } from '../lib/api'
 import { Button, IconButton } from '../ui'
@@ -100,7 +100,8 @@ export function BuilderHeader({
           <Package size={11} /> Entrega el original
         </button>
       )}
-      {editable && blockingCount > 0 && (
+      {/* Lo que falta por corregir es del recurso producido: se le anuncia a quien puede corregirlo. */}
+      {canEditStage(role, 'producido') && blockingCount > 0 && (
         <button onClick={onOpenReview} className={badgeCls('danger', 'hidden md:inline-flex hover:bg-rose-100')}>
           <AlertTriangle size={11} /> {blockingCount} por corregir
         </button>
@@ -119,7 +120,8 @@ export function BuilderHeader({
 
       <div className="hidden flex-1 sm:block" />
 
-      {editable && (
+      {/* Las columnas son el asistente y el recurso producido: solo las tiene quien produce. */}
+      {canEditStage(role, 'producido') && (
         <div className="mr-1 hidden items-center gap-0.5 rounded-lg border border-slate-200 p-0.5 lg:flex" title="Mostrar u ocultar columnas">
           <button
             onClick={() => onToggleColumn('chat')}
@@ -150,7 +152,7 @@ export function BuilderHeader({
             {copied === 'link' ? 'Copiado' : 'Enlace'}
           </Button>
           <a href={learningApi.publicUrl(resource.publicId)} target="_blank" rel="noreferrer" className={buttonCls('secondary', 'sm')}>
-            <ExternalLink size={14} /> <span className="hidden sm:inline">Ver</span>
+            <ExternalLink size={14} aria-hidden /> <span className="hidden sm:inline">Ver</span><span className="sr-only sm:hidden">Ver el recurso publicado</span>
           </a>
         </>
       )}
@@ -166,7 +168,7 @@ export function BuilderHeader({
         </Button>
       )}
       {editable && (
-        <div className="relative">
+        <div className="relative" onKeyDown={(event) => { if (event.key === 'Escape') setMenuOpen(false) }}>
           <IconButton icon={MoreVertical} label="Más acciones" onClick={() => setMenuOpen((value) => !value)} aria-expanded={menuOpen} className="rounded-lg" />
           {menuOpen && (
             <>

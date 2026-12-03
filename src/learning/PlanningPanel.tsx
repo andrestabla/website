@@ -373,8 +373,8 @@ export function PlanningPanel({ folder, workspaceName, canEdit, onClose, onSaved
                     </Button>
                     {busy === 'ai' && (
                       <span className="text-lb-xs text-slate-500" aria-live="polite">
-                        {aiWait === 'QUEUED' ? 'En la cola del asistente de la Mac…'
-                          : aiWait === 'RUNNING' ? 'Claude está redactando en la Mac, puede tardar unos minutos…'
+                        {aiWait === 'QUEUED' ? 'En la cola del asistente…'
+                          : aiWait === 'RUNNING' ? 'El asistente está redactando; puede tardar unos minutos…'
                           : 'Leyendo y redactando, puede tardar un minuto…'}
                       </span>
                     )}

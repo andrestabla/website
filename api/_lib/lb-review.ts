@@ -18,7 +18,13 @@ import { readCookie } from './lb-access.js'
 
 type VercelRequest = any
 
-export type LbReviewer = { name: string; email: string; org: string }
+/**
+ * `key` es la llave de autoría: un valor al azar que nace al identificarse y
+ * vive en la cookie firmada. El nombre y el correo los declara quien entra y
+ * nadie los verifica, así que no sirven para decidir de quién es un
+ * comentario: dos personas pueden escribir el mismo correo. La llave sí.
+ */
+export type LbReviewer = { name: string; email: string; org: string; key?: string }
 
 /** 30 días: una ronda de revisión con el cliente rara vez dura más. */
 const REVIEW_TTL_SECONDS = 60 * 60 * 24 * 30
@@ -50,7 +56,7 @@ export function readReviewer(req: VercelRequest, publicId: string, reviewToken: 
   try {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))
     if (typeof data?.e !== 'string' || typeof data?.n !== 'string') return null
-    return { name: data.n, email: data.e, org: typeof data.o === 'string' ? data.o : '' }
+    return { name: data.n, email: data.e, org: typeof data.o === 'string' ? data.o : '', ...(typeof data.k === 'string' && data.k ? { key: data.k } : {}) }
   } catch {
     return null
   }
@@ -63,7 +69,7 @@ function cookie(name: string, value: string, maxAge: number): string {
 }
 
 export function reviewerCookie(publicId: string, reviewToken: string, reviewer: LbReviewer): string {
-  const payload = Buffer.from(JSON.stringify({ n: reviewer.name, e: reviewer.email, o: reviewer.org })).toString('base64url')
+  const payload = Buffer.from(JSON.stringify({ n: reviewer.name, e: reviewer.email, o: reviewer.org, k: reviewer.key })).toString('base64url')
   return cookie(reviewCookieName(publicId), `${payload}.${sign(publicId, reviewToken, payload)}`, REVIEW_TTL_SECONDS)
 }
 

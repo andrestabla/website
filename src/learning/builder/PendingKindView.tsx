@@ -31,7 +31,7 @@ export function PendingKindView({ resource, spec, workspaceName }: {
         </Notice>
       ) : (
         <Notice tone="warning" title={`El editor de «${spec.label}» todavía no existe`} variant="card">
-          {spec.pending} Mientras tanto el recurso está inventariado en la metabiblioteca con su ficha, y se puede comentar y
+          {spec.pending} Mientras tanto el recurso está inventariado en la biblioteca con su ficha, y se puede comentar y
           planificar.
         </Notice>
       )}

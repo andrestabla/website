@@ -53,6 +53,17 @@ import { ReviewView } from './builder/ReviewView'
 import { DeliveryView } from './builder/DeliveryView'
 import { PendingKindView } from './builder/PendingKindView'
 import { BuilderSkeleton, Notice, Segmented, Tabs, type TabItem } from './ui'
+import { useFillHeight } from './lib/useFillHeight'
+
+/**
+ * La vista previa ocupa justo lo que queda de pantalla. Restarle una altura
+ * fija a ojo dejaba un hueco o dos barras de desplazamiento según cuántas
+ * barras hubiera encima, que cambian con el rol y la etapa.
+ */
+function PreviewFrame({ src }: { src: string }) {
+  const fill = useFillHeight<HTMLIFrameElement>(420, 0)
+  return <iframe ref={fill.ref} style={fill.style} src={src} title="Vista previa del recurso" className="block min-h-[420px] w-full border-0 bg-white" />
+}
 
 /**
  * 'texto' y 'documento' son las etapas 1 y 2 (el texto plano y el guion, como
@@ -452,6 +463,9 @@ export function ResourceBuilder() {
   }
 
   const removeSource = async (id: string) => {
+    const name = sources.find((source) => source.id === id)?.name || 'este insumo'
+    const ok = await confirm(`¿Quitar el insumo «${name}»?\n\nEl asistente dejará de tenerlo en cuenta al producir y al escribir.`, { okLabel: 'Quitar', danger: true })
+    if (!ok) return
     try {
       await learningApi.sources.remove(resourceId, id)
       setSources((prev) => prev.filter((source) => source.id !== id))
@@ -528,7 +542,7 @@ export function ResourceBuilder() {
         <div>
           <div className="text-sm font-semibold text-slate-600">{error || 'No se pudo abrir este recurso.'}</div>
           <Link to={`/ecosistema/learning/${workspaceCode}`} className="mt-3 inline-block text-lb-sm font-bold text-lb-accent-600 hover:underline">
-            Volver a la metabiblioteca
+            Volver a la biblioteca
           </Link>
         </div>
       </div>
@@ -763,7 +777,7 @@ export function ResourceBuilder() {
             onRemoveSource={(id) => void removeSource(id)}
             log={aiLog}
             busy={aiBusy}
-            busyText={aiWait === 'QUEUED' ? 'En la cola del asistente de la Mac…' : aiWait === 'RUNNING' ? 'Claude está escribiendo en la Mac…' : ''}
+            busyText={aiWait === 'QUEUED' ? 'En la cola del asistente…' : aiWait === 'RUNNING' ? 'El asistente está escribiendo; puede tardar unos minutos…' : ''}
             hasProposal={!!proposal}
             onApply={applyProposal}
             onDiscard={discardProposal}
@@ -905,12 +919,7 @@ export function ResourceBuilder() {
               )}
 
               {(tab === 'vista' || tab === 'vista-producido') && (
-                <iframe
-                  key={previewNonce}
-                  src={learningApi.previewUrl(resource.id)}
-                  title="Vista previa del recurso"
-                  className="h-[calc(100vh-170px)] w-full border-0 bg-white"
-                />
+                <PreviewFrame key={previewNonce} src={learningApi.previewUrl(resource.id)} />
               )}
 
               {tab === 'revision' && (

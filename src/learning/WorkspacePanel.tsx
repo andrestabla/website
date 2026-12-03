@@ -9,7 +9,7 @@
  * Todo miembro puede mirar; solo el gestor guarda. Los controles se
  * deshabilitan cuando no corresponde, y la API vuelve a comprobarlo.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Loader2, Plus, Save, Trash2, X, Users, Palette, GraduationCap, Package, Database, Plug } from 'lucide-react'
 import { useDialogs } from '../cotizador/ui/dialogs'
 import { LB_BLOCK_SPECS, LB_BLOCK_TYPES, type LbBlockType } from './lib/blocks'
@@ -137,6 +137,23 @@ export function WorkspacePanel({
     patchInstructional({ ai: { ...directives.instructional.ai, ...value } })
   const patchExports = (value: Partial<LbDirectives['exports']>) => patch({ exports: { ...directives.exports, ...value } })
 
+  /** Cerrar con cambios sin guardar los perdería sin avisar: se pregunta antes. */
+  const requestClose = async () => {
+    const changed = !saved && JSON.stringify(draft) !== JSON.stringify(workspace)
+    if (changed) {
+      const ok = await confirm('Hay cambios sin guardar en este workspace.\n\nSi cierras ahora, se pierden.', { title: 'Cambios sin guardar', okLabel: 'Cerrar sin guardar', danger: true })
+      if (!ok) return
+    }
+    onClose()
+  }
+  const closeRef = useRef(requestClose)
+  closeRef.current = requestClose
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') void closeRef.current() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   const save = async () => {
     setBusy('save'); setError('')
     try {
@@ -163,6 +180,13 @@ export function WorkspacePanel({
   }
 
   const changeRole = async (member: MemberRow, next: LbRole) => {
+    if (next === member.role) return
+    // Un rol cambia lo que la persona ve y puede tocar: se dice antes de aplicarlo.
+    const ok = await confirm(
+      `¿Cambiar a ${member.displayName} de ${LB_ROLE_LABEL[member.role]} a ${LB_ROLE_LABEL[next]}?\n\n${LB_ROLE_LABEL[next]}: ${LB_ROLE_HINT[next]}`,
+      { title: 'Cambiar de rol', okLabel: 'Cambiar' }
+    )
+    if (!ok) return
     setError('')
     try {
       await learningApi.workspaces.memberRole(workspace.id, member.id, next)
@@ -224,9 +248,9 @@ export function WorkspacePanel({
   ]
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40" onClick={() => void requestClose()}>
       {dialogs}
-      <div className="flex h-full w-full max-w-3xl flex-col bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-label={`Ajustes de ${workspace.name}`} className="flex h-full w-full max-w-3xl flex-col bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <header className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-200 px-5">
           <div className="min-w-0">
             <div className="truncate text-sm font-black tracking-tight">{workspace.name}</div>
@@ -236,7 +260,7 @@ export function WorkspacePanel({
             {LB_ROLE_LABEL[role]}
           </span>
           <div className="flex-1" />
-          <button onClick={onClose} className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100" aria-label="Cerrar">
+          <button onClick={() => void requestClose()} className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100" aria-label="Cerrar">
             <X size={16} />
           </button>
         </header>
@@ -577,6 +601,7 @@ export function WorkspacePanel({
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-lb-base font-semibold">{member.displayName}</div>
                       <div className="truncate text-lb-xs text-slate-400">{member.email || member.username}</div>
+                      <div className="mt-0.5 text-lb-2xs leading-snug text-slate-500">{LB_ROLE_HINT[member.role]}</div>
                     </div>
                     {can(role, 'workspace.team') ? (
                       <select
