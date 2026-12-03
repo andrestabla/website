@@ -139,7 +139,7 @@ function sanitizePatch(value: unknown): LbPatch | null {
       return alt ? { op: 'image', at, url, alt } : { op: 'image', at, url }
     }
     case 'insert': {
-      const html = str(raw.html, 20_000)
+      const html = str(raw.html, 60_000)
       if (!html) return null
       return { op: 'insert', at, where: raw.where === 'before' ? 'before' : 'after', html }
     }

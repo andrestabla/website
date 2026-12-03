@@ -528,3 +528,32 @@ export function kitScript(): string {
 })();
 `
 }
+
+// ── Componentes dentro de una pieza producida ───────────────────────────────
+
+/** Marca del envoltorio de un componente insertado en una pieza importada. */
+export const KIT_MARK = 'data-lb-kit'
+
+/**
+ * Lo que el envoltorio necesita para que un componente de la biblioteca se vea
+ * bien dentro de una página ajena: las variables que la portada de marca no
+ * trae y un mínimo de aislamiento frente a la hoja de la pieza.
+ */
+export function kitHostCss(): string {
+  return `
+.lb-kit{--lb-line:#e3e7ee;--lb-soft:#f5f7fb;--lb-tint:color-mix(in srgb,var(--lb-accent) 9%,#fff);--lb-tint-2:color-mix(in srgb,var(--lb-accent) 18%,#fff);--lb-gap:26px;--lb-size:17px;--lb-heading:inherit;--lb-body:inherit;--lb-stripe:linear-gradient(90deg,var(--lb-accent-dark) 0 20%,var(--lb-accent) 20% 40%,color-mix(in srgb,var(--lb-accent) 45%,#fff) 40% 60%,var(--lb-hl) 60% 80%,color-mix(in srgb,var(--lb-hl) 55%,var(--lb-accent-dark)) 80%);--lb-shadow:0 1px 2px rgba(15,23,42,.05),0 10px 30px -14px rgba(15,23,42,.22);
+  position:relative;margin:28px 0;font-size:17px;line-height:1.72;color:var(--lb-text);text-align:left}
+.lb-kit,.lb-kit *,.lb-kit *::before,.lb-kit *::after{box-sizing:border-box}
+.lb-kit h2,.lb-kit h3,.lb-kit h4{margin:0;line-height:1.18;letter-spacing:-.015em}
+.lb-kit img{max-width:100%;height:auto;display:block}
+.lb-kit button{font:inherit;color:inherit}
+.lb-kit .lb-i{flex:none;display:inline-block;vertical-align:middle}
+.lb-kit [hidden]{display:none !important}
+.lb-kit>.lb-carousel--band{padding:26px 28px;border-radius:calc(var(--lb-radius) + 4px);background:linear-gradient(130deg,var(--lb-accent-dark),var(--lb-accent))}
+.lb-kitbar{position:absolute;top:-13px;right:10px;display:none;gap:1px;z-index:2147483000;background:#4f46e5;border-radius:6px;padding:1px}
+.lb-kit:hover>.lb-kitbar{display:flex}
+.lb-kit:hover{outline:1px dashed rgba(79,70,229,.5);outline-offset:6px}
+.lb-kitbar button{all:unset;cursor:pointer;color:#fff;font:600 11px/1 system-ui;padding:6px 8px;border-radius:4px}
+.lb-kitbar button:hover{background:rgba(255,255,255,.28)}
+`
+}

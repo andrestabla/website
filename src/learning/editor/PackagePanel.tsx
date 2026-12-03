@@ -26,6 +26,11 @@ import {
   History,
 } from 'lucide-react'
 import { packageEditCount, type LbPackage, type LbPatch } from '../lib/final'
+import { LB_BLOCK_SPECS, newId, type LbBlock, type LbBlockType } from '../lib/blocks'
+import type { LbDirectives } from '../lib/directives'
+import { escapeHtml, renderBlock } from '../lib/render-ova'
+import { KIT_MARK } from '../lib/render-ova-kit'
+import { BlockCard, GROUP_LABEL, emptyBlock } from './GuionEditor'
 import { learningApi, readAsDataUrl, toBase64 } from '../lib/api'
 import { DeliveriesList } from './Deliveries'
 import { useDeliveries } from '../lib/deliveries'
@@ -51,6 +56,7 @@ type Incoming =
   | { source: 'lb-mirror'; type: 'text'; at: number; value: string }
   | { source: 'lb-mirror'; type: 'image'; at: number; src: string; alt: string }
   | { source: 'lb-mirror'; type: 'add-before' | 'add-after' | 'remove'; at: number }
+  | { source: 'lb-mirror'; type: 'kit-edit' | 'kit-remove'; id: string; src: string }
   | { source: 'lb-mirror'; type: 'at'; at: number }
 
 /**
@@ -130,7 +136,10 @@ export function PackagePanel({
   emptyHint,
   saving = 'idle',
   allowMedia,
+  directives,
 }: {
+  /** Con las directivas del workspace se ofrece la biblioteca de componentes. */
+  directives?: LbDirectives
   resourceId: string
   /** null mientras no haya paquete. */
   pkg: LbPackage | null
@@ -160,6 +169,7 @@ export function PackagePanel({
   const [asking, setAsking] = useState<
     | { kind: 'image'; at: number; src: string; alt: string }
     | { kind: 'add'; at: number; where: 'before' | 'after' }
+    | { kind: 'kit'; id: string; block: LbBlock }
     | null
   >(null)
   /** Versiones entregadas del paquete (V1, V2…), la más reciente primero. */
@@ -190,6 +200,22 @@ export function PackagePanel({
       const previous = current.patches[path] || []
       const kept = replaceSame ? previous.filter((row) => !(row.op === next.op && row.at === next.at)) : previous
       onChange({ ...current, patches: { ...current.patches, [path]: [...kept, next] } })
+    },
+    [onChange]
+  )
+
+  /** Cambia el HTML de un componente ya insertado, o lo quita si llega null. */
+  const replaceKit = useCallback(
+    (id: string, html: string | null) => {
+      const current = latest.current
+      if (!current) return
+      const path = pageRef.current
+      const mark = `${KIT_MARK}="${id}"`
+      const next = (current.patches[path] || []).flatMap((row) => {
+        if (row.op !== 'insert' || !row.html.includes(mark)) return [row]
+        return html ? [{ ...row, html }] : []
+      })
+      onChange({ ...current, patches: { ...current.patches, [path]: next } })
     },
     [onChange]
   )
@@ -248,11 +274,18 @@ export function PackagePanel({
           patch({ op: 'remove', at: data.at })
           reload()
           return
+        case 'kit-remove':
+          replaceKit(data.id, null)
+          reload()
+          return
+        case 'kit-edit':
+          try { setAsking({ kind: 'kit', id: data.id, block: JSON.parse(data.src) as LbBlock }) } catch { /* sin fuente no hay qué editar */ }
+          return
       }
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [patch])
+  }, [patch, replaceKit])
 
   useEffect(() => {
     if (pkg && !pkg.pages.some((row) => row.path === page)) setPage(pkg.pages[0]?.path || '')
@@ -552,7 +585,30 @@ export function PackagePanel({
             }}
           />
         )}
-        {asking?.kind === 'add' && (
+        {asking?.kind === 'kit' && directives && (
+          <ComponentDialog
+            directives={directives}
+            initial={asking.block}
+            onClose={() => setAsking(null)}
+            onAdd={(block) => {
+              replaceKit(asking.id, kitHtml(block, directives, asking.id))
+              setAsking(null)
+              reload()
+            }}
+          />
+        )}
+        {asking?.kind === 'add' && directives && (
+          <ComponentDialog
+            directives={directives}
+            onClose={() => setAsking(null)}
+            onAdd={(block) => {
+              patch({ op: 'insert', at: asking.at, where: asking.where, html: kitHtml(block, directives, newId('k')) }, false)
+              setAsking(null)
+              reload()
+            }}
+          />
+        )}
+        {asking?.kind === 'add' && !directives && (
           <AddDialog
             onClose={() => setAsking(null)}
             onAdd={(html) => {
@@ -678,6 +734,101 @@ function ImageDialog({
       </div>
       {error && <p className="mt-3 text-lb-sm font-semibold text-rose-600">{error}</p>}
     </Overlay>
+  )
+}
+
+/**
+ * El HTML de un componente de la biblioteca, listo para insertarse en la
+ * pieza: lleva la marca del workspace en su envoltorio y su propia fuente,
+ * para poder volver a abrirlo en el formulario.
+ */
+function kitHtml(block: LbBlock, directives: LbDirectives, id: string): string {
+  const brand = directives.graphic
+  const vars = [
+    `--lb-accent:${brand.accent}`, `--lb-accent-dark:${brand.accentDark}`, `--lb-hl:${brand.highlight || '#f5b301'}`,
+    `--lb-surface:${brand.surface}`, `--lb-text:${brand.text}`, `--lb-muted:${brand.muted}`, `--lb-radius:${brand.corners}px`,
+  ].join(';')
+  return `<div class="lb-kit" ${KIT_MARK}="${escapeHtml(id)}" data-lb-kit-src="${escapeHtml(JSON.stringify(block))}" style="${escapeHtml(vars)}">${renderBlock(block, 0)}</div>`
+}
+
+/** Elegir un componente de la biblioteca y rellenarlo antes de insertarlo. */
+function ComponentDialog({ directives, initial, onClose, onAdd }: {
+  directives: LbDirectives
+  initial?: LbBlock
+  onClose: () => void
+  onAdd: (block: LbBlock) => void
+}) {
+  const [block, setBlock] = useState<LbBlock | null>(initial || null)
+  const groups: Record<string, LbBlockType[]> = {}
+  for (const type of directives.instructional.blocks) {
+    // «Continuar» pasa de lección en el motor por bloques: aquí no hay a dónde.
+    if (type === 'continue') continue
+    ;(groups[LB_BLOCK_SPECS[type].group] ||= []).push(type)
+  }
+  const vacio = block ? !renderBlock(block, 0).replace(/<[^>]+>/g, '').trim() && !/<(img|audio|video|iframe|hr)\b/.test(renderBlock(block, 0)) : true
+
+  return (
+    <div className="absolute inset-0 z-20 grid place-items-center bg-slate-900/40 p-4" onClick={onClose}>
+      <div className="flex max-h-full w-full max-w-4xl flex-col rounded-2xl bg-white shadow-2xl" onClick={(event) => event.stopPropagation()}>
+        <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
+          <h4 className="text-lb-base font-black tracking-tight">
+            {block ? LB_BLOCK_SPECS[block.type].label : 'Biblioteca de componentes'}
+          </h4>
+          <div className="flex-1" />
+          {block && !initial && (
+            <button onClick={() => setBlock(null)} className="rounded px-2 py-1 text-lb-sm font-semibold text-slate-500 hover:bg-slate-100">Elegir otro</button>
+          )}
+          <button onClick={onClose} className="grid h-7 w-7 place-items-center rounded text-slate-500 hover:bg-slate-100" aria-label="Cerrar"><X size={15} /></button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+          {!block ? (
+            <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
+              {Object.entries(groups).map(([group, types]) => (
+                <div key={group}>
+                  <div className="mb-1.5 text-lb-2xs font-bold uppercase tracking-wide text-slate-500">{GROUP_LABEL[group]}</div>
+                  <div className="space-y-1">
+                    {types.map((type) => (
+                      <button
+                        key={type}
+                        onClick={() => setBlock(emptyBlock(type))}
+                        title={LB_BLOCK_SPECS[type].hint}
+                        className="block w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-left text-lb-sm font-semibold text-slate-700 hover:border-lb-accent-400 hover:text-lb-accent-600"
+                      >
+                        {LB_BLOCK_SPECS[type].label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <BlockCard
+              key={block.id}
+              block={block}
+              index={0}
+              directives={directives}
+              issues={[]}
+              onChange={setBlock}
+              onMove={() => undefined}
+              onDuplicate={() => undefined}
+              onRemove={() => (initial ? onClose() : setBlock(null))}
+            />
+          )}
+        </div>
+        {block && (
+          <div className="flex items-center gap-3 border-t border-slate-100 px-4 py-3">
+            <p className="flex-1 text-lb-xs text-slate-500">Se inserta con los colores de la marca del workspace y la tipografía de la pieza.</p>
+            <button
+              onClick={() => onAdd(block)}
+              disabled={vacio}
+              className="inline-flex items-center gap-2 rounded-xl bg-lb-accent-600 px-4 py-2.5 text-lb-base font-bold text-white hover:bg-lb-accent-700 disabled:opacity-40"
+            >
+              <Plus size={15} /> {initial ? 'Guardar cambios' : 'Insertar en la pieza'}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
   )
 }
 

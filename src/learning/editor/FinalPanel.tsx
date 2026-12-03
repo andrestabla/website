@@ -19,6 +19,7 @@ import { learningApi, toBase64 } from '../lib/api'
 import { describeFinal, type LbFinal, type LbPackage } from '../lib/final'
 import { DeliveriesList } from './Deliveries'
 import { useDeliveries } from '../lib/deliveries'
+import type { LbDirectives } from '../lib/directives'
 import { MAX_PACKAGE_MB, PackagePanel } from './PackagePanel'
 import { fieldCls } from './ui'
 
@@ -28,7 +29,10 @@ export function FinalPanel({
   kindLabel,
   onChange,
   saving,
+  directives,
 }: {
+  /** Marca y bloques del workspace, para la biblioteca de componentes. */
+  directives?: LbDirectives
   resourceId: string
   final: LbFinal | null
   /** Cómo se llama este tipo de recurso, para hablar en su idioma. */
@@ -59,6 +63,7 @@ export function FinalPanel({
       <div className="min-h-0 flex-1">
         <PackagePanel
           resourceId={resourceId}
+          directives={directives}
           // La pieza de un video o de un pódcast es su archivo: aquí sí cabe.
           allowMedia
           pkg={final && final.pages.length ? final : null}
