@@ -12,7 +12,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Eye, FileText, MessageSquare, Package, PenLine, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { Eye, FileText, History, MessageSquare, Package, PenLine, ShieldCheck, type LucideIcon } from 'lucide-react'
 import { useDialogs } from '../cotizador/ui/dialogs'
 import type { LbIssue } from './lib/blocks'
 import {
@@ -44,6 +44,8 @@ import type { CommentRow, StagesPayload } from './lib/api'
 import { StagePanel } from './editor/StagePanel'
 import type { TeamMember } from './CommentBits'
 import { StageWriter } from './editor/StageWriter'
+import { ActivityView } from './builder/ActivityView'
+import { usePoll } from './lib/usePoll'
 import { LB_STAGE_KEYS, LB_STAGE_SPECS, currentFlowStage, stageFormatOf, stageOfAnchor, type LbDocStage, type LbStageKey, type LbStageStatus } from './lib/stages'
 import { StageStatusBar } from './builder/StageStatusBar'
 import { stageRow, type ReadinessRow } from './lib/readiness'
@@ -73,7 +75,7 @@ function PreviewFrame({ src }: { src: string }) {
  */
 // 'vista-producido' es la vista previa de la etapa 3 para quien no produce; 'vista', la de la entrega.
 // Son dos pestañas y no una porque la etapa abierta se deduce de la pestaña.
-type Tab = 'texto' | 'texto-escribir' | 'documento' | 'documento-escribir' | 'guion' | 'final' | 'ficha' | 'vista-producido' | 'vista' | 'comentarios' | 'revision' | 'entrega'
+type Tab = 'texto' | 'texto-escribir' | 'documento' | 'documento-escribir' | 'guion' | 'final' | 'ficha' | 'vista-producido' | 'vista' | 'comentarios' | 'actividad' | 'revision' | 'entrega'
 type Layout = BuilderLayout
 
 const LAYOUT_KEY = 'learning:layout'
@@ -145,6 +147,13 @@ export function ResourceBuilder() {
 
   const dirty = useRef(false)
   const timer = useRef<number | null>(null)
+  /** La huella del contenido guardado del que parte lo que se edita aquí. */
+  const rev = useRef('')
+  /** Otra persona guardó antes: se deja de guardar hasta que quien edita decida. */
+  const [conflict, setConflict] = useState('')
+  const conflicted = useRef(false)
+  /** El contenido cambió por debajo y aquí no hay nada sin guardar: se ofrece verlo. */
+  const [stale, setStale] = useState(false)
 
   const editable = can(role, 'resource.edit')
   // El recurso producido —sus editores, la pieza final y el asistente— es del
@@ -175,6 +184,11 @@ export function ResourceBuilder() {
       setDirectives(payload.directives)
       setRole(payload.role)
       setContent(payload.resource.content)
+      rev.current = payload.contentRev || ''
+      conflicted.current = false
+      dirty.current = false
+      setConflict('')
+      setStale(false)
       setFinal(payload.resource.final ?? null)
       setIssues(payload.issues || [])
       setShareCode(payload.shareCode)
@@ -261,7 +275,10 @@ export function ResourceBuilder() {
     async (next: LbResourceContent) => {
       setSaving('saving')
       try {
-        const payload = await learningApi.resources.update(resourceId, { content: next })
+        if (conflicted.current) { setSaving('idle'); return }
+        const payload = await learningApi.resources.update(resourceId, { content: next, baseContentRev: rev.current || undefined })
+        if (payload.contentRev) rev.current = payload.contentRev
+        setStale(false)
         setIssues(payload.issues || [])
         setResource((prev) => (prev ? { ...prev, ...payload.resource, content: next } : prev))
         setSaving('saved')
@@ -269,7 +286,13 @@ export function ResourceBuilder() {
         dirty.current = false
         window.setTimeout(() => setSaving((state) => (state === 'saved' ? 'idle' : state)), 2000)
       } catch (e: any) {
-        setError(e.message)
+        // Un conflicto no es un error que se cierra: se queda a la vista y
+        // no se vuelve a intentar guardar encima de lo de la otra persona.
+        if (e.conflict) {
+          conflicted.current = true
+          if (timer.current) window.clearTimeout(timer.current)
+          setConflict(e.message)
+        } else setError(e.message)
         setSaving('idle')
       }
     },
@@ -283,7 +306,7 @@ export function ResourceBuilder() {
       dirty.current = true
       if (directives && resource) setIssues(validateResourceContent(resource.kind, next, directives))
       if (timer.current) window.clearTimeout(timer.current)
-      timer.current = window.setTimeout(() => void save(next), AUTOSAVE_MS)
+      if (!conflicted.current) timer.current = window.setTimeout(() => void save(next), AUTOSAVE_MS)
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [directives, resource?.kind, save]
@@ -295,6 +318,25 @@ export function ResourceBuilder() {
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [])
+
+  /**
+   * Lo que hacen los demás se ve sin recargar: cada medio minuto se traen los
+   * comentarios y el estado de las etapas, y se comprueba si alguien guardó el
+   * contenido. Si aquí no hay nada sin guardar, se ofrece ver lo nuevo; si lo
+   * hay, el guardado siguiente es el que avisa del cruce.
+   */
+  usePoll(async () => {
+    if (!resourceId || !role || role === 'GUEST') return
+    if (maySeeComments) void loadComments(resourceId)
+    try {
+      const [fresh, head] = await Promise.all([learningApi.stages.list(resourceId), learningApi.resources.rev(resourceId)])
+      setStages((prev) => (JSON.stringify(prev) === JSON.stringify(fresh) ? prev : fresh))
+      setResource((prev) => (prev && prev.status !== head.status ? { ...prev, status: head.status } : prev))
+      if (rev.current && head.contentRev !== rev.current && !dirty.current && saving !== 'saving') setStale(true)
+    } catch {
+      // Sin red un momento: se vuelve a intentar en el siguiente turno.
+    }
+  }, 30_000, !!resourceId)
 
   const flush = useCallback(async () => {
     if (!dirty.current || !content) return
@@ -455,6 +497,7 @@ export function ResourceBuilder() {
     try {
       const payload = await learningApi.resources.restore(resourceId, versionId)
       setContent(payload.content)
+      if (payload.contentRev) rev.current = payload.contentRev
       setIssues(payload.issues || [])
       setPreviewNonce((value) => value + 1)
     } catch (e: any) { setError(e.message) }
@@ -610,6 +653,7 @@ export function ResourceBuilder() {
     entregado: [
       ...(producible ? [T('vista', 'Vista previa', Eye)] : []),
       ...(maySeeComments ? [T('comentarios', 'Comentarios', MessageSquare)] : []),
+      ...(maySeeComments ? [T('actividad', 'Actividad', History)] : []),
       ...(producible && editable ? [T('entrega', 'Entrega', Package)] : []),
     ],
   }
@@ -750,6 +794,27 @@ export function ResourceBuilder() {
       />
 
       {error && <Notice tone="danger" variant="band" onClose={() => setError('')}>{error}</Notice>}
+
+      {conflict && (
+        <Notice
+          tone="warning"
+          variant="band"
+          title="Tus últimos cambios no se guardaron"
+          action={<button type="button" onClick={() => void load()} className="rounded-lg bg-amber-600 px-3 py-1.5 text-lb-xs font-bold text-white hover:bg-amber-700">Cargar la versión guardada</button>}
+        >
+          {conflict} Si escribiste algo que no quieres perder, cópialo antes de cargarla.
+        </Notice>
+      )}
+      {!conflict && stale && (
+        <Notice
+          tone="info"
+          variant="band"
+          action={<button type="button" onClick={() => void load()} className="rounded-lg bg-sky-600 px-3 py-1.5 text-lb-xs font-bold text-white hover:bg-sky-700">Ver los cambios</button>}
+          onClose={() => setStale(false)}
+        >
+          Otra persona guardó cambios en este recurso. Lo que ves ya no es lo último.
+        </Notice>
+      )}
 
       <StageBar stages={visibleStages} current={currentStage} statusOf={stageStatus} onOpen={openStage} />
 
@@ -932,6 +997,8 @@ export function ResourceBuilder() {
               {(tab === 'vista' || tab === 'vista-producido') && (
                 <PreviewFrame key={previewNonce} src={learningApi.previewUrl(resource.id)} />
               )}
+
+              {tab === 'actividad' && <ActivityView resourceId={resource.id} />}
 
               {tab === 'revision' && (
                 <ReviewView errors={errors} warnings={warnings} directives={directives} workspaceName={workspaceName} servesOriginal={servesOriginal(resource.kind, content, final)} />

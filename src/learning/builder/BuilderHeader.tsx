@@ -5,6 +5,7 @@
  * lo afectan entero: compartir, ver, publicar y el menú del resto. Las de cada
  * etapa viven en su etapa, no aquí.
  */
+import { NewsBell } from '../NewsBell'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -119,6 +120,8 @@ export function BuilderHeader({
       )}
 
       <div className="hidden flex-1 sm:block" />
+
+      {role && role !== 'GUEST' && <NewsBell />}
 
       {/* Las columnas son el asistente y el recurso producido: solo las tiene quien produce. */}
       {canEditStage(role, 'producido') && (

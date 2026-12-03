@@ -331,11 +331,29 @@ async function post(path: string, body: Record<string, unknown>) {
       internal ? 'No se pudo completar por un fallo del servidor. Inténtalo de nuevo en un momento.' : payload?.error || `No se pudo completar (${res.status})`
     )
     error.issues = payload?.issues
+    /** Otra persona guardó antes: no es un fallo, es un aviso que la pantalla trata aparte. */
+    error.conflict = payload?.conflict === true
     error.status = res.status
     throw error
   }
   return payload
 }
+
+/** Algo que pasó en un recurso y dejó rastro. */
+export type LbEvent = {
+  id: string
+  at: string
+  kind: 'created' | 'published' | 'doc' | 'status' | 'delivery' | 'comment' | 'reply' | 'resolved' | 'verdict' | 'ai' | 'restore'
+  resourceId: string
+  stage: LbStageKey | null
+  actorId: string
+  actorName: string
+  external: boolean
+  /** Empieza por el verbo: «subió la V2 del Guion». */
+  text: string
+  quote: string
+}
+export type NewsEvent = LbEvent & { resourceCode: string; resourceTitle: string; workspaceCode: string; workspaceName: string }
 
 export const learningApi = {
   workspaces: {
@@ -405,6 +423,8 @@ export const learningApi = {
       role: LbRole
       issues: LbIssue[]
       shareCode: string | null
+      /** La huella del contenido guardado: se devuelve al guardar para no pisar a otra persona. */
+      contentRev?: string
       reviewToken?: string | null
       /** El curso y el programa con planeación de los que parte el recurso, del más cercano al más lejano. */
       planning?: Array<{ folderId: string; name: string; type: string }>
@@ -414,8 +434,16 @@ export const learningApi = {
         : { op: 'get', resourceId: resourceIdOrCode }),
     create: (data: { workspaceId: string; kind: LbResourceKind; title: string; subtitle?: string; course?: string; unit?: string; tags?: string[]; folderId?: string | null }) =>
       post('/api/learning/resources', { op: 'create', ...data }),
-    update: (resourceId: string, data: Record<string, unknown>): Promise<{ resource: ResourceRow; issues: LbIssue[] }> =>
+    update: (resourceId: string, data: Record<string, unknown>): Promise<{ resource: ResourceRow; issues: LbIssue[]; contentRev?: string }> =>
       post('/api/learning/resources', { op: 'update', resourceId, ...data }),
+    /** Lo mínimo para saber si el contenido cambió por debajo, sin traerlo. */
+    rev: (resourceId: string): Promise<{ contentRev: string; status: LbStatus }> =>
+      post('/api/learning/resources', { op: 'rev', resourceId }),
+    /** El historial del recurso, de lo más reciente a lo primero. */
+    activity: (resourceId: string): Promise<{ events: LbEvent[] }> =>
+      post('/api/learning/resources', { op: 'activity', resourceId }),
+    /** Lo que hicieron otros y atañe a quien entra, en todos sus workspaces. */
+    news: (): Promise<{ events: NewsEvent[] }> => post('/api/learning/resources', { op: 'news' }),
     publish: (resourceId: string) => post('/api/learning/resources', { op: 'publish', resourceId }),
     unpublish: (resourceId: string) => post('/api/learning/resources', { op: 'unpublish', resourceId }),
     archive: (resourceId: string) => post('/api/learning/resources', { op: 'archive', resourceId }),
@@ -441,7 +469,7 @@ export const learningApi = {
       post('/api/learning/resources', { op: 'deliveries', resourceId }),
     versions: (resourceId: string): Promise<{ versions: VersionRow[] }> =>
       post('/api/learning/resources', { op: 'versions', resourceId }),
-    restore: (resourceId: string, versionId: string): Promise<{ content: LbResourceContent; issues: LbIssue[] }> =>
+    restore: (resourceId: string, versionId: string): Promise<{ content: LbResourceContent; issues: LbIssue[]; contentRev?: string }> =>
       post('/api/learning/resources', { op: 'restore', resourceId, versionId }),
   },
   planning: {
@@ -555,8 +583,9 @@ export const learningApi = {
     draftGet: (resourceId: string, stage: LbDocStage): Promise<{
       doc?: LbDocNode | null; html?: string; from: string; draftAt?: string | null; draftByName?: string | null
     }> => post('/api/learning/stages', { op: 'draft-get', resourceId, stage }),
-    draftSave: (resourceId: string, stage: LbDocStage, doc: LbDocNode): Promise<{ draftAt: string }> =>
-      post('/api/learning/stages', { op: 'draft-save', resourceId, stage, doc }),
+    /** `baseDraftAt` es el borrador del que se partió: si otra persona guardó después, no se pisa. */
+    draftSave: (resourceId: string, stage: LbDocStage, doc: LbDocNode, baseDraftAt?: string | null): Promise<{ draftAt: string }> =>
+      post('/api/learning/stages', { op: 'draft-save', resourceId, stage, doc, baseDraftAt: baseDraftAt || undefined }),
     saveVersion: (resourceId: string, stage: LbDocStage, doc: LbDocNode, notes?: string): Promise<StagesPayload> =>
       post('/api/learning/stages', { op: 'save-version', resourceId, stage, doc, notes }),
     /** El agente de escritura propone; no guarda. */
