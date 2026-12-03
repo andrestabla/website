@@ -7,6 +7,7 @@
  * reglas del workspace, que aquí se señalan donde se escriben —«obligatoria»
  * junto al campo— y no en la pantalla de revisión, cuando ya es tarde.
  */
+import { ImageUploadButton } from './ImageUpload'
 import { Plus, Trash2 } from 'lucide-react'
 import type { LbCover } from '../lib/blocks'
 import type { LbDirectives } from '../lib/directives'
@@ -69,13 +70,16 @@ export function CoverFields({
       {withMedia && (
         <>
           <label className="block text-lb-sm">
-            <span className="mb-1 block font-semibold text-slate-600">Imagen de portada (URL)</span>
-            <input
-              value={cover.media?.url || ''}
-              onChange={(event) => patch({ media: event.target.value ? { url: event.target.value, alt: cover.media?.alt } : undefined })}
-              className={fieldCls}
-              placeholder="https://…"
-            />
+            <span className="mb-1 block font-semibold text-slate-600">Imagen de portada</span>
+            <span className="flex items-stretch gap-2">
+              <input
+                value={cover.media?.url || ''}
+                onChange={(event) => patch({ media: event.target.value ? { url: event.target.value, alt: cover.media?.alt } : undefined })}
+                className={fieldCls}
+                placeholder="https://… o súbela"
+              />
+              <ImageUploadButton onUploaded={(url) => patch({ media: { url, alt: cover.media?.alt } })} />
+            </span>
           </label>
           {cover.media?.url && (
             <label className="block text-lb-sm">

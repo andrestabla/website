@@ -48,11 +48,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!loaded) return res.status(404).json({ ok: false, error: 'Recurso no encontrado' })
     const { resource, workspace } = loaded
 
-    const check = await guard(req, resource.workspaceId, 'resource.edit', gate.session)
+    // La imagen es de la etapa en la que se pone: la sube quien escribe esa
+    // etapa. La de un documento o un guion, el autor o el diseñador
+    // instruccional; la de la pieza producida, quien la produce.
+    const stage = body.stage === 'texto' || body.stage === 'guion' ? body.stage : 'producido'
+    const check = await guard(req, resource.workspaceId, 'resource.view', gate.session)
     if (!check.ok) return denied(res, check)
-    // Locuciones e imágenes son de la pieza producida: las pone quien la produce.
-    if (!canEditStage(check.role, 'producido')) {
-      return res.status(403).json({ ok: false, error: 'La pieza producida la cambian el gestor y el diseñador gráfico' })
+    if (!canEditStage(check.role, stage)) {
+      return res.status(403).json({
+        ok: false,
+        error: stage === 'producido' ? 'La pieza producida la cambian el gestor y el diseñador gráfico' : 'Tu rol no escribe esta etapa',
+      })
     }
 
     // Llega como data URL desde el selector de archivos del navegador.
@@ -83,7 +89,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .slice(0, 50) || 'imagen'
     const ext = contentType === 'image/svg+xml' ? 'svg' : contentType.split('/')[1]
     // El azar del nombre evita que la caché del navegador devuelva la anterior.
-    const key = `${resourceFolder(workspace.code, resource.code)}/media/${name}-${crypto.randomUUID().slice(0, 8)}.${ext}`
+    const key = `${resourceFolder(workspace.code, resource.code)}/media/${stage === 'producido' ? '' : `${stage}/`}${name}-${crypto.randomUUID().slice(0, 8)}.${ext}`
 
     const bucket = await workspaceBucket(workspace)
     const stored = await bucket.put(key, bytes, contentTypeFor(key) || contentType, MAX_IMAGE_BYTES)

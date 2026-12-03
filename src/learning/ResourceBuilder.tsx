@@ -44,6 +44,9 @@ import type { CommentRow, StagesPayload } from './lib/api'
 import { StagePanel } from './editor/StagePanel'
 import type { TeamMember } from './CommentBits'
 import { StageWriter } from './editor/StageWriter'
+import { ResourceIdContext } from './editor/ImageUpload'
+import { UnsavedDialog } from './builder/UnsavedDialog'
+import type { WriterGuard } from './editor/StageWriter'
 import { ActivityView } from './builder/ActivityView'
 import { usePoll } from './lib/usePoll'
 import { LB_STAGE_KEYS, LB_STAGE_SPECS, currentFlowStage, stageFormatOf, stageOfAnchor, type LbDocStage, type LbStageKey, type LbStageStatus } from './lib/stages'
@@ -343,6 +346,58 @@ export function ResourceBuilder() {
     if (timer.current) window.clearTimeout(timer.current)
     await save(content)
   }, [content, save])
+
+  /**
+   * Antes de salir de donde se edita —otra pestaña, otra etapa, otra página—
+   * con algo sin guardar, se pregunta. Lo pendiente puede ser el contenido del
+   * recurso o el borrador del documento que se está escribiendo.
+   */
+  const writerGuard = useRef<WriterGuard | null>(null)
+  const [leaving, setLeaving] = useState<null | { go: () => void; saving: boolean; error: string }>(null)
+  const hasPending = () => dirty.current || !!writerGuard.current?.pending()
+  const leave = (go: () => void) => {
+    if (!hasPending()) { go(); return }
+    setLeaving({ go, saving: false, error: '' })
+  }
+  const leaveRef = useRef(leave)
+  leaveRef.current = leave
+  const saveAndLeave = async () => {
+    if (!leaving) return
+    setLeaving({ ...leaving, saving: true, error: '' })
+    await flush()
+    await writerGuard.current?.save()
+    // Un instante para que el editor refleje su estado ya guardado.
+    await new Promise((resolve) => window.setTimeout(resolve, 60))
+    if (hasPending()) {
+      setLeaving({ ...leaving, saving: false, error: 'No se pudieron guardar los cambios. Revisa el aviso de la página y vuelve a intentarlo, o sal sin guardar.' })
+      return
+    }
+    setLeaving(null)
+    leaving.go()
+  }
+  const discardAndLeave = () => {
+    if (!leaving) return
+    if (timer.current) window.clearTimeout(timer.current)
+    dirty.current = false
+    writerGuard.current?.discard()
+    setLeaving(null)
+    leaving.go()
+  }
+  // Los enlaces de la página (volver a la biblioteca, una novedad) también salen del editor.
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      const link = (event.target as HTMLElement | null)?.closest?.('a[href]') as HTMLAnchorElement | null
+      if (!link || link.target === '_blank' || link.hasAttribute('download') || link.origin !== window.location.origin) return
+      if (!(dirty.current || writerGuard.current?.pending())) return
+      event.preventDefault()
+      event.stopPropagation()
+      const to = link.pathname + link.search + link.hash
+      leaveRef.current(() => navigate(to))
+    }
+    document.addEventListener('click', onClick, true)
+    return () => document.removeEventListener('click', onClick, true)
+  }, [navigate])
 
   // Los hilos del texto plano y del guion se leen en su etapa; los demás son
   // del recurso producido y entregado, y van a la pestaña de comentarios.
@@ -660,9 +715,11 @@ export function ResourceBuilder() {
   const currentStage: LbStageKey = LB_STAGE_KEYS.find((key) => stageTabs[key].some(([value]) => value === tab)) || 'producido'
   const tabs = stageTabs[currentStage]
   const openTab = (key: Tab) => {
-    setTab(key)
-    if (key === 'entrega') void loadVersions()
-    if (key === 'vista' || key === 'vista-producido') void flush()
+    if (key === tab) return
+    leave(() => {
+      setTab(key)
+      if (key === 'entrega') void loadVersions()
+    })
   }
   const openStage = (key: LbStageKey) => {
     const own = stageTabs[key]
@@ -766,8 +823,18 @@ export function ResourceBuilder() {
   }))
 
   return (
+    <ResourceIdContext.Provider value={resource.id}>
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
       {dialogs}
+      {leaving && (
+        <UnsavedDialog
+          saving={leaving.saving}
+          error={leaving.error}
+          onSave={() => void saveAndLeave()}
+          onDiscard={discardAndLeave}
+          onStay={() => setLeaving(null)}
+        />
+      )}
       <BuilderHeader
         resource={resource}
         spec={spec}
@@ -920,6 +987,7 @@ export function ResourceBuilder() {
                     spec={stageSpec}
                     kindLabel={spec.label}
                     canAi={can(role, 'ai.use')}
+                    guard={writerGuard}
                     onSaved={(payload) => { setStages(payload); setTab(tab === 'texto-escribir' ? 'texto' : 'documento') }}
                   />
                 )
@@ -1032,5 +1100,6 @@ export function ResourceBuilder() {
         )}
       </div>
     </div>
+    </ResourceIdContext.Provider>
   )
 }
