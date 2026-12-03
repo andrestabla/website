@@ -25,7 +25,7 @@ import {
 } from '../lib/blocks'
 import type { LbDirectives } from '../lib/directives'
 
-const GROUP_LABEL: Record<string, string> = {
+export const GROUP_LABEL: Record<string, string> = {
   texto: 'Texto',
   medios: 'Medios',
   interaccion: 'Interacción',
@@ -55,7 +55,7 @@ const ONE_LINE = new Set(['heading', 'continue', 'table', 'objectives', 'carouse
 const inputCls = 'w-full rounded-lg border border-slate-300 px-3 py-2 text-lb-base focus:border-lb-accent-500 focus:outline-none'
 const areaCls = `${inputCls} leading-relaxed`
 
-function emptyBlock(type: LbBlockType): LbBlock {
+export function emptyBlock(type: LbBlockType): LbBlock {
   const spec = LB_BLOCK_SPECS[type]
   const block: LbBlock = { id: newId('b'), type }
   const variant = defaultVariant(type)
@@ -484,7 +484,7 @@ function CommentBadge({
   )
 }
 
-function BlockCard({
+export function BlockCard({
   block,
   index,
   directives,

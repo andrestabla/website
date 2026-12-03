@@ -85,6 +85,7 @@ export function MirrorEditor({
         ) : (
           <PackagePanel
             resourceId={resourceId}
+            directives={directives}
             pkg={content.pages.length ? content : null}
             onChange={(next) => onChange({ ...content, ...next })}
             onUploaded={(payload) => onChange(sanitizeMirror(payload.content))}

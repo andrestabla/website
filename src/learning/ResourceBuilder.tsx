@@ -1045,6 +1045,7 @@ export function ResourceBuilder() {
               {tab === 'final' && editProduced && (kindReady || draftable) && familyOf(resource.kind) !== 'mirror' && (
                 <FinalPanel
                   resourceId={resource.id}
+                  directives={directives}
                   final={final}
                   kindLabel={spec.label}
                   onChange={saveFinal}

@@ -22,7 +22,8 @@
  * arranca oculta y se revela al terminar, con un plazo de seguridad para que
  * un fallo del script nunca deje la pieza en blanco.
  */
-import { escapeHtml } from '../../src/learning/lib/render-ova.js'
+import { blocksCss, escapeHtml, widgetsScript } from '../../src/learning/lib/render-ova.js'
+import { KIT_MARK, kitHostCss } from '../../src/learning/lib/render-ova-kit.js'
 import type { LbPatch } from '../../src/learning/lib/final.js'
 
 /**
@@ -55,6 +56,8 @@ function lbTextNodes(){
       if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'TEMPLATE' || tag === 'TITLE') {
         return NodeFilter.FILTER_REJECT;
       }
+      // Un componente de la biblioteca se edita entero, desde su formulario.
+      if (parent.closest && parent.closest('[data-lb-kit]')) return NodeFilter.FILTER_REJECT;
       return node.nodeValue && node.nodeValue.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
     }
   });
@@ -64,12 +67,13 @@ function lbTextNodes(){
 }
 
 function lbImages(){
-  return Array.prototype.slice.call(document.body.querySelectorAll('img'));
+  return Array.prototype.slice.call(document.body.querySelectorAll('img')).filter(function(img){ return !img.closest('[data-lb-kit]'); });
 }
 
 function lbBlocks(){
   var todos = Array.prototype.slice.call(document.body.querySelectorAll(LB_BLOQUES));
   return todos.filter(function(el){
+    if (el.closest('[data-lb-kit]')) return false;
     if (el.querySelector(LB_BLOQUES)) return false;
     var txt = (el.textContent || '').trim();
     return txt.length > 0 || el.tagName === 'IMG' || el.tagName === 'HR' || el.tagName === 'VIDEO';
@@ -308,6 +312,11 @@ const EDITOR_BRIDGE = `
     var accion = target.closest('[data-lb-do]');
     if (accion) {
       event.preventDefault(); event.stopPropagation();
+      var kit = accion.closest('[data-lb-kit]');
+      if (kit) {
+        avisar({ type: accion.getAttribute('data-lb-do'), id: kit.getAttribute('data-lb-kit'), src: kit.getAttribute('data-lb-kit-src') || '' });
+        return;
+      }
       var bloque = accion.closest('[data-lb-b]');
       if (bloque) avisar({ type: accion.getAttribute('data-lb-do'), at: Number(bloque.getAttribute('data-lb-b')) });
       return;
@@ -327,6 +336,17 @@ const EDITOR_BRIDGE = `
     if (target.closest('a')) event.preventDefault();
   }, true);
 
+  // Un componente de la biblioteca trae su propia barra: editarlo entero,
+  // añadir junto a él o quitarlo.
+  Array.prototype.forEach.call(document.querySelectorAll('[data-lb-kit]'), function(kit){
+    var bar = document.createElement('span');
+    bar.className = 'lb-kitbar';
+    bar.innerHTML =
+      '<button type="button" data-lb-do="kit-edit" title="Editar este componente">editar</button>' +
+      '<button type="button" data-lb-do="kit-remove" title="Quitar este componente">quitar</button>';
+    kit.appendChild(bar);
+  });
+
   // La barra de cada bloque se monta una sola vez, al pasar por encima.
   document.addEventListener('mouseover', function(event){
     var el = event.target && event.target.closest ? event.target.closest('[data-lb-b]') : null;
@@ -337,8 +357,8 @@ const EDITOR_BRIDGE = `
     bar.className = 'lb-bar';
     bar.setAttribute('contenteditable', 'false');
     bar.innerHTML =
-      '<button type="button" data-lb-do="add-before" title="Añadir encima">+ arriba</button>' +
-      '<button type="button" data-lb-do="add-after" title="Añadir debajo">+ abajo</button>' +
+      '<button type="button" data-lb-do="add-before" title="Añadir un componente encima">+ componente arriba</button>' +
+      '<button type="button" data-lb-do="add-after" title="Añadir un componente debajo">+ componente abajo</button>' +
       '<button type="button" data-lb-do="remove" title="Quitar este bloque">quitar</button>';
     el.appendChild(bar);
   });
@@ -408,6 +428,16 @@ const EDITOR_CSS = `
 .lb-aqui{animation:lb-aqui 1.2s ease-out}
 `
 
+/** ¿Hay algún componente de la biblioteca entre lo insertado? */
+function hasKit(patches: LbPatch[]): boolean {
+  return patches.some((patch) => patch.op === 'insert' && patch.html.includes(KIT_MARK))
+}
+
+/** La hoja de los componentes, para la página que los recibe. */
+function kitStyle(): string {
+  return `<style>${kitHostCss()}${blocksCss()}</style>`
+}
+
 export type MirrorLayer = {
   /**
    * Carpeta de la página que se sirve, no la del paquete: es lo que va en
@@ -427,6 +457,9 @@ export type MirrorLayer = {
 
 /** El script que aplica los retoques, con o sin puente de edición. */
 function layerScript(patches: LbPatch[], editable: boolean): string {
+  // Los componentes de la biblioteca traen su comportamiento: se enciende
+  // cuando ya están puestos en la página.
+  const kit = hasKit(patches) ? `try { ${widgetsScript()} } catch (e) {}` : ''
   return `<script>
 ${WALKERS}${APPLY}${REVEAL}
 (function(){
@@ -438,6 +471,7 @@ ${WALKERS}${APPLY}${REVEAL}
   }
   function start(){
     try { if (patches.length) lbApply(patches); } catch (e) { /* el original manda */ }
+    ${kit}
     lbReveal();
     ${editable ? 'try { lbEditor(); } catch (e) {}' : ''}
   }
@@ -456,6 +490,7 @@ export function injectMirrorLayer(html: string, layer: MirrorLayer): string {
   const patches = layer.patches || []
   const head = [
     `<base href="${escapeHtml(layer.baseHref)}">`,
+    hasKit(patches) ? kitStyle() : '',
     patches.length ? '<style>html.lb-pending{visibility:hidden}</style>' : '',
     layer.editable ? `<style>${EDITOR_CSS}</style>` : '',
     layerScript(patches, !!layer.editable),
@@ -485,7 +520,7 @@ export function injectMirrorLayer(html: string, layer: MirrorLayer): string {
  */
 export function injectEditsOnly(html: string, patches: LbPatch[]): string {
   if (!patches.length) return html
-  const patch = `<style>html.lb-pending{visibility:hidden}</style>${layerScript(patches, false)}`
+  const patch = `<style>html.lb-pending{visibility:hidden}</style>${hasKit(patches) ? kitStyle() : ''}${layerScript(patches, false)}`
   if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (match) => `${match}\n${patch}`)
   if (/<html[^>]*>/i.test(html)) return html.replace(/<html[^>]*>/i, (match) => `${match}\n<head>${patch}</head>`)
   return `${patch}${html}`
