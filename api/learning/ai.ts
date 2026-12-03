@@ -47,7 +47,8 @@ function blockGuide(allowed: LbBlockType[]): string {
       const itemFields = spec.itemFields ? ` · items[]: { ${spec.itemFields.join(', ')} }` : ''
       const fields = spec.fields.filter((field) => field !== 'items' && field !== 'piles')
       const own = fields.length ? ` · campos: ${fields.join(', ')}` : ''
-      return `- "${type}" (${spec.label}): ${spec.hint}${own}${variants}${itemFields}`
+      const piles = spec.fields.includes('piles') ? ' · piles[]: { id, title } (las categorías; cada item lleva en pileId el id de la suya)' : ''
+      return `- "${type}" (${spec.label}): ${spec.hint}${own}${variants}${itemFields}${piles}`
     })
     .join('\n')
 }
@@ -79,7 +80,7 @@ const SHAPE = `Devuelve SOLO un objeto JSON con esta forma exacta:
 {
   "cover": { "kicker": "", "title": "", "subtitle": "", "summary": "", "outcomes": ["…"] },
   "lessons": [
-    { "title": "", "kicker": "", "sectionKey": "", "blocks": [ { "type": "", "variant": "", "text": "", "caption": "", "items": [ { "title": "", "description": "" } ] } ] }
+    { "title": "", "kicker": "", "sectionKey": "", "blocks": [ { "type": "", "variant": "", "text": "", "caption": "", "items": [ { "title": "", "description": "" } ], "piles": [ { "id": "", "title": "" } ] } ] }
   ]
 }
 Reglas del JSON: sin comentarios, sin campos fuera de los descritos, sin Markdown alrededor.

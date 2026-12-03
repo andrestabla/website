@@ -434,6 +434,19 @@ export function sanitizeBlock(value: unknown, allowed?: LbBlockType[]): LbBlock 
       const rawPile = (pile && typeof pile === 'object' ? pile : {}) as Record<string, unknown>
       return { id: ident(rawPile.id, 'p'), title: str(rawPile.title, 120) }
     })
+    // La IA suele nombrar la categoría en cada tarjeta sin declararla: una
+    // tarjeta que apunta a un título, o a una categoría que no existe, la crea.
+    const known = block.piles
+    for (const item of block.items || []) {
+      if (!item.pileId || known.some((pile) => pile.id === item.pileId)) continue
+      const name = item.pileId.trim().toLowerCase()
+      let pile = known.find((row) => row.title.trim().toLowerCase() === name)
+      if (!pile && known.length < 8) {
+        pile = { id: ident(undefined, 'p'), title: item.pileId }
+        known.push(pile)
+      }
+      if (pile) item.pileId = pile.id
+    }
   }
   if (spec.fields.includes('required') && raw.required === true) block.required = true
 
