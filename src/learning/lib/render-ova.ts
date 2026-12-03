@@ -25,6 +25,7 @@
 import type { LbBlock, LbContent, LbItem } from './blocks.js'
 import type { LbDirectives } from './directives.js'
 import { renderOvaSlidesHtml } from './render-ova-slides.js'
+import { BAND_NOTE_LABEL, kitCss, kitScript, renderBandNote, renderKitBlock, renderProcessCards, riseDesignCss, sectionIcon } from './render-ova-kit.js'
 
 export type LbRenderMeta = {
   title: string
@@ -142,6 +143,7 @@ export function renderBlock(block: LbBlock, index: number): string {
 
     case 'note': {
       const variant = block.variant || 'info'
+      if (BAND_NOTE_LABEL[variant]) return renderBandNote(block)
       // La escena o las notas del caso se leen como una ficha manuscrita pegada a la pantalla.
       const scene = /\b(caso|escena)\b/i.test(String(block.caption || '')) ? ' lb-note--case' : ''
       return `<aside class="lb-note lb-note--${escapeHtml(variant)}${scene}">
@@ -235,6 +237,7 @@ export function renderBlock(block: LbBlock, index: number): string {
     }
 
     case 'process': {
+      if (block.variant === 'cards') return renderProcessCards(block)
       const steps = items(block)
       return `<div class="lb-process" data-lb="process">
         <div class="lb-process__rail">${steps
@@ -306,7 +309,7 @@ export function renderBlock(block: LbBlock, index: number): string {
       return block.variant === 'line' ? '<hr class="lb-rule">' : '<div class="lb-space"></div>'
 
     default:
-      return ''
+      return renderKitBlock(block, key) ?? ''
   }
 }
 
@@ -586,7 +589,7 @@ export function blocksCss(): string {
   .lb-process__stage{grid-template-columns:minmax(0,1fr)}
   .lb-process__arrow{display:none}
 }
-`
+` + kitCss()
 }
 
 /**
@@ -594,7 +597,7 @@ export function blocksCss(): string {
  * bloque suelto, por eso los bloques no dependen del armazón de lección.
  */
 export function ovaCss(directives: LbDirectives): string {
-  return brandVars(directives) + blocksCss() + riseCss()
+  return brandVars(directives) + blocksCss() + riseCss() + riseDesignCss()
 }
 
 function riseCss(): string {
@@ -911,7 +914,7 @@ export function widgetsScript(): string {
     if (button) button.addEventListener('click', function(){ emit('lb:continue', { root: root }); });
   });
 })();
-`
+` + kitScript()
 }
 
 /** Navegación del OVA tipo Rise: índice, avance y finalización. */
@@ -999,6 +1002,9 @@ function rowClass(block: LbBlock): string {
   if (block.type === 'quote') return ' lb-block--soft'
   if (block.type === 'image' && block.variant !== 'aside') return ' lb-block--wide'
   if (block.type === 'video' || block.type === 'flashcards' || block.type === 'sorting') return ' lb-block--wide'
+  if (block.type === 'note' && BAND_NOTE_LABEL[block.variant || '']) return ` lb-block--bandnote lb-bandnote--${block.variant}`
+  if (block.type === 'carousel' && block.variant !== 'plain') return ' lb-block--bandcar'
+  if (['gallery', 'hotspots', 'compare', 'stats', 'reveal', 'embed'].includes(block.type)) return ' lb-block--wide'
   return ''
 }
 
@@ -1069,12 +1075,26 @@ function renderRiseLesson(content: LbContent, index: number, label: string): str
   // mismo. Su pista, si la tiene, se queda como entrada de esa tarjeta.
   const last = lesson.blocks[lesson.blocks.length - 1]
   const trailing = last?.type === 'continue' ? last : null
-  const body = trailing ? lesson.blocks.slice(0, -1) : lesson.blocks
+  let body = trailing ? lesson.blocks.slice(0, -1) : lesson.blocks
+  // La frase que abre la lección sube a la cabecera, como en el recurso modelo.
+  const lead = body[0]?.type === 'statement' ? body[0] : null
+  if (lead) body = body.slice(1)
+  // Cada título abre un apartado: va numerado y el fondo se alterna con él.
+  const isHead = (block?: LbBlock) => block?.type === 'heading' && block.variant !== 'h3'
+  let section = 0
   const rows = body
     .map((block, j) => {
-      const inner = renderBlock(block, j)
+      let inner = renderBlock(block, j)
       if (!inner) return ''
-      const cls = rowClass(block) + (j === 0 ? ' lb-block--first' : '')
+      let cls = rowClass(block)
+      if (isHead(block)) {
+        section += 1
+        inner = `<div class="lb-shead"><span class="lb-shead__n">${String(section).padStart(2, '0')}</span><span class="lb-shead__ic">${sectionIcon(index)}</span><h2>${inline(block.text)}</h2></div>`
+        cls += ' lb-block--shead'
+      }
+      if (!/band|soft/.test(cls)) cls += section % 2 ? ' lb-row--b' : ' lb-row--a'
+      if (j === 0 && !isHead(block)) cls += ' lb-block--first'
+      if (j === body.length - 1 || isHead(body[j + 1])) cls += ' lb-block--secend'
       return `<div class="lb-block lb-block--${escapeHtml(block.type)}${cls}" data-lb-anchor="block:${escapeHtml(block.id || '')}"><div class="lb-col">${inner}</div></div>`
     })
     .join('')
@@ -1087,8 +1107,9 @@ function renderRiseLesson(content: LbContent, index: number, label: string): str
       ${firstImage ? mediaTag(firstImage) : ''}
       <i class="lb-lesson__circle"></i>
       <div class="lb-col">
-        <div class="lb-lesson__kicker"><span class="lb-lesson__num">${n}</span><span>${escapeHtml(label)} ${n} de ${lessons.length}</span></div>
         <h1>${inline(cleanTitle(lesson.title, label))}</h1>
+        <div class="lb-lesson__kicker"><span class="lb-lesson__chip">${sectionIcon(index)}</span><span class="lb-lesson__num">${n}</span><span>${lesson.kicker ? inline(lesson.kicker) : `${escapeHtml(label)} ${n} de ${lessons.length}`}</span></div>
+        ${lead ? `<p class="lb-lesson__lead" data-lb-anchor="block:${escapeHtml(lead.id || '')}">${inline(lead.text)}</p>` : ''}
         <div class="lb-lesson__stripe"></div>
       </div>
       ${WAVE}

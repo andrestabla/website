@@ -79,7 +79,7 @@ const SHAPE = `Devuelve SOLO un objeto JSON con esta forma exacta:
 {
   "cover": { "kicker": "", "title": "", "subtitle": "", "summary": "", "outcomes": ["…"] },
   "lessons": [
-    { "title": "", "sectionKey": "", "blocks": [ { "type": "", "variant": "", "text": "", "caption": "", "items": [ { "title": "", "description": "" } ] } ] }
+    { "title": "", "kicker": "", "sectionKey": "", "blocks": [ { "type": "", "variant": "", "text": "", "caption": "", "items": [ { "title": "", "description": "" } ] } ] }
   ]
 }
 Reglas del JSON: sin comentarios, sin campos fuera de los descritos, sin Markdown alrededor.
@@ -104,10 +104,10 @@ const GUION_TO_BLOCKS = `CÓMO PASAR EL GUION AL OVA (una pantalla del guion = u
 
 const RISE_GUION_TO_BLOCKS = `CÓMO PASAR EL GUION AL OVA (guion vertical por lecciones: una lección del guion = una lección del OVA)
 - «Lección 0 – Introducción» → "cover": title (el del recurso), subtitle (curso y unidad) y summary (la frase y el texto de portada); los objetivos van a "outcomes". Lo demás de la Lección 0 (qué encontrarás, propósito, ruta) es la primera lección del OVA.
-- Cada «Lección N – Título» es una lección con ese título (sin «Lección N –»). Cada <h3> es un bloque "heading" (variant "h2") con su texto exacto.
-- La prosa va a "paragraph" (o "list" si son viñetas), literal y completa. La frase de impacto en negrita que abre la lección → "quote" o, si no existe ese bloque, "paragraph".
-- Notas: «Idea clave» y «Para recordar» → "note" variant "info"; «Importante» → variant "warning"; «Pregunta orientadora» y «Aplicación al caso» → variant "example". El caption es el rótulo.
-- Interacciones, según su línea [Producción]: proceso y línea de tiempo → "process" · acordeón → "accordion" · pestañas → "tabs" · tarjetas → "flashcards" (title = anverso, back = reverso) · clasificación y relacionar → "check" variant "matching" · escenario → "check" variant "choice". Elementos «Rótulo — contenido»: rótulo a "title", contenido completo a "description".
+- Cada «Lección N – Título» es una lección con ese título (sin «Lección N –») y un "kicker" de dos o tres palabras que la nombra («El punto de partida», «La decisión»). Cada <h3> es un bloque "heading" (variant "h2") con su texto exacto: abre un apartado numerado.
+- La prosa va a "paragraph" (o "list" si son viñetas), literal y completa. La frase de impacto en negrita que abre la lección es su PRIMER bloque: "statement" (sube a la cabecera de la lección).
+- Notas, con el variant que les da su banda: «Idea clave» → "note" variant "key" · «Importante» → "important" · «Pregunta orientadora» → "question" · «Para recordar» → "remember" · «Aplicación al caso» de un solo párrafo → "case". No repitas el rótulo en el caption: la banda ya lo pone. Las demás notas → "info", "warning", "success" o "example" con su rótulo en el caption.
+- Interacciones, según su línea [Producción] (usa solo bloques de la lista de arriba; si falta uno, el más cercano): objetivos de la lección → "objectives" · proceso o pasos → "process" variant "cards" · línea de tiempo → "timeline" · acordeón → "accordion" · pestañas → "tabs" · tarjetas → "flashcards" (title = anverso, back = reverso) · carrusel o «Aplicación al caso» en varias láminas → "carousel" · imagen o documento con marcadores → "hotspots" · clasificación → "sorting" · relacionar columnas → "check" variant "matching" · tarjetas de completar o de respuesta → "reveal" (title con ___ en el hueco, back = respuesta) · escenario con decisiones → "scenario" · verdadero o falso → "truefalse" · comparación de dos o tres opciones → "compare" · cifras → "stats" · pódcast o audio → "audio" · enlaces de consulta → "links". Elementos «Rótulo — contenido»: rótulo a "title", contenido completo a "description".
 - Tablas → "table" (encabezados en "text" separados por " | ", una fila por item).
 - Comprobación → "check": las opciones con « ✔» llevan "correct" true; cada línea «Si elegiste…» es el "feedback" de su opción. El ✔ y los rótulos «Si elegiste…» no se muestran.
 - Referencias → última lección, "list" variant "bulleted", una referencia por item.
