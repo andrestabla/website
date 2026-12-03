@@ -33,6 +33,7 @@ import { parseAnchor } from '../../src/learning/lib/comments.js'
 import { anchorTargetsFor, familyOf } from '../../src/learning/lib/content.js'
 import { describeTarget, sanitizeTarget } from '../../src/learning/lib/review.js'
 import { lbStageDocs, lbStages, stageDocAt, stagePage } from '../_lib/lb-stages.js'
+import { notifyComment, originOf } from '../_lib/lb-notify.js'
 import { LB_DOC_STAGE_LABEL, isDocStage, stageAnchor, stageOfAnchor, type LbDocStage } from '../../src/learning/lib/stages.js'
 
 type VercelRequest = any
@@ -329,6 +330,16 @@ async function api(req: VercelRequest, res: VercelResponse) {
     })
   }
 
+  /** Avisa al equipo de lo que acaba de escribir quien revisa. */
+  const tell = (created: any) => notifyComment({
+    origin: originOf(req),
+    resource,
+    workspace,
+    comment: created,
+    // Quien entró con su cuenta es un miembro: no se le avisa de lo suyo.
+    actor: { userId: reviewer?.key?.startsWith('u:') ? reviewer.key.slice(2) : undefined, name: reviewer?.name || 'Revisor', org: reviewer?.org || '' },
+  })
+
   if (op === 'create') {
     const content_ = text(body.body, MAX_BODY)
     if (!content_) return res.status(400).json({ ok: false, error: 'El comentario está vacío' })
@@ -370,6 +381,7 @@ async function api(req: VercelRequest, res: VercelResponse) {
           guestOrg: reviewer.org || null,
         },
       })
+      await tell(created)
       return res.status(200).json({ ok: true, id: created.id })
     }
 
@@ -391,6 +403,7 @@ async function api(req: VercelRequest, res: VercelResponse) {
           guestOrg: reviewer.org || null,
         },
       })
+      await tell(created)
       return res.status(200).json({ ok: true, id: created.id })
     }
 
@@ -423,6 +436,7 @@ async function api(req: VercelRequest, res: VercelResponse) {
         guestOrg: reviewer.org || null,
       },
     })
+    await tell(created)
     return res.status(200).json({ ok: true, id: created.id })
   }
 

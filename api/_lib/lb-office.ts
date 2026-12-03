@@ -519,6 +519,12 @@ function renderDocx(pack: Pack): { html: string; units: number } {
           const fmt: RunFmt = { ...base, ...styleOf(at(rPr ? kid(rPr, 'rStyle') : null, 'val')).run, ...readRun(rPr) }
           const content = runContent(child)
           if (!content) break
+          // Para reconocer un título escrito a mano: cuánto del párrafo va en negrita y a qué tamaño.
+          if (content.replace(/<[^>]+>/g, '').trim()) {
+            runStats.text += 1
+            if (fmt.b) runStats.bold += 1
+            if (fmt.size && fmt.size > runStats.size) runStats.size = fmt.size
+          }
           const css = runCss(fmt, {})
           out += css ? `<span style="${css}">${content}</span>` : content
           break
@@ -548,6 +554,10 @@ function renderDocx(pack: Pack): { html: string; units: number } {
   }
 
   let lastEmpty = false
+  /** Lo que se va viendo en los tramos del párrafo en curso. */
+  let runStats = { text: 0, bold: 0, size: 0 }
+  /** Dentro de una tabla, una negrita corta es un rótulo de celda, no un título. */
+  let tableDepth = 0
   const paragraph = (p: El): string => {
     const pPr = kid(p, 'pPr')
     const styleId = at(pPr ? kid(pPr, 'pStyle') : null, 'val') || defaultPara
@@ -556,7 +566,9 @@ function renderDocx(pack: Pack): { html: string; units: number } {
     // El formato de carácter del párrafo: valores del documento y de su estilo.
     const base: RunFmt = { ...docRun, ...style.run }
     floating = []
+    runStats = { text: 0, bold: 0, size: 0 }
     const content = inline(p, base)
+    const stats = runStats
     const after = floating.join('')
     floating = []
 
@@ -584,6 +596,19 @@ function renderDocx(pack: Pack): { html: string; units: number } {
       if (fmt.left) css.push(`margin-left:${round(Math.min(fmt.left, 216), 1)}pt`)
       if (fmt.firstLine) css.push(`text-indent:${round(Math.min(fmt.firstLine, 72), 1)}pt`)
       else if (fmt.hanging && fmt.left) css.push(`text-indent:-${round(Math.min(fmt.hanging, fmt.left), 1)}pt`)
+    }
+
+    // Muchos guiones no usan los estilos de título de Word: sus encabezados son
+    // párrafos cortos, enteros en negrita. Sin reconocerlos, el documento no
+    // tiene apartados y un comentario no puede decir bajo cuál está. El nivel
+    // lo da el tamaño de letra respecto al del cuerpo.
+    if (!fmt.heading && !mark && tableDepth === 0 && stats.text > 0 && stats.bold === stats.text) {
+      const plain = content.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
+      if (plain.length >= 3 && plain.length <= 120 && !/[.:;,]$/.test(plain)) {
+        const body = docRun.size || 11
+        const size = stats.size || base.size || body
+        fmt.heading = size >= body + 5 ? 2 : size >= body + 2 ? 3 : 4
+      }
     }
 
     const tag = fmt.heading ? `h${fmt.heading}` : 'p'
@@ -638,7 +663,9 @@ function renderDocx(pack: Pack): { html: string; units: number } {
         if (vAlign === 'bottom') css.push('vertical-align:bottom')
         const keepEmpty = lastEmpty
         lastEmpty = true // una celda no empieza con un renglón en blanco
+        tableDepth += 1
         const inner = blocks(cell.el)
+        tableDepth -= 1
         lastEmpty = keepEmpty
         html += `<td${cell.span > 1 ? ` colspan="${cell.span}"` : ''}${rowspan > 1 ? ` rowspan="${rowspan}"` : ''}${css.length ? ` style="${css.join(';')}"` : ''}>${inner}</td>`
       }

@@ -78,7 +78,7 @@ export function StageStatusBar({ stage, progress, role, busy, onSet, onOpenNext,
           </Button>
         ) : null}
         {writes && status === 'EN_CURSO' && (
-          <Button size="xs" icon={MessageSquare} loading={busy} onClick={() => onSet('EN_REVISION')} title="Marca la etapa como lista para comentarios. No envía avisos: comparte el enlace con quien deba revisarla">
+          <Button size="xs" icon={MessageSquare} loading={busy} onClick={() => onSet('EN_REVISION')} title="Marca la etapa como lista para comentarios y avisa por correo a los gestores y auditores del workspace">
             Pedir revisión
           </Button>
         )}
