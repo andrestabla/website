@@ -18,7 +18,7 @@ import { resourceFolder, workspaceBucket } from '../_lib/lb-storage.js'
 import { lbDeliveries, liveVersion, pkgPrefix } from '../_lib/lb-delivery.js'
 import { ensureStage, lbStageDocs, lbStages, removeStageFiles } from '../_lib/lb-stages.js'
 import { flowState } from '../../src/learning/lib/flow.js'
-import { isStageStatus, stageKeyOfRow } from '../../src/learning/lib/stages.js'
+import { stageOfAnchor, isStageStatus, stageKeyOfRow } from '../../src/learning/lib/stages.js'
 import {
   deliveryIssues, sanitizeResourceContent, scaffoldResourceContent, validateResourceContent,
 } from '../../src/learning/lib/content.js'
@@ -199,7 +199,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         progressBy.set(row.resourceId, { ...(progressBy.get(row.resourceId) || {}), [key]: row.status })
         sinceBy.set(row.resourceId, { ...(sinceBy.get(row.resourceId) || {}), [key]: row.statusAt })
       }
-      if (!progressBy.size) return res.status(200).json({ ok: true, items: [] })
 
       const rows: any[] = await lbResources().findMany({
         where: { id: { in: [...progressBy.keys()] } },
@@ -238,7 +237,47 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         // Primero lo que solo esta persona puede destrabar; dentro de cada grupo, lo que más lleva esperando.
         .sort((a, b) => order[a.turn!] - order[b.turn!] || new Date(a.since).getTime() - new Date(b.since).getTime())
         .slice(0, 200)
-      return res.status(200).json({ ok: true, items })
+
+      // Los hilos de comentarios que alguien le asignó: también son trabajo suyo,
+      // esté o no en una etapa que escribe.
+      const assignedRows: any[] = await lbComments()
+        .findMany({
+          where: { parentId: null, status: 'OPEN', target: { path: ['assignee'], equals: session.userId }, resource: { workspaceId: { in: [...roleByWorkspace.keys()] }, deletedAt: null } },
+          select: { resourceId: true, createdAt: true, anchor: true },
+          orderBy: { createdAt: 'asc' },
+          take: 200,
+        })
+        .catch(() => [])
+      const assignedBy = new Map<string, { count: number; since: Date; anchor: string }>()
+      for (const row of assignedRows) {
+        const entry = assignedBy.get(row.resourceId)
+        if (entry) entry.count += 1
+        else assignedBy.set(row.resourceId, { count: 1, since: row.createdAt, anchor: row.anchor })
+      }
+      const assignedResources: any[] = assignedBy.size
+        ? await lbResources().findMany({ where: { id: { in: [...assignedBy.keys()] } }, include: { workspace: true } })
+        : []
+      const assigned = assignedResources.map((row) => {
+        const entry = assignedBy.get(row.id)!
+        const docStage = stageOfAnchor(entry.anchor)
+        return {
+          id: row.id,
+          code: row.code,
+          clientCode: row.clientCode || null,
+          title: row.title,
+          kind: row.kind,
+          course: row.course || null,
+          workspaceCode: row.workspace?.code || '',
+          workspaceName: row.workspace?.name || '',
+          role: roleByWorkspace.get(row.workspaceId) || null,
+          stage: docStage === 'TEXTO' ? 'texto' : docStage === 'GUION' ? 'guion' : 'producido',
+          status: 'EN_CURSO',
+          turn: 'assigned',
+          since: entry.since,
+          openComments: entry.count,
+        }
+      })
+      return res.status(200).json({ ok: true, items: [...assigned, ...items] })
     }
 
     if (op === 'create') {

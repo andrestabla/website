@@ -16,6 +16,7 @@
  */
 import { prisma } from './prisma.js'
 import { OFFICE_CSS, officeToHtml } from './lb-office.js'
+import { diffDocs, diffPage } from './lb-diff.js'
 import { lbComments, newReviewToken, usersByIds } from './lb-store.js'
 import { readStored, resourceFolder, type LbBucket } from './lb-storage.js'
 import { docToDocx } from './lb-doc-docx.js'
@@ -359,4 +360,37 @@ ${OFFICE_CSS}
 ${fragment}
 ${options.extra || ''}
 </body></html>`
+}
+
+/**
+ * La página de cambios de una versión respecto a la anterior que exista, o
+ * null si es la primera o si alguna de las dos lecturas ya no está.
+ */
+export async function stageDiffPage(options: {
+  workspace: { id?: string; integrations?: unknown } | null
+  resourceId: string
+  stage: LbDocStage
+  doc: { htmlUrl: string; version: number; notes?: string | null }
+  title: string
+  extra?: string
+}): Promise<string | null> {
+  const previous = await lbStageDocs().findFirst({
+    where: { resourceId: options.resourceId, stage: options.stage, version: { lt: options.doc.version } },
+    orderBy: { version: 'desc' },
+  })
+  if (!previous) return null
+  const [before, after] = await Promise.all([
+    readStored(options.workspace, previous.htmlUrl),
+    readStored(options.workspace, options.doc.htmlUrl),
+  ])
+  if (!before.ok || !after.ok) return null
+  return diffPage({
+    diff: diffDocs(await before.text(), await after.text()),
+    title: options.title,
+    stageLabel: LB_DOC_STAGE_LABEL[options.stage],
+    fromVersion: previous.version,
+    toVersion: options.doc.version,
+    notes: options.doc.notes,
+    extra: options.extra,
+  })
 }

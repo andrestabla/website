@@ -128,3 +128,30 @@ export function threadState(status: string, replies: number): LbThreadState {
   if (status === 'RESOLVED') return 'resolved'
   return replies > 0 ? 'answered' : 'unanswered'
 }
+
+// ── Lo que acompaña a un comentario ──────────────────────────────────────────
+// Junto al objetivo se guardan dos cosas que no son «qué se señaló»: a quién
+// está asignado el hilo y, cuando el comentario es el cierre de una revisión,
+// su veredicto. Viven en el mismo campo que el objetivo para no tocar la
+// tabla; sanitizeTarget las deja fuera, así que salen solo por aquí.
+
+/** Con qué cierra su revisión quien revisa. */
+export const LB_VERDICTS = ['APPROVED', 'CHANGES'] as const
+export type LbVerdict = (typeof LB_VERDICTS)[number]
+
+export const LB_VERDICT_LABEL: Record<LbVerdict, string> = {
+  APPROVED: 'Aprobado',
+  CHANGES: 'Con ajustes',
+}
+
+export function isVerdict(value: unknown): value is LbVerdict {
+  return typeof value === 'string' && (LB_VERDICTS as readonly string[]).includes(value)
+}
+
+export function commentMeta(raw: unknown): { verdict: LbVerdict | null; assignee: string | null } {
+  const value = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  return {
+    verdict: isVerdict(value.verdict) ? value.verdict : null,
+    assignee: typeof value.assignee === 'string' && value.assignee ? value.assignee.slice(0, 60) : null,
+  }
+}

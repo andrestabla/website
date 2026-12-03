@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { LB_THREAD_STATES, LB_THREAD_STATE_LABEL, describeTarget, threadState, type LbReviewTarget, type LbThreadState } from '../lib/review'
 import { timeAgo } from '../lib/api'
+import { VerdictBadge } from '../CommentBits'
 
 type Reviewer = { name: string; email: string; org: string }
 
@@ -37,6 +38,8 @@ type ReviewComment = {
   mine: boolean
   /** Versión entregada sobre la que se comentó. */
   version: number | null
+  /** Si es el cierre de una revisión: con qué veredicto. */
+  verdict?: 'APPROVED' | 'CHANGES' | null
 }
 
 type Info = {
@@ -197,8 +200,12 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
    */
   const [viewing, setViewing] = useState(versions.live)
   const isLive = viewing === versions.live
-  const frameUrl = (version: number, path?: string) =>
-    `/api/learning/review?token=${encodeURIComponent(token)}&frame=1${version !== versions.live ? `&v=${version}` : ''}${path ? `&path=${encodeURIComponent(path)}` : ''}`
+  const frameUrl = (version: number, path?: string, diff = false) =>
+    `/api/learning/review?token=${encodeURIComponent(token)}&frame=1${version !== versions.live ? `&v=${version}` : ''}${path ? `&path=${encodeURIComponent(path)}` : ''}${diff ? '&diff=1' : ''}`
+  /** En el documento de una etapa: ver lo que cambió respecto a la versión anterior en vez del documento. */
+  const [showDiff, setShowDiff] = useState(false)
+  /** El cierre de la ronda: el diálogo abierto y lo que se va a enviar. */
+  const [finishing, setFinishing] = useState<{ verdict: 'APPROVED' | 'CHANGES' | ''; note: string } | null>(null)
   const [frameSrc, setFrameSrc] = useState(frameUrl(versions.live))
   const [page, setPage] = useState<string | null>(null)
   /** Lección dentro de la página, en piezas que navegan por ruta interna (Rise). */
@@ -247,7 +254,9 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
     return () => clearInterval(timer)
   }, [load])
 
-  const roots = useMemo(() => comments.filter((row) => !row.parentId), [comments])
+  const closings = useMemo(() => comments.filter((row) => !row.parentId && row.verdict), [comments])
+  const roots = useMemo(() => comments.filter((row) => !row.parentId && !row.verdict), [comments])
+  const myClosing = [...closings].reverse().find((row) => row.mine)
   const repliesOf = useMemo(() => {
     const map = new Map<string, ReviewComment[]>()
     for (const row of comments) if (row.parentId) map.set(row.parentId, [...(map.get(row.parentId) || []), row])
@@ -269,8 +278,27 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
     setPointing(false)
     setPick(null)
     setPage(null)
+    setShowDiff(false)
     setFrameSrc(frameUrl(version, path))
   }
+
+  // Solo el documento de una etapa se puede comparar, y solo si hay una versión anterior a la que se mira.
+  const canDiff = !!info.stageLabel && versions.list.some((row) => row.version < viewing)
+  const toggleDiff = () => {
+    const next = !showDiff
+    setShowDiff(next)
+    setPointing(false)
+    setPick(null)
+    setPage(null)
+    setFrameSrc(frameUrl(viewing, undefined, next))
+  }
+
+  const finish = () => run('finish', async () => {
+    if (!finishing?.verdict) return
+    await call(token, 'finish', { verdict: finishing.verdict, note: finishing.note.trim() })
+    setFinishing(null)
+    setPanelOpen(true)
+  })
 
   // La pieza recibe sus pines cada vez que cambian o que carga una página.
   useEffect(() => { if (page !== null) toFrame({ type: 'pins', pins }) }, [pins, page, toFrame])
@@ -453,8 +481,8 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
           </select>
         )}
         <button
-          disabled={!isLive}
-          title={isLive ? undefined : 'Las versiones anteriores son solo de consulta'}
+          disabled={!isLive || showDiff}
+          title={showDiff ? 'Vuelve al documento para señalar sobre él' : isLive ? undefined : 'Las versiones anteriores son solo de consulta'}
           onClick={() => { setPointing((on) => !on); setPick(null) }}
           className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-lb-base font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${
             pointing ? 'bg-amber-500 text-amber-950 shadow-inner' : 'bg-lb-accent-600 text-white hover:bg-lb-accent-700'
@@ -469,6 +497,24 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
           className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-2 text-lb-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-40"
         >
           <MessageSquarePlus size={14} /> <span className="hidden sm:inline">Comentario general</span>
+        </button>
+        {canDiff && (
+          <button
+            onClick={toggleDiff}
+            aria-pressed={showDiff}
+            title="Lo añadido, quitado y modificado respecto a la versión anterior"
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-lb-sm font-semibold ${showDiff ? 'border-lb-accent-500 bg-lb-accent-50 text-lb-accent-700' : 'border-slate-300 text-slate-600 hover:bg-slate-50'}`}
+          >
+            {showDiff ? 'Ver el documento' : 'Qué cambió'}
+          </button>
+        )}
+        <button
+          disabled={!isLive}
+          onClick={() => setFinishing({ verdict: '', note: '' })}
+          title="Avisa al equipo de que terminaste y con qué resultado"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-lb-sm font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-40"
+        >
+          <CheckCircle2 size={14} /> <span className="hidden sm:inline">Terminar revisión</span>
         </button>
         <div className="flex items-center gap-2 text-lb-xs text-slate-500">
           <span className="hidden md:inline">
@@ -508,6 +554,42 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
         </div>
       )}
 
+      {myClosing && isLive && (myClosing.version ?? versions.live) === versions.live && (
+        <div className="shrink-0 bg-emerald-50 px-4 py-1.5 text-center text-lb-sm text-emerald-900">
+          Diste por terminada tu revisión{versions.list.length ? ` de la V${versions.live}` : ''}: <b>{myClosing.verdict === 'APPROVED' ? 'aprobado' : 'con ajustes'}</b>. Puedes seguir comentando si hace falta.
+        </div>
+      )}
+      {finishing && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4" onClick={() => setFinishing(null)}>
+          <div role="dialog" aria-modal="true" aria-labelledby="lb-terminar" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+            <h2 id="lb-terminar" className="text-lb-lg font-bold text-slate-900">Terminar la revisión</h2>
+            <p className="mt-1 text-lb-sm leading-relaxed text-slate-500">
+              Le dice al equipo que ya revisaste {info.stageLabel ? `la etapa de ${info.stageLabel}` : 'el recurso'}{versions.list.length ? ` (V${versions.live})` : ''} y con qué resultado. Tus comentarios se quedan como están.
+            </p>
+            <div className="mt-4 grid gap-2">
+              {([['APPROVED', 'Aprobado', 'No tengo más observaciones: puede seguir adelante.'], ['CHANGES', 'Con ajustes', 'Dejé comentarios que hay que atender antes de aprobar.']] as const).map(([value, title, hint]) => (
+                <label key={value} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${finishing.verdict === value ? (value === 'APPROVED' ? 'border-emerald-400 bg-emerald-50' : 'border-amber-400 bg-amber-50') : 'border-slate-200 hover:bg-slate-50'}`}>
+                  <input type="radio" name="veredicto" value={value} checked={finishing.verdict === value} onChange={() => setFinishing({ ...finishing, verdict: value })} className="mt-1 h-4 w-4 accent-slate-800" />
+                  <span><span className="block text-lb-sm font-bold text-slate-800">{title}</span><span className="block text-lb-xs text-slate-500">{hint}</span></span>
+                </label>
+              ))}
+            </div>
+            <label className="mt-3 block text-lb-xs font-semibold text-slate-600">
+              Nota para el equipo <span className="font-normal text-slate-400">(opcional)</span>
+              <textarea value={finishing.note} onChange={(event) => setFinishing({ ...finishing, note: event.target.value })} rows={3} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-lb-sm" />
+            </label>
+            {finishing.verdict === 'APPROVED' && openCount > 0 && (
+              <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-lb-xs text-amber-800">Quedan {openCount} comentario(s) abiertos. Si son tuyos y siguen pendientes, quizá convenga «Con ajustes».</p>
+            )}
+            <div className="mt-5 flex justify-end gap-2">
+              <button onClick={() => setFinishing(null)} className="rounded-lg px-3.5 py-2 text-lb-sm font-semibold text-slate-600 hover:bg-slate-100">Cancelar</button>
+              <button onClick={finish} disabled={!finishing.verdict || busy === 'finish'} className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-lb-sm font-bold text-white disabled:opacity-40">
+                {busy === 'finish' ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />} Enviar al equipo
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <div className="relative min-h-[55vh] flex-1 lg:min-h-0">
           <iframe
@@ -630,6 +712,17 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
                   revisar. El equipo responde en cada hilo y lo marca como atendido; cuando responda, te escribiremos al correo que dejaste.
                 </div>
               )}
+              {closings.map((row) => (
+                <div key={row.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <VerdictBadge verdict={row.verdict!} />
+                    {versions.list.length > 0 && <span className="rounded bg-white px-1 py-px text-lb-2xs font-bold text-slate-500">V{row.version ?? 1}</span>}
+                    <span className="text-lb-xs font-semibold text-slate-700">{row.authorName}</span>
+                    <span className="text-lb-2xs text-slate-400">{timeAgo(row.createdAt)}</span>
+                  </div>
+                  <p className="mt-1.5 whitespace-pre-wrap text-lb-sm leading-relaxed text-slate-600">{row.body}</p>
+                </div>
+              ))}
               {visibleRoots.map((root) => (
                 <div
                   key={root.id}
