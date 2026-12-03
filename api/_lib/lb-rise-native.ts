@@ -40,9 +40,18 @@
  * orden del documento: se pinta con CSS y se aplica al final, cuando ya está
  * escrito todo lo demás.
  *
- * Lo que no se hace aquí es crear tipos de bloque que el paquete no traiga ni
- * recomponer por dentro una tarjeta: eso es del editor de Rise.
+ * También se **crean bloques** (retoque `add`): de un catálogo corto de tipos
+ * de Rise —texto, título, listas, acordeón, pestañas, botón de continuar— o
+ * como copia de un bloque de la lección, tarjetas incluidas. Los creados no
+ * tocan ninguna cuenta: se recorren siempre **después** de los originales, en
+ * el orden en que se crearon, así que sus textos, imágenes y propiedades
+ * llevan los números que siguen a los de la lección tal como llegó. Dónde
+ * queda cada uno lo dice la misma propiedad de orden.
+ *
+ * Lo que no se hace aquí es recomponer por dentro una tarjeta —mover o añadir
+ * sus elementos—: eso sigue siendo del editor de Rise.
  */
+import crypto from 'node:crypto'
 import type { LbPatch } from '../../src/learning/lib/final.js'
 
 /** Un texto de la lección: dónde se lee y cómo se escribe. */
@@ -383,17 +392,144 @@ const BLOCK_LABEL: Record<string, string> = {
   custom: 'Tarjeta', html: 'Bloque HTML incrustado · se edita en Rise', statement: 'Enunciado', flashcards: 'Tarjetas',
 }
 
+// ── Bloques nuevos ───────────────────────────────────────────────────────────
+
+/** Lo que se puede crear desde cero: tipos de Rise cuya forma se conoce. */
+export const RISE_NEW_KINDS: Array<{ kind: string; label: string }> = [
+  { kind: 'text', label: 'Texto' },
+  { kind: 'heading', label: 'Título' },
+  { kind: 'heading-text', label: 'Título y texto' },
+  { kind: 'list-bullets', label: 'Lista con viñetas' },
+  { kind: 'list-numbered', label: 'Lista numerada' },
+  { kind: 'accordion', label: 'Acordeón' },
+  { kind: 'tabs', label: 'Pestañas' },
+  { kind: 'continue', label: 'Botón «Continuar»' },
+]
+
+const T = { p: '<p>Escribe aquí el texto.</p>', h: '<h2>Escribe aquí el título</h2>', item: '<p>Escribe aquí el elemento.</p>' }
+
+/** type, family, variant y los elementos de cada tipo del catálogo. */
+const SHAPES: Record<string, { type: string; family: string; variant: string; items: Array<Record<string, unknown>>; settings?: Record<string, unknown> }> = {
+  text: { type: 'text', family: 'text', variant: 'paragraph', items: [{ paragraph: T.p }], settings: { textWidth: 92 } },
+  heading: { type: 'text', family: 'text', variant: 'heading', items: [{ heading: T.h }], settings: { textWidth: 92 } },
+  'heading-text': { type: 'text', family: 'text', variant: 'heading paragraph', items: [{ heading: T.h, paragraph: T.p }], settings: { textWidth: 92 } },
+  'list-bullets': { type: 'list', family: 'list', variant: 'bulleted', items: [{ paragraph: T.item }, { paragraph: T.item }, { paragraph: T.item }], settings: { listWidth: 92 } },
+  'list-numbered': { type: 'list', family: 'list', variant: 'numbered', items: [{ paragraph: T.item }, { paragraph: T.item }, { paragraph: T.item }], settings: { listWidth: 92 } },
+  accordion: { type: 'interactive', family: 'interactive', variant: 'accordion', items: [{ title: 'Primer apartado', description: T.p }, { title: 'Segundo apartado', description: T.p }], settings: { accordionBehavior: 'onlyOne', zoomOnClick: true } },
+  tabs: { type: 'interactive', family: 'interactive', variant: 'tabs', items: [{ title: 'Primera pestaña', description: T.p }, { title: 'Segunda pestaña', description: T.p }], settings: { zoomOnClick: true } },
+  continue: { type: 'divider', family: 'continue', variant: 'continue', items: [{ type: '', title: 'Continuar', buttonColor: 'brand', completeHint: '' }] },
+}
+
+/** Identificadores estables: el mismo retoque da siempre el mismo bloque, se sirva las veces que se sirva. */
+function hashOf(seed: string): string {
+  return crypto.createHash('sha1').update(seed).digest('hex')
+}
+function uuidOf(seed: string): string {
+  const h = hashOf(seed)
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`
+}
+const blockId = (seed: string) => `lb${hashOf(seed).slice(0, 23)}`
+
+/** Los ajustes de un bloque nuevo: los de uno igual del curso, para que se vea como los demás. */
+function settingsFor(course: any, lesson: any, shape: { type: string; variant: string; settings?: Record<string, unknown> }): Record<string, unknown> {
+  const all: any[] = (course?.lessons || []).flatMap((row: any) => (Array.isArray(row?.items) ? row.items : []))
+  const twin = all.find((block) => block?.type === shape.type && block?.variant === shape.variant && block.settings)
+    || all.find((block) => block?.type === shape.type && block.settings)
+  // El fondo que más se repite en la lección: el de un bloque sin gemelo, o con gemelo de fondo ajeno.
+  const tally = new Map<string, number>()
+  for (const block of Array.isArray(lesson?.items) ? lesson.items : []) {
+    const color = hexOf(block?.settings?.backgroundColor)
+    if (color) tally.set(color, (tally.get(color) || 0) + 1)
+  }
+  const background = [...tally.entries()].sort((x, y) => y[1] - x[1])[0]?.[0] || '#ffffff'
+  if (twin) {
+    const copy = structuredClone(twin.settings)
+    // El fondo con imagen es de aquel bloque, no de este.
+    if (copy.backgroundType === 'IMAGE' || !hexOf(copy.backgroundColor)) { copy.backgroundType = 'COLOR'; copy.backgroundColor = background }
+    return copy
+  }
+  return {
+    v: 2, paddingTop: 3, paddingBottom: 3, paddingLinked: true, quotesInline: false, backgroundType: 'COLOR', backgroundColor: background,
+    markerColorContrast: 'AUTO', snippetColorContrast: 'AUTO', ...(shape.settings || {}),
+  }
+}
+
+/** La copia de una tarjeta: su documento y sus elementos, con identificadores nuevos. */
+function copyCard(course: any, block: any, seed: string): string | null {
+  const source = String(block?.blockumentId || '')
+  const mondrianData = course?.mondrian
+  if (!source || !mondrianData?.items) return null
+  const target = uuidOf(`${seed}:tarjeta`)
+  if (mondrianData.blockuments?.[target]) return target
+  const items: any[] = Object.values(mondrianData.items).filter((item: any) => item?.blockumentId === source)
+  const rename = new Map<string, string>([[source, target]])
+  for (const item of items) rename.set(String(item.id), uuidOf(`${seed}:${item.id}`))
+  // Los elementos se nombran entre sí (padres, disparadores): se renombra todo de una vez.
+  const pattern = new RegExp([...rename.keys()].map((id) => id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g')
+  const renamed = (value: unknown) => JSON.parse(JSON.stringify(value).replace(pattern, (id) => rename.get(id) || id))
+  for (const item of items) {
+    const copy = renamed(item)
+    mondrianData.items[copy.id] = copy
+  }
+  if (mondrianData.blockuments?.[source]) mondrianData.blockuments[target] = renamed(mondrianData.blockuments[source])
+  return target
+}
+
+/**
+ * Los bloques que crean los retoques `add`, en su orden. Uno que no se puede
+ * crear (tipo desconocido, copia de un bloque que no existe) deja su hueco
+ * —null—, para que los que vienen detrás conserven su número.
+ */
+function addedBlocks(course: any, lesson: any, patches: LbPatch[]): Array<any | null> {
+  const originals: any[] = Array.isArray(lesson?.items) ? lesson.items : []
+  const adds = patches.filter((patch): patch is Extract<LbPatch, { op: 'add' }> => patch.op === 'add').sort((a, b) => a.at - b.at)
+  const now = '2026-01-01T00:00:00.000Z'
+  return adds.slice(0, 200).map((patch, n) => {
+    const seed = `${lesson?.id}:${n}:${patch.kind}`
+    const copyOf = /^copy:(\d+)$/.exec(patch.kind)
+    if (copyOf) {
+      const source = originals[Number(copyOf[1])]
+      if (!source || typeof source !== 'object') return null
+      const copy = structuredClone(source)
+      copy.id = blockId(seed)
+      delete copy.globalBlockId
+      if (Array.isArray(copy.items)) copy.items.forEach((item: any, i: number) => { if (item && typeof item === 'object' && 'id' in item) item.id = blockId(`${seed}:${i}`) })
+      if (copy.type === 'custom' && copy.blockumentId) {
+        const card = copyCard(course, source, seed)
+        if (!card) return null
+        copy.blockumentId = card
+      }
+      return copy
+    }
+    const shape = SHAPES[patch.kind]
+    if (!shape) return null
+    return {
+      id: blockId(seed),
+      type: shape.type,
+      family: shape.family,
+      variant: shape.variant,
+      items: shape.items.map((item, i) => ({ id: blockId(`${seed}:${i}`), ...item })),
+      settings: settingsFor(course, lesson, shape),
+      background: {},
+      createdAt: now,
+      updatedAt: now,
+    }
+  })
+}
+
 /** El recorrido único: pinta la página de trabajo y anota cada texto, imagen y propiedad. */
-function walk(course: any, lesson: any): Walk {
+function walk(course: any, lesson: any, added: Array<any | null> = []): Walk {
   const out: Walk = { html: '', leaves: [], images: [], props: [] }
-  const blocks: any[] = Array.isArray(lesson?.items) ? lesson.items : []
+  const originals: any[] = Array.isArray(lesson?.items) ? lesson.items : []
+  // Los creados van detrás de los originales: así ninguno corre la cuenta de lo que ya había.
+  const blocks: Array<any | null> = [...originals, ...added]
 
   // La propiedad 0 de toda lección: en qué orden van sus bloques, por su
   // posición original. Un bloque que no está en la lista está quitado.
-  const original = blocks.map((_block, index) => index).join(',')
+  const original = originals.map((_block, index) => index).join(',')
   out.props.push({
     read: () => original,
-    write: (value) => { lesson.items = value.split(',').map((index) => blocks[Number(index)]) },
+    write: (value) => { lesson.items = value.split(',').map((index) => blocks[Number(index)]).filter(Boolean) },
     accept: (value) => {
       const picked = value.split(',')
       return picked.every((index) => /^\d{1,4}$/.test(index) && Number(index) < blocks.length) && new Set(picked).size === picked.length
@@ -413,8 +549,11 @@ function walk(course: any, lesson: any): Walk {
   }
   out.html += '</header><div class="rb-lista">'
 
-  for (const block of blocks) {
-    const label = `${BLOCK_LABEL[block?.type] || 'Bloque'}${block?.variant && block.type !== 'html' && block.type !== 'custom' ? ` · ${block.variant}` : ''}`
+  blocks.forEach((block, position) => {
+    // El hueco de un bloque que no se pudo crear: ocupa su número y no se ve.
+    if (!block) { out.html += '<section class="rb" hidden></section>'; return }
+    const fresh = position >= originals.length
+    const label = `${fresh ? 'Nuevo · ' : ''}${BLOCK_LABEL[block?.type] || 'Bloque'}${block?.variant && block.type !== 'html' && block.type !== 'custom' ? ` · ${block.variant}` : ''}`
     out.html += `<section class="rb" data-rb="${attr(label)}"><div class="rb-barra">`
     const settings = block?.settings && typeof block.settings === 'object' ? block.settings : null
     if (settings) {
@@ -427,20 +566,26 @@ function walk(course: any, lesson: any): Walk {
       '<button type="button" data-rb-do="subir" aria-label="Subir el bloque"></button>' +
       '<button type="button" data-rb-do="bajar" aria-label="Bajar el bloque"></button>' +
       '<button type="button" data-rb-do="quitar" aria-label="Quitar o restaurar el bloque"></button>' +
+      `<button type="button" data-rb-do="anadir" aria-label="Añadir un bloque debajo"${fresh ? ' data-rb-nuevo' : ''}></button>` +
       '</span></div>'
     classicImage(out, 'Fondo del bloque', block?.background?.media)
     if (block?.type === 'custom' && block.blockumentId) mondrian(course, block, out)
     else if (block?.type !== 'html') classic(block?.items, out)
     out.html += '</section>'
-  }
+  })
   out.html += '</div>'
+  // El menú de lo que se puede añadir: uno solo, sin una palabra propia (los rótulos son CSS).
+  out.html += '<div class="rb-menu" hidden>' +
+    RISE_NEW_KINDS.map((row) => `<button type="button" data-rb-add="${attr(row.kind)}" aria-label="${attr(row.label)}"></button>`).join('') +
+    '<button type="button" data-rb-add="copy" aria-label="Duplicar este bloque"></button>' +
+    '</div>'
   return out
 }
 
 const PAGE_CSS = `
 body{margin:0;padding:28px 16px 96px;background:#f1f5f9;color:#0f172a;font:16px/1.6 system-ui,-apple-system,'Segoe UI',sans-serif}
 main{max-width:860px;margin:0 auto}
-main::before{content:'Lección hecha con bloques de Rise · aquí se corrigen sus textos, imágenes, colores, tamaños y el orden de sus bloques. Cómo queda se ve en la vista previa.';
+main::before{content:'Lección hecha con bloques de Rise · aquí se corrigen sus textos, imágenes, colores y tamaños, se ordenan sus bloques y se añaden otros nuevos con «+ Bloque». Cómo queda se ve en la vista previa.';
   display:block;margin:0 0 18px;padding:10px 14px;border-radius:10px;background:#fef3c7;color:#78350f;font:500 13px/1.45 system-ui,sans-serif}
 .rb-titulo h1{margin:0 0 10px;font-size:26px;line-height:1.25}
 .rb-titulo{margin:0 0 18px}
@@ -464,6 +609,17 @@ main::before{content:'Lección hecha con bloques de Rise · aquí se corrigen su
 .rb-mover [data-rb-do=bajar]::before{content:'↓'}
 .rb-mover [data-rb-do=quitar]::before{content:'Quitar'}
 .rb-fuera .rb-mover [data-rb-do=quitar]::before{content:'Restaurar'}
+.rb-mover [data-rb-do=anadir]::before{content:'+ Bloque'}
+.rb-mover [data-rb-do=anadir]{border-color:#6366f1;color:#3730a3}
+.rb-fuera .rb-mover [data-rb-do=anadir]{display:none}
+.rb[hidden]{display:none}
+.rb-menu{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 0;padding:10px;border:1px dashed #6366f1;border-radius:10px;background:#eef2ff}
+.rb-menu[hidden]{display:none}
+.rb-menu::before{content:'Añadir debajo de este bloque';flex-basis:100%;font:800 10px/1 system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#4338ca}
+.rb-menu button{all:unset;cursor:pointer;padding:6px 10px;border:1px solid #c7d2fe;border-radius:8px;background:#fff;font:600 12.5px/1 system-ui,sans-serif;color:#312e81}
+.rb-menu button::before{content:attr(aria-label)}
+.rb-menu button:hover,.rb-menu button:focus-visible{background:#4f46e5;border-color:#4f46e5;color:#fff}
+.rb-menu.rb-sin-copia [data-rb-add=copy]{display:none}
 .rb-fig{display:inline-block;margin:0 10px 10px 0;padding:6px;border:1px dashed #cbd5e1;border-radius:8px;background:#f8fafc;vertical-align:top}
 .rb-fig::before{content:attr(data-rb);display:block;margin:0 0 4px;font:700 9.5px/1 system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8}
 .rb-fig img{display:block;max-width:220px;max-height:130px;min-width:32px;min-height:24px;object-fit:contain;cursor:pointer;
@@ -501,12 +657,37 @@ const PAGE_SCRIPT = `
       var s = c.closest('section.rb'); if (s) s.style.setProperty('--fondo', c.value);
     });
   }
+  var menu = document.querySelector('.rb-menu');
   document.addEventListener('click', function(event){
+    // Elegir qué se añade: el bloque nuevo lleva el número que sigue al último
+    // y entra en el orden justo debajo del bloque desde el que se pidió.
+    var nuevo = event.target && event.target.closest ? event.target.closest('[data-rb-add]') : null;
+    if (nuevo && menu) {
+      event.preventDefault();
+      var desde = bloques.indexOf(menu.closest('section.rb')), orden2 = leer(), pos = orden2.indexOf(desde);
+      var tipo = nuevo.getAttribute('data-rb-add');
+      if (tipo === 'copy') tipo = 'copy:' + desde;
+      orden2.splice(pos < 0 ? orden2.length : pos + 1, 0, bloques.length);
+      menu.hidden = true;
+      parent.postMessage({ source: 'lb-mirror', type: 'native-add', kind: tipo, order: orden2.join(',') }, '*');
+      return;
+    }
     var boton = event.target && event.target.closest ? event.target.closest('[data-rb-do]') : null;
     if (!boton) return;
     event.preventDefault();
     var i = bloques.indexOf(boton.closest('section.rb')), lista = leer(), k = lista.indexOf(i);
     var que = boton.getAttribute('data-rb-do');
+    if (que === 'anadir') {
+      if (!menu) return;
+      var seccion = boton.closest('section.rb');
+      var abierto = !menu.hidden && menu.parentNode === seccion;
+      // El menú no lleva textos: moverlo de sitio no cambia ninguna cuenta.
+      seccion.appendChild(menu);
+      menu.classList.toggle('rb-sin-copia', boton.hasAttribute('data-rb-nuevo'));
+      menu.hidden = abierto;
+      if (!abierto) { var primero = menu.querySelector('button'); if (primero) primero.focus(); }
+      return;
+    }
     if (que === 'quitar') {
       if (k >= 0) { if (lista.length < 2) return; lista.splice(k, 1); }
       else {
@@ -542,7 +723,7 @@ function lessonOf(course: any, lessonId: string): any {
 export function nativeLessonPage(course: any, lessonId: string, patches: LbPatch[] = []): string | null {
   const lesson = lessonOf(course, lessonId)
   if (!lesson) return null
-  const { html, images, props } = walk(course, lesson)
+  const { html, images, props } = walk(course, lesson, addedBlocks(course, lesson, patches))
   const newImage = new Map<number, string>()
   const newProp = new Map<number, string>()
   for (const patch of patches) {
@@ -562,10 +743,10 @@ export function nativeLessonPage(course: any, lessonId: string, patches: LbPatch
 }
 
 /** Lo que el recorrido anota de una lección, en su orden; para comprobar las cuentas. */
-export function nativeLessonIndex(course: any, lessonId: string): { texts: string[]; images: string[]; props: string[] } {
+export function nativeLessonIndex(course: any, lessonId: string, patches: LbPatch[] = []): { texts: string[]; images: string[]; props: string[] } {
   const lesson = lessonOf(course, lessonId)
   if (!lesson) return { texts: [], images: [], props: [] }
-  const found = walk(course, lesson)
+  const found = walk(course, lesson, addedBlocks(course, lesson, patches))
   return {
     texts: found.leaves.map((leaf) => leaf.read()),
     images: found.images.map((leaf) => leaf.read()),
@@ -581,7 +762,7 @@ export function applyNativeEdits(course: any, lessonId: string, patches: LbPatch
   const lesson = lessonOf(course, lessonId)
   if (!lesson) return 0
   // Las posiciones son las de la lección sin retocar: se anota todo antes de escribir.
-  const { leaves, images, props } = walk(course, lesson)
+  const { leaves, images, props } = walk(course, lesson, addedBlocks(course, lesson, patches))
   let applied = 0
   let order: string | null = null
   for (const patch of patches) {

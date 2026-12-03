@@ -53,8 +53,15 @@ export type LbPatch =
    * en las demás no hay propiedad que numerar y el retoque no hace nada.
    */
   | { op: 'prop'; at: number; value: string }
+  /**
+   * Crear un bloque nuevo en una lección de Rise nativo. `at` es su número de
+   * orden entre los creados (0, 1, 2…) y `kind` qué se crea: un tipo del
+   * catálogo («text», «accordion»…) o la copia de un bloque de la lección
+   * («copy:7»). Dónde queda lo dice la propiedad de orden, como para los demás.
+   */
+  | { op: 'add'; at: number; kind: string }
 
-export const LB_PATCH_OPS = ['text', 'image', 'insert', 'remove', 'prop'] as const
+export const LB_PATCH_OPS = ['text', 'image', 'insert', 'remove', 'prop', 'add'] as const
 
 /**
  * Lo que hace falta para servir un paquete: por dónde se entra, qué páginas
@@ -142,6 +149,10 @@ function sanitizePatch(value: unknown): LbPatch | null {
       const value = str(raw.value, 4000).trim()
       // Colores, números y listas de posiciones: nada que pueda llevar marcado.
       return /^[#0-9a-zA-Z.,]{1,4000}$/.test(value) ? { op: 'prop', at, value } : null
+    }
+    case 'add': {
+      const kind = str(raw.kind, 40).trim()
+      return /^[a-z][a-z-]{1,23}(:\d{1,4})?$/.test(kind) ? { op: 'add', at, kind } : null
     }
     default:
       return null
