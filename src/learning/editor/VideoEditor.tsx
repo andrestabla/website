@@ -183,7 +183,7 @@ function ShotCard({
           className="w-16 rounded-md border border-slate-200 px-1.5 py-0.5 text-lb-sm"
           aria-label="Duración en segundos"
         />
-        <span className="text-lb-xs text-slate-400">s</span>
+        <span className="text-lb-xs text-slate-500">s</span>
         <select
           value={shot.kind}
           onChange={(event) => onChange({ kind: event.target.value as LbShot['kind'] })}
@@ -213,10 +213,10 @@ function ShotCard({
             <MessageSquare size={11} /> {comments.total}
           </button>
         )}
-        <button onClick={() => onMove(-1)} className="grid h-7 w-7 place-items-center rounded text-slate-400 hover:bg-slate-100" aria-label="Subir"><ChevronUp size={14} /></button>
-        <button onClick={() => onMove(1)} className="grid h-7 w-7 place-items-center rounded text-slate-400 hover:bg-slate-100" aria-label="Bajar"><ChevronDown size={14} /></button>
-        <button onClick={onDuplicate} className="grid h-7 w-7 place-items-center rounded text-slate-400 hover:bg-slate-100" aria-label="Duplicar"><Copy size={14} /></button>
-        <button onClick={onRemove} className="grid h-7 w-7 place-items-center rounded text-slate-400 hover:bg-rose-50 hover:text-rose-600" aria-label="Eliminar"><Trash2 size={14} /></button>
+        <button onClick={() => onMove(-1)} className="grid h-7 w-7 place-items-center rounded text-slate-500 hover:bg-slate-100" aria-label="Subir"><ChevronUp size={14} /></button>
+        <button onClick={() => onMove(1)} className="grid h-7 w-7 place-items-center rounded text-slate-500 hover:bg-slate-100" aria-label="Bajar"><ChevronDown size={14} /></button>
+        <button onClick={onDuplicate} className="grid h-7 w-7 place-items-center rounded text-slate-500 hover:bg-slate-100" aria-label="Duplicar"><Copy size={14} /></button>
+        <button onClick={onRemove} className="grid h-7 w-7 place-items-center rounded text-slate-500 hover:bg-rose-50 hover:text-rose-600" aria-label="Eliminar"><Trash2 size={14} /></button>
       </header>
 
       <div className="grid gap-3 p-3 md:grid-cols-[200px_minmax(0,1fr)]">
@@ -234,7 +234,7 @@ function ShotCard({
               className="aspect-video w-full rounded-lg border border-slate-200 object-cover"
             />
           ) : (
-            <div className="grid aspect-video w-full place-items-center rounded-lg border border-dashed border-slate-300 text-lb-xs text-slate-400">
+            <div className="grid aspect-video w-full place-items-center rounded-lg border border-dashed border-slate-300 text-lb-xs text-slate-500">
               Sin fotograma
             </div>
           )}
@@ -272,7 +272,7 @@ function ShotCard({
           </label>
           <label className="block text-lb-sm">
             <span className="mb-1 block font-semibold text-slate-600">
-              Qué se dice <span className="font-normal text-slate-400">· es también la transcripción</span>
+              Qué se dice <span className="font-normal text-slate-500">· es también la transcripción</span>
             </span>
             <textarea
               value={shot.narration || ''}

@@ -67,7 +67,7 @@ export function ActivityView({ resourceId }: { resourceId: string }) {
   return (
     <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
       <div className="mb-4 flex items-center gap-2">
-        <History size={18} className="text-slate-400" />
+        <History size={18} className="text-slate-500" />
         <h2 className="text-lb-lg font-black tracking-tight text-slate-900">Actividad del recurso</h2>
         <button
           type="button"
@@ -89,7 +89,7 @@ export function ActivityView({ resourceId }: { resourceId: string }) {
         <div className="space-y-6">
           {days.map((group) => (
             <section key={group.day} aria-label={group.day}>
-              <h3 className="mb-2 text-lb-2xs font-bold uppercase tracking-wider text-slate-400">{group.day}</h3>
+              <h3 className="mb-2 text-lb-2xs font-bold uppercase tracking-wider text-slate-500">{group.day}</h3>
               <ol className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
                 {group.rows.map((event) => {
                   const Icon = EVENT_ICON[event.kind] || FileText
@@ -105,7 +105,7 @@ export function ActivityView({ resourceId }: { resourceId: string }) {
                         {event.quote && (
                           <p className="mt-1 border-l-2 border-slate-200 pl-2.5 text-lb-xs text-slate-500">{event.quote}</p>
                         )}
-                        <p className="mt-1 text-lb-2xs text-slate-400">
+                        <p className="mt-1 text-lb-2xs text-slate-500">
                           {hourOf(event.at)}
                           {event.stage ? ` · ${LB_STAGE_SPECS[event.stage].label}` : ''}
                           {event.external ? ' · revisión externa' : ''}

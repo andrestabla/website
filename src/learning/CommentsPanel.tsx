@@ -165,7 +165,7 @@ export function CommentsPanel({
 
   const remove = async (comment: CommentRow) => {
     const ok = await confirm(
-      comment.parentId ? '¿Borrar esta respuesta?' : '¿Borrar el hilo completo?\n\nSe van también sus respuestas.'
+      comment.parentId ? '¿Eliminar esta respuesta?' : '¿Eliminar el hilo completo?\n\nSe van también sus respuestas.'
     )
     if (!ok) return
     setBusy(comment.id); setError('')
@@ -260,7 +260,7 @@ export function CommentsPanel({
           </span>
         )}
         {comment.verdict && <VerdictBadge verdict={comment.verdict} />}
-        <span className="text-lb-2xs text-slate-400">{timeAgo(comment.createdAt)}</span>
+        <span className="text-lb-2xs text-slate-500">{timeAgo(comment.createdAt)}</span>
         {comment.updatedAt !== comment.createdAt && <span className="text-lb-2xs text-slate-300">editado</span>}
         <div className="flex-1" />
         {comment.canEdit && editing?.id !== comment.id && (
@@ -272,7 +272,7 @@ export function CommentsPanel({
           </button>
         )}
         {comment.canDelete && (
-          <button onClick={() => remove(comment)} className="text-slate-300 hover:text-rose-600" aria-label="Borrar comentario">
+          <button onClick={() => remove(comment)} className="text-slate-300 hover:text-rose-600" aria-label="Eliminar comentario">
             <Trash2 size={13} />
           </button>
         )}
@@ -302,7 +302,7 @@ export function CommentsPanel({
               <span className="min-w-0">
                 <span className="font-semibold text-slate-600">{describeTarget(comment.target)}</span>
                 {comment.target.section && <span> · en «{comment.target.section}»</span>}
-                {comment.target.page && <span className="text-slate-400"> · {comment.target.page}</span>}
+                {comment.target.page && <span className="text-slate-500"> · {comment.target.page}</span>}
               </span>
             </div>
           )}
@@ -329,7 +329,7 @@ export function CommentsPanel({
         >
           <div className="min-w-0 flex-1">
             <div className="truncate text-lb-sm font-semibold text-slate-700">{target.label}</div>
-            {target.preview && <div className="truncate text-lb-xs text-slate-400">{target.preview}</div>}
+            {target.preview && <div className="truncate text-lb-xs text-slate-500">{target.preview}</div>}
           </div>
           {roots.length > 0 && (
             <span
@@ -369,7 +369,7 @@ export function CommentsPanel({
                 </button>
               </div>
             ) : (
-              roots.length === 0 && <p className="text-lb-sm text-slate-400">Sin comentarios en esta pieza.</p>
+              roots.length === 0 && <p className="text-lb-sm text-slate-500">Sin comentarios en esta pieza.</p>
             )}
           </div>
         )}
@@ -418,7 +418,7 @@ export function CommentsPanel({
         )}
         <div className="flex-1" />
         <span className="inline-flex items-center gap-1.5 text-lb-sm text-slate-500">
-          <Filter size={13} className="text-slate-400" />
+          <Filter size={13} className="text-slate-500" />
           {openThreads} hilo(s) sin atender de {shown.filter((c) => !c.parentId).length}
         </span>
       </div>
@@ -432,20 +432,20 @@ export function CommentsPanel({
       {listMode ? (
         <div className="space-y-2">
           {versionFilter !== 0 && view === 'pieces' && (
-            <p className="text-lb-xs text-slate-400">
+            <p className="text-lb-xs text-slate-500">
               Los hilos de la V{versionFilter} se listan aquí: sus piezas son las de esa versión, no las de la vigente.
             </p>
           )}
           {listed.map((root) => (
             <div key={root.id}>
-              <div className="mb-1 truncate px-1 text-lb-xs font-semibold text-slate-400" title={root.anchorLabel || root.anchor}>
+              <div className="mb-1 truncate px-1 text-lb-xs font-semibold text-slate-500" title={root.anchorLabel || root.anchor}>
                 {root.anchorLabel || root.anchor}
               </div>
               {renderThread(root, repliesOf.get(root.id) || [])}
             </div>
           ))}
           {listed.length === 0 && (
-            <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-lb-sm text-slate-400">
+            <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-lb-sm text-slate-500">
               {roots.length ? 'Ningún hilo coincide con el filtro.' : 'Todavía no hay comentarios.'}
             </div>
           )}
@@ -454,7 +454,7 @@ export function CommentsPanel({
         <div className="space-y-1.5">
           {visible.map((target) => <Fragment key={target.anchor}>{renderRow(target)}</Fragment>)}
           {visible.length === 0 && (
-            <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-lb-sm text-slate-400">
+            <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-lb-sm text-slate-500">
               Todavía no hay comentarios.
             </div>
           )}
@@ -463,10 +463,10 @@ export function CommentsPanel({
 
       {!listMode && orphans.size > 0 && (
         <section className="pt-3">
-          <h4 className="mb-2 text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-400">
+          <h4 className="mb-2 text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-500">
             Piezas que ya no existen
           </h4>
-          <p className="mb-2 text-lb-xs text-slate-400">
+          <p className="mb-2 text-lb-xs text-slate-500">
             Lo que se comentó aquí se editó o se borró después. Se conserva para no perder la conversación.
           </p>
           <div className="space-y-2">

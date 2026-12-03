@@ -307,7 +307,7 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
               </div>
               {proposal.sources.length > 0 && (
                 <div>
-                  <div className="mb-1 text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-400">Fuentes · {proposal.sources.length}</div>
+                  <div className="mb-1 text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-500">Fuentes · {proposal.sources.length}</div>
                   <ul className="space-y-1">
                     {proposal.sources.map((source) => (
                       <li key={source.url} className="truncate text-lb-xs">
@@ -324,7 +324,7 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
                 <Button onClick={() => apply('append')}>Añadir al final</Button>
                 <IconButton icon={X} label="Descartar la propuesta" onClick={discard} />
               </div>
-              <p className="text-lb-2xs text-slate-400">Lo que apliques queda en el borrador; puedes deshacerlo con ⌘ Z.</p>
+              <p className="text-lb-2xs text-slate-500">Lo que apliques queda en el borrador; puedes deshacerlo con ⌘ Z.</p>
             </div>
           ) : (
             <div className="space-y-3">
@@ -365,7 +365,7 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
           )}
         </div>
 
-        <div className="border-t border-slate-200 p-3 text-lb-2xs leading-snug text-slate-400">
+        <div className="border-t border-slate-200 p-3 text-lb-2xs leading-snug text-slate-500">
           La IA propone y tú decides. Nada se publica hasta que guardes una versión y la publiques para comentarios.
         </div>
       </aside>

@@ -90,7 +90,7 @@ function Banner({ final, onToggle }: { final: LbFinal; onToggle: (deliver: boole
     <div className={`flex flex-wrap items-start gap-2.5 rounded-xl border px-4 py-3 ${
       on ? 'border-emerald-200 bg-emerald-50' : 'border-slate-200 bg-slate-50'
     }`}>
-      <span className={`mt-0.5 shrink-0 ${on ? 'text-emerald-600' : 'text-slate-400'}`}>
+      <span className={`mt-0.5 shrink-0 ${on ? 'text-emerald-600' : 'text-slate-500'}`}>
         {on ? (final.kind === 'MEDIA' ? <FileVideo size={16} /> : <Package size={16} />) : <FileText size={16} />}
       </span>
       <div className={`min-w-0 flex-1 text-lb-sm ${on ? 'text-emerald-900' : 'text-slate-600'}`}>
@@ -205,17 +205,17 @@ function MediaPiece({
         )}
 
         <dl className="grid grid-cols-[150px_minmax(0,1fr)] gap-y-1.5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-lb-sm">
-          <dt className="text-slate-400">Archivo</dt>
+          <dt className="text-slate-500">Archivo</dt>
           <dd className="truncate">{final.origin.fileName || '—'}</dd>
-          <dt className="text-slate-400">Tamaño</dt>
+          <dt className="text-slate-500">Tamaño</dt>
           <dd>{final.origin.bytes ? `${(final.origin.bytes / 1024 / 1024).toFixed(1)} MB` : '—'}</dd>
-          <dt className="text-slate-400">Tipo</dt>
+          <dt className="text-slate-500">Tipo</dt>
           <dd className="font-mono text-lb-xs">{final.media!.contentType}</dd>
-          <dt className="text-slate-400">Subtítulos</dt>
+          <dt className="text-slate-500">Subtítulos</dt>
           <dd>{final.media!.captionsUrl ? 'sí, pista WebVTT' : 'no'}</dd>
-          <dt className="text-slate-400">Adjuntada</dt>
+          <dt className="text-slate-500">Adjuntada</dt>
           <dd>{final.origin.importedAt ? new Date(final.origin.importedAt).toLocaleString('es-CO') : '—'}</dd>
-          <dt className="text-slate-400">Versión vigente</dt>
+          <dt className="text-slate-500">Versión vigente</dt>
           <dd>V{live}</dd>
         </dl>
 
@@ -267,7 +267,7 @@ function MediaPiece({
               </button>
             )}
           </div>
-          <p className="mt-2 text-lb-xs leading-relaxed text-slate-400">
+          <p className="mt-2 text-lb-xs leading-relaxed text-slate-500">
             El {video ? 'video' : 'audio'} y su pista `.vtt` se suben aquí, hasta {MAX_PACKAGE_MB} MB.
             Una versión nueva conserva la anterior con sus comentarios; reemplazar corrige la vigente.
             La pista se añade a la versión vigente, sin abrir otra.

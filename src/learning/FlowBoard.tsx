@@ -58,7 +58,7 @@ export function FlowBoard({ resources, role, onOpen, emptyHint }: {
       <div className="grid min-h-[30vh] place-items-center rounded-2xl border border-dashed border-slate-300 text-center">
         <div className="max-w-md px-6">
           <div className="text-sm font-semibold text-slate-600">Ningún recurso de aquí lleva flujo de etapas todavía</div>
-          <p className="mt-1 text-lb-sm text-slate-400">{emptyHint}</p>
+          <p className="mt-1 text-lb-sm text-slate-500">{emptyHint}</p>
         </div>
       </div>
     )
@@ -82,7 +82,7 @@ export function FlowBoard({ resources, role, onOpen, emptyHint }: {
                   <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-lb-2xs font-bold text-slate-500 ring-1 ring-slate-200">{list.length}</span>
                 </header>
                 <div className="flex flex-col gap-2 px-2 pb-2">
-                  {list.length === 0 && <div className="rounded-xl border border-dashed border-slate-300 px-3 py-5 text-center text-lb-xs text-slate-400">Nada aquí</div>}
+                  {list.length === 0 && <div className="rounded-xl border border-dashed border-slate-300 px-3 py-5 text-center text-lb-xs text-slate-500">Nada aquí</div>}
                   {list.map(({ resource, flow, since }) => {
                     const days = daysSince(since)
                     const stale = !flow.done && days !== null && days >= STALE_DAYS
@@ -95,7 +95,7 @@ export function FlowBoard({ resources, role, onOpen, emptyHint }: {
                           isActionable(flow.turn) ? 'border-lb-accent-300' : 'border-slate-200'
                         }`}
                       >
-                        <div className="flex items-center gap-1.5 text-lb-2xs font-bold uppercase tracking-wide text-slate-400">
+                        <div className="flex items-center gap-1.5 text-lb-2xs font-bold uppercase tracking-wide text-slate-500">
                           <span>{kindSpec(resource.kind).short}</span>
                           {resource.clientCode && <span className="truncate font-mono normal-case text-lb-accent-600">{resource.clientCode}</span>}
                         </div>
@@ -118,7 +118,7 @@ export function FlowBoard({ resources, role, onOpen, emptyHint }: {
                           )}
                         </div>
                         {!flow.done && (
-                          <div className={`mt-2 inline-flex items-center gap-1 text-lb-2xs ${stale ? 'font-bold text-rose-600' : 'text-slate-400'}`}>
+                          <div className={`mt-2 inline-flex items-center gap-1 text-lb-2xs ${stale ? 'font-bold text-rose-600' : 'text-slate-500'}`}>
                             <Clock size={10} /> {since ? `En esta etapa ${timeAgo(since)}` : `Editado ${timeAgo(resource.updatedAt)}`}
                           </div>
                         )}
@@ -132,7 +132,7 @@ export function FlowBoard({ resources, role, onOpen, emptyHint }: {
         </div>
       </div>
       {outside > 0 && (
-        <p className="mt-3 text-lb-xs text-slate-400">
+        <p className="mt-3 text-lb-xs text-slate-500">
           {outside} recurso{outside === 1 ? '' : 's'} de aquí no aparece{outside === 1 ? '' : 'n'} en el tablero: son anteriores al flujo de etapas y no tienen
           ninguna con estado. Entran al tablero en cuanto se les sube un documento o se cambia el estado de una etapa.
         </p>

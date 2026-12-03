@@ -20,9 +20,10 @@ import { AssigneeControl, MentionField, VerdictBadge, type TeamMember } from '..
 import { learningApi, timeAgo, toBase64, type CommentRow, type StagesPayload } from '../lib/api'
 import { describeTarget } from '../lib/review'
 import { useFillHeight } from '../lib/useFillHeight'
-import { can, canEditStage, type LbRole } from '../lib/roles'
+import { can, canEditStage, stagesOf, LB_ROLE_LABEL, LB_STAGE_WRITERS, type LbRole } from '../lib/roles'
 import {
   LB_DOC_STAGE_FORMATS, stageAnchor, stageFormatOf, type LbDocStage, type LbStageSpec, type LbStageState,
+  LB_STAGE_SPECS,
 } from '../lib/stages'
 
 const MAX_DOC_MB = 40
@@ -54,6 +55,11 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
   const maySeeComments = can(role, 'comment.view')
   const mayComment = can(role, 'comment.create')
   const mayResolve = can(role, 'comment.resolve')
+  // Para el estado vacío: quién escribe esta etapa y, si no es quien mira, dónde está lo suyo.
+  const firstWriters = LB_STAGE_WRITERS[spec.key].map((value) => `el ${LB_ROLE_LABEL[value].toLowerCase()}`)
+  const whoWrites = firstWriters.length > 1 ? `${firstWriters.slice(0, -1).join(', ')} y ${firstWriters[firstWriters.length - 1]}` : firstWriters[0]
+  const ownKey = role ? stagesOf(role)[0] : undefined
+  const ownStage = ownKey && ownKey !== spec.key ? LB_STAGE_SPECS[ownKey] : null
   const mayShare = editable || can(role, 'resource.share')
 
   const docs = state?.docs || []
@@ -156,8 +162,8 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
   const removeVersion = async () => {
     if (!doc) return
     const ok = await confirm(
-      `¿Borrar la V${doc.version} de ${spec.label.toLowerCase()}?\n\nSe borra el documento «${doc.fileName}» y los comentarios hechos sobre esa versión. No se puede deshacer.`,
-      { title: 'Borrar versión', okLabel: 'Borrar', danger: true }
+      `¿Eliminar la V${doc.version} de ${spec.label.toLowerCase()}?\n\nSe elimina el documento «${doc.fileName}» y los comentarios hechos sobre esa versión. No se puede deshacer.`,
+      { title: 'Eliminar versión', okLabel: 'Eliminar', danger: true }
     )
     if (!ok) return
     await run('remove', async () => {
@@ -183,7 +189,7 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
     run(row.id, async () => { await learningApi.comments.resolve(resourceId, row.id, row.status === 'OPEN'); await reloadComments() })
 
   const remove = async (row: CommentRow) => {
-    const ok = await confirm(row.parentId ? '¿Borrar esta respuesta?' : '¿Borrar este comentario y sus respuestas?', { okLabel: 'Borrar', danger: true })
+    const ok = await confirm(row.parentId ? '¿Eliminar esta respuesta?' : '¿Eliminar este comentario y sus respuestas?', { okLabel: 'Eliminar', danger: true })
     if (!ok) return
     await run(row.id, async () => { await learningApi.comments.remove(resourceId, row.id); await reloadComments() })
   }
@@ -204,7 +210,7 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
       <div className="grid h-full min-h-[60vh] place-items-center p-6">
         {dialogs}{picker}
         <div className="max-w-md text-center">
-          <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-slate-100 text-slate-400">
+          <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-slate-100 text-slate-500">
             <FileText size={24} />
           </div>
           <div className="text-lb-2xs font-black uppercase tracking-[0.16em] text-lb-accent-600">
@@ -213,14 +219,20 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
           <h3 className="mt-1 text-lb-lg font-black tracking-tight">{spec.label}</h3>
           <p className="mt-2 text-lb-base leading-relaxed text-slate-500">{spec.hint}</p>
           {spec.optional && (
-            <p className="mt-2 text-lb-sm leading-relaxed text-slate-400">
+            <p className="mt-2 text-lb-sm leading-relaxed text-slate-500">
               No todos los recursos la tienen: aplica cuando hubo una primera fase de escritura del contenido. Si este
               recurso empezó en el guion, déjala vacía.
             </p>
           )}
           {editable ? (
             <>
-              <div className="mt-5 flex flex-wrap justify-center gap-2">
+              {/* Primer uso: qué hace quien escribe, y qué pasa después. */}
+              <p className="mx-auto mt-4 max-w-sm rounded-xl bg-lb-accent-50 px-3.5 py-2.5 text-left text-lb-sm leading-relaxed text-lb-accent-900">
+                <span className="font-black">Empieza por aquí.</span> {onWrite ? 'Escribe' : 'Sube'} {spec.key === 'texto' ? 'la escritura' : 'el guion'}
+                {onWrite ? ' en línea o sube el documento' : ''}. Cuando esté para leer, pulsa «Pedir revisión»: el gestor lo
+                aprueba y el recurso pasa a la etapa siguiente.
+              </p>
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
                 {onWrite && (
                   <button
                     onClick={onWrite}
@@ -240,12 +252,16 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
                   {uploading || 'Subir el documento'}
                 </button>
               </div>
-              <p className="mt-3 text-lb-xs text-slate-400">
+              <p className="mt-3 text-lb-xs text-slate-500">
                 {onWrite ? 'Escríbelo aquí, con el asistente, o sube un archivo: ' : ''}{formatsLabel}. Hasta {MAX_DOC_MB} MB.
               </p>
             </>
           ) : (
-            <p className="mt-4 text-lb-sm font-semibold text-slate-400">Todavía no se ha subido.</p>
+            <p className="mx-auto mt-4 max-w-sm rounded-xl bg-slate-100 px-3.5 py-2.5 text-left text-lb-sm leading-relaxed text-slate-600">
+              <span className="font-black text-slate-800">Todavía no hay documento.</span> Lo escribe{firstWriters.length > 1 ? 'n' : ''} {whoWrites}.
+              {' '}Cuando lo suban{mayComment ? ' podrás leerlo y comentarlo aquí' : ' podrás leerlo aquí'}; por ahora no tienes nada pendiente en esta etapa.
+              {ownStage && <> Tu trabajo está en la etapa {ownStage.n}, {ownStage.label}.</>}
+            </p>
           )}
           {error && <p className="mt-3 text-lb-sm font-semibold text-rose-600">{error}</p>}
         </div>
@@ -266,10 +282,10 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
             <UserRound size={10} /> {row.guest.org || 'Revisión externa'}
           </span>
         )}
-        <span className="text-lb-2xs text-slate-400">{timeAgo(row.createdAt)}</span>
+        <span className="text-lb-2xs text-slate-500">{timeAgo(row.createdAt)}</span>
         <div className="flex-1" />
         {row.canDelete && (
-          <button onClick={() => remove(row)} className="text-slate-300 hover:text-rose-600" aria-label="Borrar comentario">
+          <button onClick={() => remove(row)} className="text-slate-300 hover:text-rose-600" aria-label="Eliminar comentario">
             <Trash2 size={12} />
           </button>
         )}
@@ -341,10 +357,10 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
       {/* Qué documento es y qué se hace con él */}
       <div className="shrink-0 space-y-2 border-b border-slate-200 bg-white px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <DocIcon size={16} className="shrink-0 text-slate-400" />
+          <DocIcon size={16} className="shrink-0 text-slate-500" />
           <div className="min-w-0 flex-1">
             <div className="truncate text-lb-base font-bold text-slate-800" title={doc.fileName}>{doc.fileName}</div>
-            <div className="truncate text-lb-xs text-slate-400">
+            <div className="truncate text-lb-xs text-slate-500">
               {[unitLabel, `${(doc.bytes / 1024 / 1024).toFixed(1)} MB`, `${doc.format === 'online' ? 'escrito en línea' : 'subido'} ${timeAgo(doc.createdAt)}`, doc.createdByName ? `por ${doc.createdByName}` : '']
                 .filter(Boolean).join(' · ')}
             </div>
@@ -398,7 +414,7 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
             </a>
           )}
           {editable && (
-            <button onClick={removeVersion} disabled={busy === 'remove'} className="grid h-8 w-8 place-items-center rounded-lg text-slate-300 hover:bg-rose-50 hover:text-rose-600" aria-label="Borrar esta versión">
+            <button onClick={removeVersion} disabled={busy === 'remove'} className="grid h-8 w-8 place-items-center rounded-lg text-slate-300 hover:bg-rose-50 hover:text-rose-600" aria-label="Eliminar esta versión">
               <Trash2 size={14} />
             </button>
           )}
@@ -406,7 +422,7 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
 
         {mayShare && !archived && (
           <div className={`flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 ${state?.published ? 'border-emerald-200 bg-emerald-50/60' : 'border-slate-200 bg-slate-50'}`}>
-            <Globe size={14} className={state?.published ? 'text-emerald-600' : 'text-slate-400'} />
+            <Globe size={14} className={state?.published ? 'text-emerald-600' : 'text-slate-500'} />
             <label className="inline-flex items-center gap-2 text-lb-sm font-bold text-slate-700">
               <input
                 type="checkbox"
@@ -475,7 +491,7 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
         {maySeeComments && (
           <aside className="flex max-h-[50vh] w-full shrink-0 flex-col border-t border-slate-200 bg-white [overflow-wrap:anywhere] lg:max-h-none lg:w-[360px] lg:border-l lg:border-t-0">
             <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2">
-              <MessageSquare size={14} className="text-slate-400" />
+              <MessageSquare size={14} className="text-slate-500" />
               <span className="text-lb-sm font-bold text-slate-700">Comentarios de la V{doc.version}</span>
               <div className="flex-1" />
               <button
@@ -488,7 +504,7 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
 
             <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
               {shown.length === 0 && carried.length === 0 && verdicts.length === 0 && (
-                <div className="rounded-xl border border-dashed border-slate-300 p-5 text-center text-lb-sm leading-relaxed text-slate-400">
+                <div className="rounded-xl border border-dashed border-slate-300 p-5 text-center text-lb-sm leading-relaxed text-slate-500">
                   {onlyOpen ? 'No queda ningún hilo abierto en esta versión.' : (
                     <>Nadie ha comentado esta versión. Con <b className="text-slate-600">Señalar y comentar</b> se marca el punto exacto del documento.</>
                   )}
@@ -499,7 +515,7 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
                   <div className="flex flex-wrap items-center gap-2">
                     <VerdictBadge verdict={row.verdict!} />
                     <span className="text-lb-xs font-semibold text-slate-700">{row.authorName}{row.guest?.org ? ` · ${row.guest.org}` : ''}</span>
-                    <span className="text-lb-2xs text-slate-400">{timeAgo(row.createdAt)}</span>
+                    <span className="text-lb-2xs text-slate-500">{timeAgo(row.createdAt)}</span>
                   </div>
                   <p className="mt-1.5 whitespace-pre-wrap text-lb-sm leading-relaxed text-slate-600">{row.body}</p>
                 </div>

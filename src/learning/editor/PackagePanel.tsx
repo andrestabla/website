@@ -20,6 +20,7 @@
  * servida con sus retoques aplicados, que es exactamente lo que se publica.
  */
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import { useDialogs } from '../../cotizador/ui/dialogs'
 import {
   Check, ExternalLink, Image as ImageIcon, Loader2, Plus, RotateCcw, Trash2, Upload, X,
   History,
@@ -285,15 +286,17 @@ export function PackagePanel({
     }
   }
 
+  const { confirm, dialogs } = useDialogs()
   const clearPackage = async () => {
     // Quitar el paquete se lleva todas sus versiones entregadas y sus retoques.
-    if (!window.confirm('¿Quitar el paquete?\n\nSe borran la pieza producida, todas sus versiones entregadas (V1, V2…) y los retoques hechos sobre ella. No se puede deshacer.\n\nPara corregirla sin perder el historial, sube una versión nueva.')) return
+    const ok = await confirm('Se eliminan la pieza producida, todas sus versiones entregadas (V1, V2…) y los retoques hechos sobre ella. No se puede deshacer.\n\nPara corregirla sin perder el historial, sube una versión nueva.', { title: '¿Eliminar la pieza producida?', okLabel: 'Eliminar', danger: true })
+    if (!ok) return
     setError('')
-    setUploading('Borrando…')
+    setUploading('Eliminando…')
     try {
       onCleared(await learningApi.importPkg.clear(resourceId))
     } catch (caught: any) {
-      setError(caught?.message || 'No se pudo borrar el paquete')
+      setError(caught?.message || 'No se pudo eliminar el paquete')
     } finally {
       setUploading('')
     }
@@ -303,14 +306,14 @@ export function PackagePanel({
     return (
       <div className="grid h-full place-items-center p-6">
         <div className="max-w-md text-center">
-          <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-slate-100 text-slate-400">
+          <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-slate-100 text-slate-500">
             <Upload size={24} />
           </div>
           <h3 className="text-lb-lg font-black tracking-tight">{emptyTitle}</h3>
           <p className="mt-2 text-lb-base leading-relaxed text-slate-500">{emptyHint}</p>
           <PackageButton uploading={uploading} onPick={upload} accept={aceptados} />
           {error && <p className="mt-3 text-lb-sm font-semibold text-rose-600">{error}</p>}
-          <p className="mt-4 text-lb-xs text-slate-400">
+          <p className="mt-4 text-lb-xs text-slate-500">
             Un SCORM, un sitio comprimido o una página HTML
             {allowMedia ? ', o el archivo si la pieza es un video o un audio' : ''}. Hasta{' '}
             {MAX_PACKAGE_MB} MB.
@@ -333,6 +336,7 @@ export function PackagePanel({
 
   return (
     <div className="grid h-full grid-cols-1 md:grid-cols-[236px_minmax(0,1fr)]">
+      {dialogs}
       <aside className="flex min-h-0 flex-col border-b border-slate-200 bg-slate-50 p-3 md:border-b-0 md:border-r">
         <div className={`mb-1 px-3 ${eyebrowCls}`}>
           {soloSecciones ? `Secciones · ${secciones.length}` : `Páginas · ${pkg.pages.length}`}
@@ -400,7 +404,7 @@ export function PackagePanel({
             <span className="text-slate-500">Retoques</span>
             <b className={packageEditCount(pkg) ? 'text-emerald-600' : ''}>{packageEditCount(pkg)}</b>
           </div>
-          <div className="flex items-center gap-1.5 text-lb-xs text-slate-400">
+          <div className="flex items-center gap-1.5 text-lb-xs text-slate-500">
             {saving === 'saving' ? (
               <>
                 <Loader2 size={11} className="animate-spin" /> Guardando…
@@ -441,7 +445,7 @@ export function PackagePanel({
             disabled={!!uploading}
             className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-lb-xs font-semibold text-slate-500 hover:bg-white hover:text-rose-600 disabled:opacity-50"
           >
-            <Trash2 size={12} /> Quitar el paquete
+            <Trash2 size={12} /> Eliminar la pieza
           </button>
           {error && <p className="text-lb-xs font-semibold text-rose-600">{error}</p>}
         </div>
@@ -456,7 +460,7 @@ export function PackagePanel({
             </span>
           )}
           {counts && (
-            <span className="text-slate-400">
+            <span className="text-slate-500">
               {counts.textos} textos · {counts.imagenes} imágenes ·{' '}
               {counts.propiedades ? `${counts.propiedades} propiedades` : `${counts.bloques} bloques`}
             </span>
@@ -563,7 +567,7 @@ function SeccionRow({
     >
       <span
         className={`w-5 shrink-0 text-right text-lb-2xs font-bold tabular-nums ${
-          active ? 'text-white/70' : 'text-slate-400'
+          active ? 'text-white/70' : 'text-slate-500'
         }`}
       >
         {n}
@@ -637,7 +641,7 @@ function ImageDialog({
         {busy ? <Loader2 size={15} className="animate-spin" /> : <ImageIcon size={15} />}
         {busy || 'Subir una imagen del equipo'}
       </button>
-      <div className="mb-1 text-lb-xs text-slate-400">o pega la dirección de una que ya esté en línea</div>
+      <div className="mb-1 text-lb-xs text-slate-500">o pega la dirección de una que ya esté en línea</div>
       <div className="flex gap-2">
         <input value={url} onChange={(event) => setUrl(event.target.value)} className={fieldCls} placeholder="https://…" />
         <button
@@ -684,7 +688,7 @@ function AddDialog({ onClose, onAdd }: { onClose: () => void; onAdd: (html: stri
           autoFocus
         />
       )}
-      <p className="mb-3 text-lb-xs text-slate-400">
+      <p className="mb-3 text-lb-xs text-slate-500">
         Se inserta como {tipo.label.toLowerCase()} de la propia pieza, así que hereda sus estilos.
       </p>
       <button
@@ -707,7 +711,7 @@ function Overlay({ title, onClose, children }: { title: string; onClose: () => v
           <div className="flex-1" />
           <button
             onClick={onClose}
-            className="grid h-7 w-7 place-items-center rounded text-slate-400 hover:bg-slate-100"
+            className="grid h-7 w-7 place-items-center rounded text-slate-500 hover:bg-slate-100"
             aria-label="Cerrar"
           >
             <X size={15} />
@@ -789,7 +793,7 @@ function NewVersionDialog({
         <div className="flex items-center gap-2">
           <History size={17} className="text-lb-accent-600" />
           <h3 className="flex-1 text-lb-lg font-bold">Subir la V{next}</h3>
-          <button onClick={onClose} disabled={!!uploading} aria-label="Cerrar" className="text-slate-400 hover:text-slate-700"><X size={16} /></button>
+          <button onClick={onClose} disabled={!!uploading} aria-label="Cerrar" className="text-slate-500 hover:text-slate-700"><X size={16} /></button>
         </div>
         <p className="mt-1.5 text-lb-sm leading-relaxed text-slate-500">
           La versión vigente queda guardada con sus archivos, sus retoques y sus comentarios. La V{next} pasa a ser la
@@ -807,8 +811,8 @@ function NewVersionDialog({
           disabled={!!uploading}
           className="mt-4 flex w-full items-center gap-2 rounded-xl border border-dashed border-slate-300 px-3 py-3 text-left text-lb-sm hover:border-lb-accent-400 disabled:opacity-60"
         >
-          <Upload size={15} className="text-slate-400" />
-          <span className={`min-w-0 flex-1 truncate ${file ? 'font-semibold text-slate-700' : 'text-slate-400'}`}>
+          <Upload size={15} className="text-slate-500" />
+          <span className={`min-w-0 flex-1 truncate ${file ? 'font-semibold text-slate-700' : 'text-slate-500'}`}>
             {file ? file.name : pickLabel}
           </span>
         </button>

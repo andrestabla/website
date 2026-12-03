@@ -78,7 +78,7 @@ export function BuilderHeader({
         </div>
         {/* El código de la plataforma sigue aquí, detrás: es el identificador
             del recurso, pero no lo que el cliente busca. */}
-        <div className="truncate text-lb-2xs text-slate-400">
+        <div className="truncate text-lb-2xs text-slate-500">
           <span className="font-mono">{resource.code}</span> · {workspaceName} · {spec.short}
           {resource.course ? ` · ${resource.course}` : ''}
         </div>
@@ -108,7 +108,7 @@ export function BuilderHeader({
         </button>
       )}
       {editable && (
-        <span className="hidden shrink-0 items-center gap-1 text-lb-xs text-slate-400 md:inline-flex" aria-live="polite">
+        <span className="hidden shrink-0 items-center gap-1 text-lb-xs text-slate-500 md:inline-flex" aria-live="polite">
           {saving === 'saving' ? (
             <><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" /> Guardando…</>
           ) : saving === 'saved' ? (
@@ -178,16 +178,16 @@ export function BuilderHeader({
               <div className="fixed inset-0 z-10" onClick={() => setMenuOpen(false)} />
               <div role="menu" className="absolute right-0 top-10 z-20 w-60 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
                 <button role="menuitem" onClick={close(onOpenDelivery)} className={menuItem}>
-                  <Package size={14} className="text-slate-400" /> Entrega y compartir
+                  <Package size={14} className="text-slate-500" /> Entrega y compartir
                 </button>
                 {can(role, 'resource.create') && (
                   <button role="menuitem" onClick={close(onDuplicate)} className={menuItem}>
-                    <CopyPlus size={14} className="text-slate-400" /> Duplicar recurso
+                    <CopyPlus size={14} className="text-slate-500" /> Duplicar recurso
                   </button>
                 )}
                 {can(role, 'resource.publish') && (
                   <button role="menuitem" onClick={close(onArchive)} className={menuItem}>
-                    <Archive size={14} className="text-slate-400" /> {resource.status === 'ARCHIVED' ? 'Reactivar (borrador)' : 'Archivar'}
+                    <Archive size={14} className="text-slate-500" /> {resource.status === 'ARCHIVED' ? 'Reactivar (borrador)' : 'Archivar'}
                   </button>
                 )}
                 {can(role, 'resource.delete') && (

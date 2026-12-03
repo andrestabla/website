@@ -135,7 +135,7 @@ export function LearningLogin({ onSuccess }: { onSuccess: () => void }) {
                 {loading ? 'Validando…' : 'Continuar →'}
               </button>
               <div className="text-center">
-                <button type="button" onClick={goForgot} className="text-lb-sm font-semibold text-slate-400 hover:text-rose-600">
+                <button type="button" onClick={goForgot} className="text-lb-sm font-semibold text-slate-500 hover:text-rose-600">
                   ¿Olvidaste tu contraseña?
                 </button>
               </div>
@@ -157,7 +157,7 @@ export function LearningLogin({ onSuccess }: { onSuccess: () => void }) {
                   {loading ? 'Enviando…' : 'Enviar enlace'}
                 </button>
                 <div className="text-center">
-                  <button type="button" onClick={backToLogin} className="text-lb-sm font-semibold text-slate-400 hover:text-rose-600">
+                  <button type="button" onClick={backToLogin} className="text-lb-sm font-semibold text-slate-500 hover:text-rose-600">
                     Volver
                   </button>
                 </div>
@@ -180,7 +180,7 @@ export function LearningLogin({ onSuccess }: { onSuccess: () => void }) {
                 {loading ? 'Verificando…' : 'Entrar →'}
               </button>
               <div className="text-center">
-                <button type="button" onClick={backToLogin} className="text-lb-sm font-semibold text-slate-400 hover:text-rose-600">
+                <button type="button" onClick={backToLogin} className="text-lb-sm font-semibold text-slate-500 hover:text-rose-600">
                   Volver
                 </button>
               </div>

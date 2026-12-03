@@ -74,7 +74,7 @@ export function WorkspacesGrid() {
         <img src={BRAND_MARK} alt="Algoritmo T" className="h-8 w-8 shrink-0" />
         <div className="leading-tight">
           <div className="text-sm font-black tracking-tight">Learning Builder</div>
-          <div className="text-lb-2xs text-slate-400">Tu trabajo y tus workspaces</div>
+          <div className="text-lb-2xs text-slate-500">Tu trabajo y tus workspaces</div>
         </div>
         <div className="flex-1" />
         {workspaces.some((workspace) => workspace.role !== 'GUEST') && <NewsBell />}
@@ -99,7 +99,7 @@ export function WorkspacesGrid() {
               <div className="text-sm font-semibold text-slate-600">
                 Todavía no perteneces a ningún workspace
               </div>
-              <p className="mt-1 text-lb-sm text-slate-400">
+              <p className="mt-1 text-lb-sm text-slate-500">
                 Pide a un gestor que te agregue al equipo de su workspace.
               </p>
             </div>
@@ -135,7 +135,7 @@ export function WorkspacesGrid() {
                   </div>
 
                   <h3 className="mt-3 text-lb-lg font-bold tracking-tight">{workspace.name}</h3>
-                  <div className="mt-0.5 font-mono text-lb-2xs text-slate-400">{workspace.code}</div>
+                  <div className="mt-0.5 font-mono text-lb-2xs text-slate-500">{workspace.code}</div>
                   <p className="mt-2 text-lb-sm leading-snug text-slate-500">{LB_ROLE_HINT[workspace.role]}</p>
 
                   <div className="mt-3 flex flex-wrap gap-1.5">
@@ -153,7 +153,7 @@ export function WorkspacesGrid() {
                   </div>
 
                   <div className="mt-auto flex items-center justify-between pt-4">
-                    <span className="text-lb-xs text-slate-400">Actualizado {timeAgo(workspace.updatedAt)}</span>
+                    <span className="text-lb-xs text-slate-500">Actualizado {timeAgo(workspace.updatedAt)}</span>
                     <span className="inline-flex items-center gap-1 text-sm font-bold" style={{ color: brand.accent }}>
                       Abrir <ArrowRight size={15} className="transition group-hover:translate-x-0.5" />
                     </span>
@@ -164,7 +164,7 @@ export function WorkspacesGrid() {
 
             {canCreate && (
               <div className="flex flex-col justify-center rounded-2xl border border-dashed border-slate-300 bg-white/60 p-6">
-                <div className="grid h-12 w-12 place-items-center rounded-xl bg-slate-100 text-slate-400"><Plus size={22} /></div>
+                <div className="grid h-12 w-12 place-items-center rounded-xl bg-slate-100 text-slate-500"><Plus size={22} /></div>
                 <h3 className="mt-3 text-lb-lg font-bold tracking-tight text-slate-700">Nuevo workspace</h3>
                 <p className="mt-1 text-lb-sm leading-snug text-slate-500">
                   Quedarás como su gestor y podrás fijar sus directivas y su equipo.
@@ -191,7 +191,7 @@ export function WorkspacesGrid() {
         )}
 
         {workspaces.length > 0 && (
-          <p className="mt-8 inline-flex items-center gap-1.5 text-lb-xs text-slate-400">
+          <p className="mt-8 inline-flex items-center gap-1.5 text-lb-xs text-slate-500">
             <Users size={13} /> Tu rol lo fija el gestor de cada workspace, y puede ser distinto en cada uno.
           </p>
         )}

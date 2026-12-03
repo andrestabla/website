@@ -493,7 +493,7 @@ export function LearningHome() {
           const allDone = LB_STAGE_KEYS.every((stage) => progress[stage] === 'APROBADA' || (stage === 'texto' && !progress.texto))
           return (
             <div className="mt-2 flex items-center gap-1.5 text-lb-2xs">
-              <span className="font-semibold text-slate-400">{allDone ? 'Flujo' : `Etapa ${LB_STAGE_SPECS[key].n}`}</span>
+              <span className="font-semibold text-slate-500">{allDone ? 'Flujo' : `Etapa ${LB_STAGE_SPECS[key].n}`}</span>
               <span className={`rounded-full px-1.5 py-0.5 font-bold ${
                 allDone ? 'bg-emerald-100 text-emerald-800' : status === 'EN_REVISION' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
               }`}>
@@ -520,7 +520,7 @@ export function LearningHome() {
           </div>
         )}
         <div className="mt-auto flex items-center justify-between pt-4">
-          <span className="text-lb-xs text-slate-400">Editado {timeAgo(resource.updatedAt)}</span>
+          <span className="text-lb-xs text-slate-500">Editado {timeAgo(resource.updatedAt)}</span>
           <div className="flex items-center" onClick={(e) => e.stopPropagation()}>
             {resource.shareMode !== 'OFF' && (
               <>
@@ -528,14 +528,14 @@ export function LearningHome() {
                   onClick={() => copyLink(resource)}
                   title={resource.shareMode === 'CODE' ? 'Copiar enlace (pide código)' : 'Copiar enlace público'}
                   aria-label="Copiar enlace"
-                  className="grid h-8 w-8 place-items-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-lb-accent-600"
+                  className="grid h-8 w-8 place-items-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-lb-accent-600"
                 >
                   {copied === resource.id ? <CheckCircle2 size={15} className="text-emerald-600" /> : resource.shareMode === 'CODE' ? <Lock size={15} /> : <Copy size={15} />}
                 </button>
                 <a
                   href={learningApi.publicUrl(resource.publicId)} target="_blank" rel="noreferrer"
                   title="Ver publicado" aria-label="Ver publicado"
-                  className="grid h-8 w-8 place-items-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-lb-accent-600"
+                  className="grid h-8 w-8 place-items-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-lb-accent-600"
                 >
                   <Eye size={15} />
                 </a>
@@ -545,7 +545,7 @@ export function LearningHome() {
               <button
                 onClick={() => renameResource(resource)}
                 title="Renombrar" aria-label="Renombrar"
-                className="grid h-8 w-8 place-items-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-lb-accent-600"
+                className="grid h-8 w-8 place-items-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-lb-accent-600"
               >
                 <Pencil size={14} />
               </button>
@@ -554,7 +554,7 @@ export function LearningHome() {
               <button
                 onClick={() => setMoving({ type: 'resource', id: resource.id, label: resource.title })}
                 title="Mover a otra carpeta" aria-label="Mover a otra carpeta"
-                className="grid h-8 w-8 place-items-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-lb-accent-600"
+                className="grid h-8 w-8 place-items-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-lb-accent-600"
               >
                 <FolderInput size={15} />
               </button>
@@ -563,7 +563,7 @@ export function LearningHome() {
               <button
                 onClick={() => duplicate(resource)}
                 title="Duplicar" aria-label="Duplicar"
-                className="grid h-8 w-8 place-items-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-lb-accent-600"
+                className="grid h-8 w-8 place-items-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-lb-accent-600"
               >
                 <CopyPlus size={15} />
               </button>
@@ -572,13 +572,13 @@ export function LearningHome() {
               <button
                 onClick={() => remove(resource)}
                 title="Mover a la papelera" aria-label="Mover a la papelera"
-                className="grid h-8 w-8 place-items-center rounded-full text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                className="grid h-8 w-8 place-items-center rounded-full text-slate-500 hover:bg-rose-50 hover:text-rose-600"
               >
                 <Trash2 size={15} />
               </button>
             )}
             {!editable && can(role, 'resource.view') && (
-              <span className="px-2 text-lb-2xs text-slate-400">{can(role, 'comment.create') ? 'revisar y comentar' : 'solo lectura'}</span>
+              <span className="px-2 text-lb-2xs text-slate-500">{can(role, 'comment.create') ? 'revisar y comentar' : 'solo lectura'}</span>
             )}
           </div>
         </div>
@@ -620,9 +620,9 @@ export function LearningHome() {
           >
             <div className="min-w-0">
               <div className="truncate text-sm font-black tracking-tight">{current?.name || 'Sin workspace'}</div>
-              <div className="truncate text-lb-2xs text-slate-400">Learning Builder</div>
+              <div className="truncate text-lb-2xs text-slate-500">Learning Builder</div>
             </div>
-            <ChevronDown size={14} className="shrink-0 text-slate-400" />
+            <ChevronDown size={14} className="shrink-0 text-slate-500" />
           </button>
           {switcherOpen && (
             <>
@@ -640,7 +640,7 @@ export function LearningHome() {
                     <span className={`shrink-0 rounded-full border px-2 py-0.5 text-lb-2xs font-bold ${LB_ROLE_STYLE[workspace.role]}`}>
                       {LB_ROLE_LABEL[workspace.role]}
                     </span>
-                    {!workspace.active && <span className="shrink-0 text-lb-2xs text-slate-400">inactivo</span>}
+                    {!workspace.active && <span className="shrink-0 text-lb-2xs text-slate-500">inactivo</span>}
                   </button>
                 ))}
                 {canCreateWorkspace && (
@@ -710,7 +710,7 @@ export function LearningHome() {
           <div className="grid min-h-[50vh] place-items-center rounded-2xl border border-dashed border-slate-300 text-center">
             <div className="max-w-md px-6">
               <div className="text-sm font-semibold text-slate-600">No encontramos este workspace o no perteneces a él</div>
-              <p className="mt-1 text-lb-sm text-slate-400">Revisa el enlace, o pide a su gestor que te agregue al equipo.</p>
+              <p className="mt-1 text-lb-sm text-slate-500">Revisa el enlace, o pide a su gestor que te agregue al equipo.</p>
               <Link to="/ecosistema/learning" className="mt-4 inline-block rounded-lg bg-lb-accent-600 px-3.5 py-2 text-lb-sm font-bold text-white hover:bg-lb-accent-500">
                 Ver mis workspaces
               </Link>
@@ -724,7 +724,7 @@ export function LearningHome() {
               </div>
               {canCreateWorkspace ? (
                 <>
-                  <p className="mt-1 text-lb-sm text-slate-400">
+                  <p className="mt-1 text-lb-sm text-slate-500">
                     Un workspace es un cliente: su equipo, su línea gráfica y su modelo instruccional. Crea el primero
                     y quedarás como su gestor.
                   </p>
@@ -746,7 +746,7 @@ export function LearningHome() {
                   </div>
                 </>
               ) : (
-                <p className="mt-1 text-lb-sm text-slate-400">
+                <p className="mt-1 text-lb-sm text-slate-500">
                   Pide a un gestor que te agregue al equipo de su workspace.
                 </p>
               )}
@@ -767,7 +767,7 @@ export function LearningHome() {
                   <div key={group} className="mt-4">
                     <div className="flex items-baseline gap-2">
                       <h3 className="text-lb-xs font-bold text-slate-700">{LB_KIND_GROUP_LABEL[group]}</h3>
-                      <span className="text-lb-2xs text-slate-400">{LB_KIND_GROUP_HINT[group]}</span>
+                      <span className="text-lb-2xs text-slate-500">{LB_KIND_GROUP_HINT[group]}</span>
                     </div>
                     <div className="mt-2 grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
                       {LB_RESOURCE_KINDS.filter((kind) => kindSpec(kind).group === group).map((kind) => {
@@ -791,7 +791,7 @@ export function LearningHome() {
                             </div>
                             <div className="mt-2 text-lb-sm font-bold leading-tight">{spec.short}</div>
                             {!spec.available && (
-                              <div className="mt-0.5 text-lb-2xs text-slate-400">{spec.draftable ? 'Sin editor propio aún' : 'En preparación'}</div>
+                              <div className="mt-0.5 text-lb-2xs text-slate-500">{spec.draftable ? 'Sin editor propio aún' : 'En preparación'}</div>
                             )}
                           </button>
                         )
@@ -852,7 +852,7 @@ export function LearningHome() {
 
             <div className="mb-4 flex flex-wrap items-center gap-2">
               <div className="relative min-w-[220px] flex-1">
-                <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
                 <input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
@@ -939,7 +939,7 @@ export function LearningHome() {
                 </button>
                 {can(role, 'workspace.manage') && !here && (
                   <button onClick={renameWorkspace} title="Renombrar workspace" aria-label="Renombrar workspace"
-                    className="grid h-7 w-7 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-lb-accent-600">
+                    className="grid h-7 w-7 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-lb-accent-600">
                     <Pencil size={13} />
                   </button>
                 )}
@@ -956,7 +956,7 @@ export function LearningHome() {
                       }`}
                     >
                       {folderSpec(folder.type).type !== 'CARPETA' && (
-                        <span className="shrink-0 text-slate-400"><FolderTypeIcon type={folder.type} size={13} /></span>
+                        <span className="shrink-0 text-slate-500"><FolderTypeIcon type={folder.type} size={13} /></span>
                       )}
                       <span className="truncate">{folder.name}</span>
                     </button>
@@ -1002,7 +1002,7 @@ export function LearningHome() {
                 <section className="mb-5 flex flex-wrap items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
                   <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl border ${spec.tone}`}><FolderTypeIcon type={currentFolder.type} size={20} /></span>
                   <div className="min-w-0 flex-1">
-                    <div className="text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-400">{spec.label} · Planeación pedagógica</div>
+                    <div className="text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-500">{spec.label} · Planeación pedagógica</div>
                     <div className="mt-0.5 text-lb-sm text-slate-600">
                       {filled === 0
                         ? 'Opcional. Define resultados de aprendizaje, metodología y referentes: de aquí parten los recursos y actividades del ' + spec.label.toLowerCase() + ', y la IA la usa como contexto.'
@@ -1040,7 +1040,7 @@ export function LearningHome() {
                 <div className="grid min-h-[30vh] place-items-center rounded-2xl border border-dashed border-slate-300 text-center">
                   <div>
                     <div className="text-sm font-semibold text-slate-600">Nada coincide con el filtro</div>
-                    <div className="mt-1 text-lb-sm text-slate-400">Se buscó en todas las carpetas. Ajusta la búsqueda.</div>
+                    <div className="mt-1 text-lb-sm text-slate-500">Se buscó en todas las carpetas. Ajusta la búsqueda.</div>
                   </div>
                 </div>
               ) : (
@@ -1062,7 +1062,7 @@ export function LearningHome() {
                   <div className="text-sm font-semibold text-slate-600">
                     {libraryLoading ? 'Cargando la biblioteca…' : here ? 'Esta carpeta está vacía' : resources.length ? 'No hay nada en la raíz' : 'La biblioteca está vacía'}
                   </div>
-                  <div className="mt-1 text-lb-sm text-slate-400">
+                  <div className="mt-1 text-lb-sm text-slate-500">
                     {libraryLoading ? '' : manageFolders
                       ? 'Crea una subcarpeta, crea un recurso aquí o arrastra recursos hasta esta carpeta.'
                       : can(role, 'resource.create')
@@ -1118,15 +1118,15 @@ export function LearningHome() {
                             // cortaban el nombre a una docena de letras.
                             <span className="absolute right-1.5 top-1.5 flex items-center rounded-full bg-white/95 opacity-0 shadow-sm ring-1 ring-slate-200 transition group-hover:opacity-100 focus-within:opacity-100" onClick={(e) => e.stopPropagation()}>
                               <button onClick={() => editFolder(folder)} title="Editar" aria-label={`Editar ${folder.name}`}
-                                className="grid h-7 w-7 place-items-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-lb-accent-600">
+                                className="grid h-7 w-7 place-items-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-lb-accent-600">
                                 <Pencil size={13} />
                               </button>
                               <button onClick={() => setMoving({ type: 'folder', id: folder.id, label: folder.name })} title="Mover" aria-label={`Mover ${folder.name}`}
-                                className="grid h-7 w-7 place-items-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-lb-accent-600">
+                                className="grid h-7 w-7 place-items-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-lb-accent-600">
                                 <FolderInput size={13} />
                               </button>
                               <button onClick={() => deleteFolder(folder)} title="Eliminar" aria-label={`Eliminar ${folder.name}`}
-                                className="grid h-7 w-7 place-items-center rounded-full text-slate-400 hover:bg-rose-50 hover:text-rose-600">
+                                className="grid h-7 w-7 place-items-center rounded-full text-slate-500 hover:bg-rose-50 hover:text-rose-600">
                                 <Trash2 size={13} />
                               </button>
                             </span>
@@ -1142,7 +1142,7 @@ export function LearningHome() {
                   </div>
                 )}
                 {manageFolders && subfolders.length > 0 && resourcesHere.length === 0 && (
-                  <p className="text-lb-sm text-slate-400">Arrastra un recurso sobre una carpeta para moverlo, o usa el botón de mover de su tarjeta.</p>
+                  <p className="text-lb-sm text-slate-500">Arrastra un recurso sobre una carpeta para moverlo, o usa el botón de mover de su tarjeta.</p>
                 )}
               </>
             )}
@@ -1153,7 +1153,7 @@ export function LearningHome() {
             {/* Lo que este workspace todavía no puede producir, dicho sin rodeos. */}
             {can(role, 'resource.create') && LB_RESOURCE_KINDS.some((kind) => !canCreateKind(kindSpec(kind))) && (
               <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-4">
-                <div className="flex items-center gap-2 text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-400">
+                <div className="flex items-center gap-2 text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-500">
                   <AlertTriangle size={13} /> En preparación
                 </div>
                 <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -1265,8 +1265,8 @@ function MoveDialog({
       >
         {id ? <span className="flex-none text-lb-accent-500"><FolderTypeIcon type={type} size={15} /></span> : <Home size={15} className="flex-none text-slate-500" />}
         <span className="min-w-0 flex-1 truncate">{label}</span>
-        {here === id && <span className="flex-none text-lb-2xs text-slate-400">aquí está</span>}
-        {reason && <span className="max-w-[45%] flex-none truncate text-lb-2xs text-slate-400">{reason}</span>}
+        {here === id && <span className="flex-none text-lb-2xs text-slate-500">aquí está</span>}
+        {reason && <span className="max-w-[45%] flex-none truncate text-lb-2xs text-slate-500">{reason}</span>}
       </button>
     )
   }
@@ -1277,12 +1277,12 @@ function MoveDialog({
         <div className="flex items-center gap-2 border-b border-slate-100 px-5 py-4">
           <FolderInput size={17} className="text-lb-accent-600" />
           <h2 className="min-w-0 flex-1 truncate text-lb-lg font-bold">{title}</h2>
-          <button onClick={onClose} aria-label="Cerrar" className="text-slate-400 hover:text-slate-700"><X size={16} /></button>
+          <button onClick={onClose} aria-label="Cerrar" className="text-slate-500 hover:text-slate-700"><X size={16} /></button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-2">
           {option(`${rootLabel} (raíz)`, null, 0, false)}
           {rows.map(({ folder, depth, blocked }) => option(folder.name, folder.id, depth, blocked, folder.type))}
-          {rows.length === 0 && <p className="px-3 py-2 text-lb-sm text-slate-400">Todavía no hay carpetas. Créalas con «Nueva carpeta».</p>}
+          {rows.length === 0 && <p className="px-3 py-2 text-lb-sm text-slate-500">Todavía no hay carpetas. Créalas con «Nueva carpeta».</p>}
         </div>
       </div>
     </div>
@@ -1333,7 +1333,7 @@ function TrashView({
 
   const purge = async (row: TrashRow) => {
     const ok = await confirm(
-      `¿Eliminar «${row.title}» definitivamente?\n\nSe borran su guion, sus versiones, sus comentarios, sus insumos y sus archivos. No se puede deshacer.`,
+      `¿Eliminar «${row.title}» definitivamente?\n\nSe eliminan su guion, sus versiones, sus comentarios, sus insumos y sus archivos. No se puede deshacer.`,
       { title: 'Eliminar definitivamente', okLabel: 'Eliminar', danger: true }
     )
     if (ok) await act(row.id, () => learningApi.resources.purge(row.id), `«${row.title}» se eliminó definitivamente.`)
@@ -1381,7 +1381,7 @@ function TrashView({
       {notice && <div className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-lb-sm text-emerald-800">{notice}</div>}
 
       {rows === null ? (
-        <div className="grid min-h-[20vh] place-items-center"><Loader2 className="animate-spin text-slate-400" /></div>
+        <div className="grid min-h-[20vh] place-items-center"><Loader2 className="animate-spin text-slate-500" /></div>
       ) : rows.length === 0 ? (
         <div className="grid min-h-[30vh] place-items-center rounded-2xl border border-dashed border-slate-300 text-center">
           <div className="text-sm font-semibold text-slate-500">La papelera está vacía</div>
@@ -1416,7 +1416,7 @@ function TrashView({
                 disabled={!!busy}
                 title="Eliminar definitivamente"
                 aria-label={`Eliminar definitivamente ${row.title}`}
-                className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
               >
                 <Trash2 size={14} />
               </button>

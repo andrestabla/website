@@ -50,7 +50,7 @@ export function IconButton({
       type="button"
       aria-label={label}
       title={label}
-      className={`grid shrink-0 place-items-center rounded-full text-slate-400 transition disabled:opacity-40 ${box} ${hover} ${className}`}
+      className={`grid shrink-0 place-items-center rounded-full text-slate-500 transition disabled:opacity-40 ${box} ${hover} ${className}`}
       {...rest}
     >
       <Icon size={size === 'xs' ? 14 : 15} />
@@ -81,7 +81,7 @@ export function Count({ value, tone = 'warning', onAccent }: { value: number; to
 // ── Aviso ────────────────────────────────────────────────────────────────────
 
 const NOTICE_TONE: Record<Tone, { box: string; icon: string; Icon: LucideIcon }> = {
-  neutral: { box: 'border-slate-200 bg-slate-50 text-slate-700', icon: 'text-slate-400', Icon: Info },
+  neutral: { box: 'border-slate-200 bg-slate-50 text-slate-700', icon: 'text-slate-500', Icon: Info },
   accent: { box: 'border-lb-accent-100 bg-lb-accent-50/60 text-lb-accent-900', icon: 'text-lb-accent-500', Icon: Info },
   info: { box: 'border-sky-200 bg-sky-50 text-sky-900', icon: 'text-sky-500', Icon: Info },
   success: { box: 'border-emerald-200 bg-emerald-50 text-emerald-900', icon: 'text-emerald-600', Icon: CheckCircle2 },
@@ -201,7 +201,7 @@ export function EmptyState({ icon: Icon, title, children, action, className = ''
     <div className={`grid place-items-center rounded-2xl border border-dashed border-slate-300 bg-white/50 px-6 py-12 text-center ${className}`}>
       <div className="max-w-md">
         {Icon && (
-          <div className="mx-auto mb-3 grid h-11 w-11 place-items-center rounded-xl bg-slate-100 text-slate-400">
+          <div className="mx-auto mb-3 grid h-11 w-11 place-items-center rounded-xl bg-slate-100 text-slate-500">
             <Icon size={20} />
           </div>
         )}

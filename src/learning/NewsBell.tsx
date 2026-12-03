@@ -88,7 +88,7 @@ export function NewsBell() {
         >
           <div className="flex items-baseline gap-2 border-b border-slate-100 px-4 py-2.5">
             <h2 className="text-lb-sm font-bold text-slate-800">Novedades</h2>
-            <span className="text-lb-2xs text-slate-400">Lo que hicieron otros en los últimos 14 días</span>
+            <span className="text-lb-2xs text-slate-500">Lo que hicieron otros en los últimos 14 días</span>
           </div>
           {!loaded ? (
             <div className="h-24 animate-pulse bg-slate-50" role="status" aria-label="Cargando novedades" />
@@ -116,7 +116,7 @@ export function NewsBell() {
                           <span className="font-bold text-slate-900">{actorOf(event)}</span> {event.text}
                         </span>
                         {event.quote && <span className="mt-0.5 block truncate text-lb-2xs text-slate-500">«{event.quote}»</span>}
-                        <span className="mt-0.5 block truncate text-lb-2xs text-slate-400">
+                        <span className="mt-0.5 block truncate text-lb-2xs text-slate-500">
                           {event.resourceTitle}
                           {event.stage ? ` · ${LB_STAGE_SPECS[event.stage].label}` : ''} · {timeAgo(event.at)}
                         </span>

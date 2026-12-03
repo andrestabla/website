@@ -92,20 +92,20 @@ export function RouteEditor({
                 }`}>{index + 1}</span>
                 <span className="truncate">{row.title}</span>
                 {errors > 0 && <AlertTriangle size={13} className={selected === row.id ? 'text-amber-200' : 'text-amber-500'} />}
-                <span className={`ml-auto shrink-0 text-lb-2xs ${selected === row.id ? 'text-white/70' : 'text-slate-400'}`}>
+                <span className={`ml-auto shrink-0 text-lb-2xs ${selected === row.id ? 'text-white/70' : 'text-slate-500'}`}>
                   {moduleHours} h
                 </span>
               </button>
               <div className="flex shrink-0 opacity-0 transition group-hover:opacity-100">
-                <button onClick={() => setModules(move(content.modules, index, index - 1))} className="grid h-6 w-5 place-items-center text-slate-400 hover:text-slate-700" aria-label="Subir"><ChevronUp size={13} /></button>
-                <button onClick={() => setModules(move(content.modules, index, index + 1))} className="grid h-6 w-5 place-items-center text-slate-400 hover:text-slate-700" aria-label="Bajar"><ChevronDown size={13} /></button>
+                <button onClick={() => setModules(move(content.modules, index, index - 1))} className="grid h-6 w-5 place-items-center text-slate-500 hover:text-slate-700" aria-label="Subir"><ChevronUp size={13} /></button>
+                <button onClick={() => setModules(move(content.modules, index, index + 1))} className="grid h-6 w-5 place-items-center text-slate-500 hover:text-slate-700" aria-label="Bajar"><ChevronDown size={13} /></button>
                 <button
                   onClick={() => {
                     const rest = content.modules.filter((candidate) => candidate.id !== row.id)
                     setModules(rest)
                     setSelected(rest[0]?.id || 'cover')
                   }}
-                  className="grid h-6 w-5 place-items-center text-slate-400 hover:text-rose-600"
+                  className="grid h-6 w-5 place-items-center text-slate-500 hover:text-rose-600"
                   aria-label="Eliminar"
                 ><Trash2 size={12} /></button>
               </div>
@@ -132,7 +132,7 @@ export function RouteEditor({
         {selected === 'cover' ? (
           <CoursePanel content={content} directives={directives} onChange={onChange} />
         ) : !item ? (
-          <div className="grid h-40 place-items-center text-lb-sm text-slate-400">Elige un módulo.</div>
+          <div className="grid h-40 place-items-center text-lb-sm text-slate-500">Elige un módulo.</div>
         ) : (
           <ModulePanel
             item={item}
@@ -271,7 +271,7 @@ function ModulePanel({
       </label>
 
       <div className="flex items-center gap-2 border-t border-slate-200 pt-4">
-        <Layers size={14} className="text-slate-400" />
+        <Layers size={14} className="text-slate-500" />
         <span className={eyebrowCls}>Actividades</span>
         <div className="flex-1" />
         <span className="text-lb-xs font-bold text-slate-600">{moduleHours} h en total</span>
@@ -306,7 +306,7 @@ function ModulePanel({
                   className="w-14 rounded-md border border-slate-200 px-1.5 py-0.5 text-lb-sm"
                   aria-label="Horas"
                 />
-                <span className="text-lb-xs text-slate-400">h</span>
+                <span className="text-lb-xs text-slate-500">h</span>
               </div>
 
               <div className="flex-1" />
@@ -319,8 +319,8 @@ function ModulePanel({
                   }`}
                 ><MessageSquare size={11} /> {counts.total}</button>
               )}
-              <button onClick={() => setActivities(move(item.activities, index, index - 1))} className="grid h-7 w-7 place-items-center rounded text-slate-400 hover:bg-slate-100" aria-label="Subir"><ChevronUp size={14} /></button>
-              <button onClick={() => setActivities(move(item.activities, index, index + 1))} className="grid h-7 w-7 place-items-center rounded text-slate-400 hover:bg-slate-100" aria-label="Bajar"><ChevronDown size={14} /></button>
+              <button onClick={() => setActivities(move(item.activities, index, index - 1))} className="grid h-7 w-7 place-items-center rounded text-slate-500 hover:bg-slate-100" aria-label="Subir"><ChevronUp size={14} /></button>
+              <button onClick={() => setActivities(move(item.activities, index, index + 1))} className="grid h-7 w-7 place-items-center rounded text-slate-500 hover:bg-slate-100" aria-label="Bajar"><ChevronDown size={14} /></button>
               <button
                 onClick={() => {
                   const copy: LbActivity = { ...structuredClone(activity), id: newLbId('a') }
@@ -328,11 +328,11 @@ function ModulePanel({
                   next.splice(index + 1, 0, copy)
                   setActivities(next)
                 }}
-                className="grid h-7 w-7 place-items-center rounded text-slate-400 hover:bg-slate-100" aria-label="Duplicar"
+                className="grid h-7 w-7 place-items-center rounded text-slate-500 hover:bg-slate-100" aria-label="Duplicar"
               ><Copy size={14} /></button>
               <button
                 onClick={() => setActivities(item.activities.filter((row) => row.id !== activity.id))}
-                className="grid h-7 w-7 place-items-center rounded text-slate-400 hover:bg-rose-50 hover:text-rose-600" aria-label="Eliminar"
+                className="grid h-7 w-7 place-items-center rounded text-slate-500 hover:bg-rose-50 hover:text-rose-600" aria-label="Eliminar"
               ><Trash2 size={14} /></button>
             </div>
 

@@ -38,7 +38,7 @@ function Card({ icon, title, action, children }: { icon: ReactNode; title: strin
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-4">
       <div className="flex items-center gap-2 text-lb-base font-bold">
-        <span className="text-slate-400">{icon}</span> {title}
+        <span className="text-slate-500">{icon}</span> {title}
         {action && <><div className="flex-1" />{action}</>}
       </div>
       {children}
@@ -290,7 +290,7 @@ export function DeliveryView({
                     </div>
                   )}
 
-                  <p className="text-lb-xs text-slate-400">Lleva {resource.views} lectura(s).</p>
+                  <p className="text-lb-xs text-slate-500">Lleva {resource.views} lectura(s).</p>
                 </div>
               )}
             </>
@@ -318,7 +318,7 @@ export function DeliveryView({
             {versions.map((version) => (
               <li key={version.id} className="flex items-center gap-3 py-2 text-lb-sm">
                 <span className="flex-1 truncate text-slate-600">{version.label || VERSION_REASON[version.reason] || version.reason}</span>
-                <span className="shrink-0 text-lb-xs text-slate-400">{timeAgo(version.createdAt)}</span>
+                <span className="shrink-0 text-lb-xs text-slate-500">{timeAgo(version.createdAt)}</span>
                 {onRestore && <Button size="xs" onClick={() => onRestore(version.id)}>Restaurar</Button>}
               </li>
             ))}

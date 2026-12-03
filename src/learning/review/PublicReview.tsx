@@ -19,6 +19,7 @@ import {
 import { LB_THREAD_STATES, LB_THREAD_STATE_LABEL, describeTarget, threadState, type LbReviewTarget, type LbThreadState } from '../lib/review'
 import { timeAgo } from '../lib/api'
 import { VerdictBadge } from '../CommentBits'
+import { useDialogs } from '../../cotizador/ui/dialogs'
 
 type Reviewer = { name: string; email: string; org: string }
 
@@ -104,7 +105,7 @@ export default function PublicReview() {
   }, [info])
 
   if (loading) {
-    return <div className="grid min-h-screen place-items-center bg-slate-100"><Loader2 className="animate-spin text-slate-400" /></div>
+    return <div className="grid min-h-screen place-items-center bg-slate-100"><Loader2 className="animate-spin text-slate-500" /></div>
   }
   if (fatal || !info) {
     return (
@@ -160,7 +161,7 @@ function Identify({ token, info, onDone }: { token: string; info: Info; onDone: 
           <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" className={field} />
         </label>
         <label className="mt-3 block text-lb-sm font-semibold text-slate-700">
-          Organización o rol <span className="font-normal text-slate-400">(opcional)</span>
+          Organización o rol <span className="font-normal text-slate-500">(opcional)</span>
           <input value={org} onChange={(e) => setOrg(e.target.value)} autoComplete="organization" placeholder="p. ej. Unicafam · Docente par" className={field} />
         </label>
 
@@ -393,8 +394,10 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
     setEditing(null)
   })
 
-  const remove = (row: ReviewComment) => {
-    if (!window.confirm(row.parentId ? '¿Borrar esta respuesta?' : '¿Borrar este comentario y sus respuestas?')) return
+  const { confirm, dialogs } = useDialogs()
+  const remove = async (row: ReviewComment) => {
+    const ok = await confirm(row.parentId ? '¿Eliminar esta respuesta?' : '¿Eliminar este comentario y sus respuestas?', { okLabel: 'Eliminar', danger: true })
+    if (!ok) return
     void run(row.id, () => call(token, 'delete', { commentId: row.id }))
   }
 
@@ -425,16 +428,16 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
         <span className="text-lb-sm font-bold text-slate-800">{row.authorName}</span>
         {row.authorOrg && (
-          <span className={`text-lb-2xs ${row.fromTeam ? 'font-semibold text-lb-accent-600' : 'text-slate-400'}`}>{row.authorOrg}</span>
+          <span className={`text-lb-2xs ${row.fromTeam ? 'font-semibold text-lb-accent-600' : 'text-slate-500'}`}>{row.authorOrg}</span>
         )}
-        <span className="text-lb-2xs text-slate-400">{timeAgo(row.createdAt)}</span>
+        <span className="text-lb-2xs text-slate-500">{timeAgo(row.createdAt)}</span>
         <div className="flex-1" />
         {row.mine && editing?.id !== row.id && (
           <>
             <button onClick={() => setEditing({ id: row.id, body: row.body })} className="grid h-7 w-7 place-items-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-800" aria-label="Editar mi comentario" title="Editar">
               <Pencil size={13} />
             </button>
-            <button onClick={() => remove(row)} className="grid h-7 w-7 place-items-center rounded-md text-slate-500 hover:bg-rose-50 hover:text-rose-600" aria-label="Borrar mi comentario" title="Borrar">
+            <button onClick={() => remove(row)} className="grid h-7 w-7 place-items-center rounded-md text-slate-500 hover:bg-rose-50 hover:text-rose-600" aria-label="Eliminar mi comentario" title="Eliminar">
               <Trash2 size={13} />
             </button>
           </>
@@ -461,6 +464,7 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
 
   return (
     <div className="flex h-[100dvh] flex-col bg-slate-100">
+      {dialogs}
       <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-200 bg-white px-4 py-2.5">
         <div className="min-w-0 flex-1">
           <div className="text-lb-2xs font-black uppercase tracking-[0.16em] text-lb-accent-600">Revisión{info.stageLabel ? ` · ${info.stageLabel}` : ''} · {info.workspaceName}</div>
@@ -575,7 +579,7 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
               ))}
             </div>
             <label className="mt-3 block text-lb-xs font-semibold text-slate-600">
-              Nota para el equipo <span className="font-normal text-slate-400">(opcional)</span>
+              Nota para el equipo <span className="font-normal text-slate-500">(opcional)</span>
               <textarea value={finishing.note} onChange={(event) => setFinishing({ ...finishing, note: event.target.value })} rows={3} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-lb-sm" />
             </label>
             {finishing.verdict === 'APPROVED' && openCount > 0 && (
@@ -629,7 +633,7 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
                   >
                     {busy === 'new' ? <Loader2 size={13} className="animate-spin" /> : null} Publicar comentario
                   </button>
-                  <span className="text-lb-2xs text-slate-400">⌘/Ctrl + Enter</span>
+                  <span className="text-lb-2xs text-slate-500">⌘/Ctrl + Enter</span>
                 </div>
               </div>
             )}
@@ -702,12 +706,12 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
 
             <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overflow-x-hidden p-3">
               {visibleRoots.length === 0 && !pick && !!(stateFilter || listVersion) && (
-                <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-lb-sm text-slate-400">
+                <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-lb-sm text-slate-500">
                   Ningún hilo coincide con el filtro.
                 </div>
               )}
               {visibleRoots.length === 0 && !pick && !stateFilter && !listVersion && (
-                <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-lb-sm leading-relaxed text-slate-400">
+                <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-lb-sm leading-relaxed text-slate-500">
                   Aún no hay comentarios. Pulsa <b className="text-slate-600">Señalar para comentar</b> y toca lo que quieras
                   revisar. El equipo responde en cada hilo y lo marca como atendido; cuando responda, te escribiremos al correo que dejaste.
                 </div>
@@ -718,7 +722,7 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
                     <VerdictBadge verdict={row.verdict!} />
                     {versions.list.length > 0 && <span className="rounded bg-white px-1 py-px text-lb-2xs font-bold text-slate-500">V{row.version ?? 1}</span>}
                     <span className="text-lb-xs font-semibold text-slate-700">{row.authorName}</span>
-                    <span className="text-lb-2xs text-slate-400">{timeAgo(row.createdAt)}</span>
+                    <span className="text-lb-2xs text-slate-500">{timeAgo(row.createdAt)}</span>
                   </div>
                   <p className="mt-1.5 whitespace-pre-wrap text-lb-sm leading-relaxed text-slate-600">{row.body}</p>
                 </div>

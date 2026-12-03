@@ -51,14 +51,14 @@ function ListField({ value, onChange, item, readOnly }: { value: string[]; onCha
   if (readOnly) {
     return value.length
       ? <ol className="list-decimal space-y-1 pl-5 text-lb-sm text-slate-700 marker:text-slate-400">{value.map((row, index) => <li key={index}>{row}</li>)}</ol>
-      : <p className="text-lb-sm text-slate-400">Sin definir.</p>
+      : <p className="text-lb-sm text-slate-500">Sin definir.</p>
   }
   const set = (index: number, next: string) => onChange(value.map((row, at) => (at === index ? next : row)))
   return (
     <div className="space-y-1.5">
       {value.map((row, index) => (
         <div key={index} className="group flex items-start gap-1.5">
-          <span className="mt-2 w-5 shrink-0 text-right text-lb-2xs font-bold text-slate-400">{index + 1}</span>
+          <span className="mt-2 w-5 shrink-0 text-right text-lb-2xs font-bold text-slate-500">{index + 1}</span>
           <textarea
             ref={(node) => { refs.current[index] = node }}
             value={row}
@@ -88,9 +88,9 @@ function FieldValue({ spec, value }: { spec: LbPlanningFieldSpec; value: LbPlann
   if (Array.isArray(value)) {
     return value.length
       ? <ul className="list-disc space-y-0.5 pl-4 text-lb-sm marker:text-slate-300">{value.map((row, index) => <li key={index}>{row}</li>)}</ul>
-      : <span className="text-lb-sm text-slate-400">Vacío</span>
+      : <span className="text-lb-sm text-slate-500">Vacío</span>
   }
-  if (value === null || value === '') return <span className="text-lb-sm text-slate-400">Vacío</span>
+  if (value === null || value === '') return <span className="text-lb-sm text-slate-500">Vacío</span>
   return <p className={`text-lb-sm ${spec.kind === 'text' ? 'whitespace-pre-line' : ''}`}>{String(value)}</p>
 }
 
@@ -128,7 +128,7 @@ function PlanningField({ spec, value, onChange, readOnly, highlight }: {
   return (
     <div className={`rounded-xl p-3 transition ${highlight ? 'bg-emerald-50 ring-1 ring-emerald-200' : ''}`}>
       <label htmlFor={spec.kind === 'list' ? undefined : id} className={labelCls}>{spec.label}</label>
-      {!readOnly && <p className="-mt-0.5 mb-2 text-lb-xs text-slate-400">{spec.hint}</p>}
+      {!readOnly && <p className="-mt-0.5 mb-2 text-lb-xs text-slate-500">{spec.hint}</p>}
       {control}
     </div>
   )
@@ -324,9 +324,9 @@ export function PlanningPanel({ folder, workspaceName, canEdit, onClose, onSaved
                       <ul className="mb-2 space-y-1.5">
                         {sources.map((source) => (
                           <li key={source.id} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white py-1 pl-2.5 pr-1 text-lb-sm">
-                            <FileText size={13} className="shrink-0 text-slate-400" />
+                            <FileText size={13} className="shrink-0 text-slate-500" />
                             <span className="min-w-0 flex-1 truncate" title={source.name}>{source.name}</span>
-                            <span className="shrink-0 text-lb-2xs text-slate-400">{Math.round(source.chars / 1000)}k{source.truncated ? ' · recortado' : ''}</span>
+                            <span className="shrink-0 text-lb-2xs text-slate-500">{Math.round(source.chars / 1000)}k{source.truncated ? ' · recortado' : ''}</span>
                             <IconButton icon={Trash2} label="Quitar archivo" tone="danger" size="xs" onClick={() => void removeSource(source)} />
                           </li>
                         ))}
@@ -402,7 +402,7 @@ export function PlanningPanel({ folder, workspaceName, canEdit, onClose, onSaved
                           <div className={`mt-2 grid gap-3 ${fieldFilled(data, key) ? 'sm:grid-cols-2' : ''}`}>
                             {fieldFilled(data, key) && (
                               <div className="min-w-0 text-slate-500">
-                                <div className="mb-1 text-lb-2xs font-bold uppercase tracking-wider text-slate-400">Ahora</div>
+                                <div className="mb-1 text-lb-2xs font-bold uppercase tracking-wider text-slate-500">Ahora</div>
                                 <FieldValue spec={fieldSpec} value={data[key]} />
                               </div>
                             )}
@@ -438,10 +438,10 @@ export function PlanningPanel({ folder, workspaceName, canEdit, onClose, onSaved
                     >
                       <span className={`grid h-7 w-7 place-items-center rounded-lg border ${rowSpec.tone}`}><FolderTypeIcon type={row.type} size={14} /></span>
                       <span className="min-w-0 flex-1">
-                        <span className="block text-lb-2xs font-bold uppercase tracking-wider text-slate-400">Planeación del {rowSpec.label.toLowerCase()}</span>
+                        <span className="block text-lb-2xs font-bold uppercase tracking-wider text-slate-500">Planeación del {rowSpec.label.toLowerCase()}</span>
                         <span className="block truncate text-lb-sm font-bold text-slate-700">{row.name}</span>
                       </span>
-                      <ChevronDown size={16} className={`text-slate-400 transition ${open ? 'rotate-180' : ''}`} />
+                      <ChevronDown size={16} className={`text-slate-500 transition ${open ? 'rotate-180' : ''}`} />
                     </button>
                     {open && (
                       <dl className="space-y-3 border-t border-slate-100 px-4 py-3">
