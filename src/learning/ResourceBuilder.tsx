@@ -598,7 +598,9 @@ export function ResourceBuilder() {
       setProposal(payload.content)
       // Qué trae, dicho en las unidades de su formato: pantallas y bloques, planos, intervenciones…
       const stats = contentStats(resource?.kind || 'OVA', payload.content)
-      const [first, second] = LB_STAT_LABELS[familyOf(resource?.kind || 'OVA')]
+      const [unit, second] = LB_STAT_LABELS[familyOf(resource?.kind || 'OVA')]
+      // Un OVA por lecciones no tiene «pantallas»: se le llama como lo ve quien edita.
+      const first = unit === 'pantallas' && (payload.content as any)?.layout !== 'slides' ? 'lecciones' : unit
       setAiLog((prev) => [...prev, {
         role: 'assistant',
         text: `Propuesta lista: ${stats.screens} ${first}${second ? ` y ${stats.pieces} ${second}` : ''}. Revísala y decide si la aplicas.`,
@@ -988,6 +990,8 @@ export function ResourceBuilder() {
                     kindLabel={spec.label}
                     canAi={can(role, 'ai.use')}
                     guard={writerGuard}
+                    layout={resource.kind === 'OVA' && stageSpec.doc === 'GUION' ? ((content as any)?.layout === 'slides' ? 'slides' : 'rise') : undefined}
+                    onLayout={(next) => onContentChange({ ...(content as any), layout: next === 'slides' ? 'slides' : undefined })}
                     onSaved={(payload) => { setStages(payload); setTab(tab === 'texto-escribir' ? 'texto' : 'documento') }}
                   />
                 )

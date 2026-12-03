@@ -12,6 +12,7 @@
  * SCORM 1.2, de modo que el campus lo trata igual que a un paquete de Rise.
  */
 import { createZip, type ZipEntry } from './lb-zip.js'
+import { swapMedia, type LbExportMedia } from './lb-export-media.js'
 import { escapeHtml, type LbRenderMeta } from '../../src/learning/lib/render-ova.js'
 import { renderResourceHtml } from './lb-render-any.js'
 import { screenTitles, type LbResourceContent } from '../../src/learning/lib/content.js'
@@ -135,16 +136,19 @@ export function buildScormPackage(options: {
   directives: LbDirectives
   publicId: string
   kind: string
+  /** Imágenes del recurso que viajan dentro del paquete en vez de pedirse en línea. */
+  media?: LbExportMedia[]
 }): { buffer: Buffer; fileName: string } {
-  const { meta, content, directives, publicId, kind } = options
+  const { meta, content, directives, publicId, kind, media = [] } = options
   const title = content.cover?.title || meta.title
   const identifier = scormIdentifier(directives.exports.scormPrefix, title, publicId)
 
-  const index = renderResourceHtml({ kind, meta, content, directives, mode: 'scorm' })
+  const index = swapMedia(renderResourceHtml({ kind, meta, content, directives, mode: 'scorm' }), media, (item) => item.path)
   const entries: ZipEntry[] = [
     { path: 'imsmanifest.xml', data: manifest({ identifier, title, lessons: screenTitles(kind, content) }) },
     { path: 'index.html', data: index },
     { path: 'scorm-api.js', data: SCORM_API_JS },
+    ...media.map((item) => ({ path: item.path, data: item.data })),
   ]
 
   return {

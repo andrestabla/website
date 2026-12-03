@@ -46,6 +46,15 @@ type VercelResponse = any
 
 const MAX_PARTS = 40
 
+/**
+ * El diseño del OVA con el que se escribe o se guarda el guion: el que acaba
+ * de elegir quien escribe (aún puede no haberse guardado) o el del recurso.
+ */
+function layoutOf(body: any, content: any): 'rise' | 'slides' {
+  if (body?.layout === 'slides' || body?.layout === 'rise') return body.layout
+  return content?.layout === 'slides' ? 'slides' : 'rise'
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     if (req.method === 'GET') return await read(req, res)
@@ -260,6 +269,7 @@ async function api(req: VercelRequest, res: VercelResponse) {
       userId: check.session.userId,
       notes: typeof body.notes === 'string' ? body.notes : undefined,
       directives: loaded.directives,
+      layout: layoutOf(body, loaded.content),
     })
     // Lo guardado es también el punto de partida de lo que sigue.
     const row = await ensureStage(resourceId, stage)
@@ -297,6 +307,7 @@ async function api(req: VercelRequest, res: VercelResponse) {
       workspaceName: workspace.name,
       directives: loaded.directives,
       resource,
+      layout: layoutOf(body, loaded.content),
       planning,
       sources: sources.map((row: any) => ({ name: row.name, text: String(row.text) })),
       current,

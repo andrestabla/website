@@ -20,6 +20,7 @@ import { denied, guard, requireModule } from '../_lib/lb-auth.js'
 import { buildMirrorPackage } from '../_lib/lb-mirror-package.js'
 import { renderResourceHtml } from '../_lib/lb-render-any.js'
 import { buildScormPackage, safeFileName } from '../_lib/lb-scorm.js'
+import { asDataUri, gatherMedia, swapMedia } from '../_lib/lb-export-media.js'
 import { resourceFolder, workspaceBucket } from '../_lib/lb-storage.js'
 import { lbFiles, loadResource } from '../_lib/lb-store.js'
 import { deliveryIssues, familyOf } from '../../src/learning/lib/content.js'
@@ -151,7 +152,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (format === 'html') {
       if (!directives.exports.html) return res.status(403).json({ ok: false, error: 'Las directivas de este workspace no habilitan la descarga HTML' })
-      const html = renderResourceHtml({ kind: resource.kind, meta, content, directives, mode: 'html' })
+      // «Autocontenido» de verdad: las imágenes subidas van dentro del archivo.
+      const media = await gatherMedia(content, await workspaceBucket(workspace), 3 * 1024 * 1024).catch(() => [])
+      const html = swapMedia(renderResourceHtml({ kind: resource.kind, meta, content, directives, mode: 'html' }), media, asDataUri)
       res.setHeader('Content-Type', 'text/html; charset=utf-8')
       res.setHeader('Content-Disposition', `attachment; filename="${baseName}.html"`)
       return res.status(200).send(html)
@@ -159,7 +162,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (format === 'scorm') {
       if (!directives.exports.scorm) return res.status(403).json({ ok: false, error: 'Las directivas de este workspace no habilitan el paquete SCORM' })
-      const { buffer, fileName } = buildScormPackage({ kind: resource.kind, meta, content, directives, publicId: resource.publicId })
+      const media = await gatherMedia(content, await workspaceBucket(workspace), 4 * 1024 * 1024).catch(() => [])
+      const { buffer, fileName } = buildScormPackage({ kind: resource.kind, meta, content, directives, publicId: resource.publicId, media })
       res.setHeader('Content-Type', 'application/zip')
       res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`)
       res.setHeader('Content-Length', String(buffer.length))

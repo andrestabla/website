@@ -102,6 +102,18 @@ const GUION_TO_BLOCKS = `CÓMO PASAR EL GUION AL OVA (una pantalla del guion = u
 - No produzcas los campos técnicos (Decisión pedagógica, Interacción y estados, Accesibilidad, Fuente, Imagen sugerida): son para el equipo, no para el estudiante.
 - Conserva el texto del guion literal y completo; no resumas ni fusiones pantallas.`
 
+const RISE_GUION_TO_BLOCKS = `CÓMO PASAR EL GUION AL OVA (guion vertical por lecciones: una lección del guion = una lección del OVA)
+- «Lección 0 – Introducción» → "cover": title (el del recurso), subtitle (curso y unidad) y summary (la frase y el texto de portada); los objetivos van a "outcomes". Lo demás de la Lección 0 (qué encontrarás, propósito, ruta) es la primera lección del OVA.
+- Cada «Lección N – Título» es una lección con ese título (sin «Lección N –»). Cada <h3> es un bloque "heading" (variant "h2") con su texto exacto.
+- La prosa va a "paragraph" (o "list" si son viñetas), literal y completa. La frase de impacto en negrita que abre la lección → "quote" o, si no existe ese bloque, "paragraph".
+- Notas: «Idea clave» y «Para recordar» → "note" variant "info"; «Importante» → variant "warning"; «Pregunta orientadora» y «Aplicación al caso» → variant "example". El caption es el rótulo.
+- Interacciones, según su línea [Producción]: proceso y línea de tiempo → "process" · acordeón → "accordion" · pestañas → "tabs" · tarjetas → "flashcards" (title = anverso, back = reverso) · clasificación y relacionar → "check" variant "matching" · escenario → "check" variant "choice". Elementos «Rótulo — contenido»: rótulo a "title", contenido completo a "description".
+- Tablas → "table" (encabezados en "text" separados por " | ", una fila por item).
+- Comprobación → "check": las opciones con « ✔» llevan "correct" true; cada línea «Si elegiste…» es el "feedback" de su opción. El ✔ y los rótulos «Si elegiste…» no se muestran.
+- Referencias → última lección, "list" variant "bulleted", una referencia por item.
+- Las líneas que empiezan con «[Producción]», los comentarios al margen y los Anexos no se producen: son para el equipo.
+- Conserva el texto del guion literal y completo; no resumas ni fusiones lecciones.`
+
 /**
  * Lo que propuso la IA, saneado con el motor de su formato, con el audio, el
  * video y las imágenes que ya existían, y revisado; null si no sirve.
@@ -216,7 +228,7 @@ ${SHAPE}`
       prompt = `${header}
 
 ${guion ? `GUION APROBADO (fuente principal: produce lo que dice, en su orden y con su texto; adáptalo a la forma del recurso sin cambiar su contenido):\n${guion}\n` : ''}
-${guion && !shape ? `${GUION_TO_BLOCKS}\n` : ''}
+${guion && !shape ? `${/\bP0?1\s*·/.test(guion) ? GUION_TO_BLOCKS : RISE_GUION_TO_BLOCKS}\n` : ''}
 ${escritura ? `ESCRITURA DEL RECURSO (fuente principal de contenido):\n${escritura}\n` : ''}
 ${corpus ? `INSUMOS DEL EXPERTO DISCIPLINAR${guion || escritura ? ' (para completar y verificar)' : ' (única fuente de contenido)'}:\n${corpus}\n` : ''}
 ${text(body.instruction, 2000) ? `INDICACIÓN ADICIONAL:\n${text(body.instruction, 2000)}\n` : ''}

@@ -135,12 +135,14 @@ export async function ingestStageDoc(options: {
  * la lectura).
  */
 /**
- * Los recursos que se recorren por pantallas —el OVA y la presentación
- * interactiva— entregan su guion en PowerPoint, una diapositiva por pantalla,
- * que es como lo espera quien produce. Los demás, en Word.
+ * Los recursos que se recorren por pantallas —el OVA en diseño de pantallas y
+ * la presentación interactiva— entregan su guion en PowerPoint, una
+ * diapositiva por pantalla, que es como lo espera quien produce. Un OVA de
+ * lecciones (tipo Rise) se guioniza en hoja vertical: Word, como los demás.
  */
-export function guionAsSlides(stage: LbDocStage, kind?: string): boolean {
-  return stage === 'GUION' && (kind === 'OVA' || kind === 'INTERACTIVE')
+export function guionAsSlides(stage: LbDocStage, kind?: string, layout?: string): boolean {
+  if (stage !== 'GUION') return false
+  return kind === 'INTERACTIVE' || (kind === 'OVA' && layout === 'slides')
 }
 
 /**
@@ -168,6 +170,8 @@ export async function saveOnlineVersion(options: {
   userId?: string
   notes?: string
   directives?: LbDirectives
+  /** Diseño del OVA; decide si el guion sale en PowerPoint o en Word. */
+  layout?: string
 }) {
   const { resource, workspace, bucket, stage, doc } = options
   const last = await lbStageDocs().findFirst({ where: { resourceId: resource.id, stage }, orderBy: { version: 'desc' }, select: { version: true } })
@@ -177,7 +181,7 @@ export async function saveOnlineVersion(options: {
 
   const docx = await docToDocx(doc, fileName)
   const word = await bucket.put(`${folder}/original/${safeFileName(fileName, 'docx')}`, docx, CONTENT_TYPE.docx)
-  const slides = guionAsSlides(stage, resource.kind)
+  const slides = guionAsSlides(stage, resource.kind, options.layout)
   const graphic = options.directives?.graphic
   const pptx = slides
     ? guionToPptx(doc, {

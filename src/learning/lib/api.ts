@@ -591,10 +591,10 @@ export const learningApi = {
     /** `baseDraftAt` es el borrador del que se partió: si otra persona guardó después, no se pisa. */
     draftSave: (resourceId: string, stage: LbDocStage, doc: LbDocNode, baseDraftAt?: string | null): Promise<{ draftAt: string }> =>
       post('/api/learning/stages', { op: 'draft-save', resourceId, stage, doc, baseDraftAt: baseDraftAt || undefined }),
-    saveVersion: (resourceId: string, stage: LbDocStage, doc: LbDocNode, notes?: string): Promise<StagesPayload> =>
-      post('/api/learning/stages', { op: 'save-version', resourceId, stage, doc, notes }),
+    saveVersion: (resourceId: string, stage: LbDocStage, doc: LbDocNode, notes?: string, layout?: 'rise' | 'slides'): Promise<StagesPayload> =>
+      post('/api/learning/stages', { op: 'save-version', resourceId, stage, doc, notes, layout }),
     /** El agente de escritura propone; no guarda. */
-    write: (resourceId: string, stage: LbDocStage, input: { mode: 'draft' | 'revise'; instruction: string; web: boolean; doc: LbDocNode | null }, onStatus?: AiWaitStatus): Promise<AiWriteAnswer> =>
+    write: (resourceId: string, stage: LbDocStage, input: { mode: 'draft' | 'revise'; instruction: string; web: boolean; doc: LbDocNode | null; layout?: 'rise' | 'slides' }, onStatus?: AiWaitStatus): Promise<AiWriteAnswer> =>
       waitForAi(post('/api/learning/stages', { op: 'write', resourceId, stage, ...input }),
         (jobId) => post('/api/learning/stages', { op: 'write-job', resourceId, stage, jobId }), onStatus, aiJobKey.write(resourceId, stage)),
     resumeWrite: (resourceId: string, stage: LbDocStage, onStatus?: AiWaitStatus): Promise<AiWriteAnswer> | null =>

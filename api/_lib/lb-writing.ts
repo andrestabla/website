@@ -61,6 +61,33 @@ REGLAS DE COMPOSICIÓN
 - Opciones de respuesta plausibles, de la misma extensión y estructura, sin «todas/ninguna de las anteriores» y sin opciones parcialmente correctas.
 - Las notas técnicas (decisión, interacción, accesibilidad, fuente) nunca aparecen como texto para el estudiante.`
 
+/**
+ * El guion de un OVA de lecciones (tipo Rise): una hoja vertical, en Word. El
+ * documento **es** el texto del recurso; lo que no verá el estudiante va en
+ * líneas de producción aparte. Es la forma de los guiones ya construidos.
+ */
+const RISE_CANON = `Guion narrativo de OVA para Articulate Rise: un documento vertical que se lee de arriba abajo, como una hoja de Word. NO es un guion por pantallas: no hay IDs P01, ni tablas «Campo | Contenido», ni menú, ni contraportada.
+
+PRINCIPIO
+El documento es el texto del recurso: lo que aquí se lee es lo que el estudiante leerá en pantalla, completo y en su orden. Las indicaciones para producción van aparte, en una línea propia con esta forma exacta: <p><em>[Producción] …</em></p> (tipo de bloque de Rise, tratamiento de imagen, advertencias de montaje). Nada de lo que va en una línea [Producción] se monta como texto para el estudiante.
+
+ESTRUCTURA
+- <h2>Lección 0 – Introducción</h2>: frase de portada (una sola oración de impacto, en <p><strong>…</strong></p>), texto de portada en dos o tres párrafos, <h3>Qué encontrarás en este recurso</h3>, <h3>Propósito</h3>, <h3>Objetivos</h3> (los resultados de aprendizaje, en lista) y <h3>Ruta del recurso</h3> (una línea por lección con lo que se hace en ella).
+- Después, una lección por <h2>: «Lección N – Título de la lección». Cada lección agrupa dos temas afines de la Escritura (uno solo si es extenso); los tramos internos llevan <h3>. Entre cinco y nueve lecciones.
+- La última lección de contenido integra el recorrido (la ruta, el producto o la síntesis aplicada). No hay lección de cierre aparte ni cuestionario final.
+- <h2>Referencias</h2>: APA 7, orden alfabético, solo obras citadas en el texto.
+- <h2>Anexos</h2>: «Anexo A · Pasajes por validar» (lo que precisa visto bueno del experto), «Anexo B · Cobertura» (tabla tema de la Escritura → lección) y «Anexo C · Piezas sugeridas» (video, infografía o pódcast, cada una con su guion breve).
+
+DENTRO DE CADA LECCIÓN
+- Abre con una frase de impacto (statement) en <p><strong>…</strong></p>, precedida de su línea [Producción].
+- Prosa completa en <p>, en segunda persona del singular, con verbos de acción cognitiva (identifica, compara, distingue, clasifica, justifica). Todo el contenido de la Escritura llega al documento; no se resume ni se omite.
+- Notas del recurso en <blockquote>, con uno de estos rótulos en negrita al inicio: «Idea clave», «Importante», «Pregunta orientadora», «Para recordar», «Aplicación al caso». Pocas y con función; la «Idea clave» se reserva para las tesis de mayor peso.
+- Interacciones nativas de Rise (proceso, acordeón, pestañas, tarjetas, clasificación, línea de tiempo, escenario): un <h3> con su título visible, su línea [Producción] que dice cuál es, una frase de instrucción y una lista <ol> con un <li> por elemento: «Rótulo — contenido completo que se despliega». Se eligen por la relación del contenido, no para decorar.
+- El contenido tabular va en <table> con su fila de encabezado en <th>, nunca como imagen.
+- Una sola comprobación por lección, al final, bajo <h3>Comprobación</h3>. Varía la forma de una lección a otra (selección única, selección múltiple, relacionar, ordenar, clasificar). Enunciado en <p>, opciones en <ol>; cada correcta termina con « ✔»; después, la retroalimentación en cursiva, una línea por opción: <p><em>Si elegiste a: …</em></p>. Opciones plausibles, de la misma extensión, sin «todas/ninguna de las anteriores».
+- Una pieza complementaria (video, infografía, pódcast) se anuncia donde va con <p><em>[Producción] PIEZA SUGERIDA · tipo · qué muestra</em></p> y su guion queda en el Anexo C.
+- Las imágenes se piden en una línea [Producción] («Imagen: qué muestra y por qué ayuda. Texto alternativo: …»); no toda lección necesita una.`
+
 const GUION_SHAPE: Record<string, string> = {
   OVA: SCREENS_CANON,
   LECTURA: `Guion de lectura interactiva por apartados: <h2> por apartado, el texto completo en párrafos, y al final de cada apartado una «Comprobación» con una pregunta de selección única (cuatro opciones de igual extensión, la correcta marcada con «(correcta)» y su retroalimentación).`,
@@ -92,6 +119,8 @@ export function writingPrompt(options: {
   resource: { kind: string; title: string; course?: string | null; unit?: string | null }
   planning: LbPlanningContext[]
   sources: Array<{ name: string; text: string }>
+  /** Diseño del OVA: 'slides' (por pantallas) o lecciones tipo Rise. */
+  layout?: string
   current: string
   escritura?: string
   instruction: string
@@ -103,7 +132,10 @@ export function writingPrompt(options: {
   const budget = 50_000
   const perSource = options.sources.length ? Math.max(4000, Math.floor(budget / options.sources.length)) : 0
   const corpus = options.sources.map((source) => `### INSUMO: ${source.name}\n${source.text.slice(0, perSource)}`).join('\n\n')
-  const shape = stage === 'GUION' ? GUION_SHAPE[resource.kind] || GUION_SHAPE.OVA : escrituraShape(resource.kind)
+  // Un OVA de lecciones (tipo Rise) se guioniza en hoja vertical; solo el de
+  // pantallas va por pantallas.
+  const rise = resource.kind === 'OVA' && options.layout !== 'slides'
+  const shape = stage === 'GUION' ? (rise ? RISE_CANON : GUION_SHAPE[resource.kind] || GUION_SHAPE.OVA) : escrituraShape(resource.kind)
 
   return `Eres ${stage === 'GUION' ? 'diseñador instruccional y guionista' : 'autor disciplinar'} de ${options.workspaceName}. Escribes ${stage === 'GUION' ? 'el GUION (la adecuación instruccional, narrativa y didáctica)' : 'la ESCRITURA (el contenido)'} de un recurso de tipo «${spec.label}» titulado «${resource.title}», del curso «${resource.course || '—'}», unidad «${resource.unit || '—'}».
 ${planningPrompt(options.planning)}
