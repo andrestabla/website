@@ -768,7 +768,7 @@ function ComponentDialog({ directives, initial, onClose, onAdd }: {
   const vacio = block ? !renderBlock(block, 0).replace(/<[^>]+>/g, '').trim() && !/<(img|audio|video|iframe|hr)\b/.test(renderBlock(block, 0)) : true
 
   return (
-    <div className="absolute inset-0 z-20 grid place-items-center bg-slate-900/40 p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4" onClick={onClose}>
       <div className="flex max-h-full w-full max-w-4xl flex-col rounded-2xl bg-white shadow-2xl" onClick={(event) => event.stopPropagation()}>
         <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
           <h4 className="text-lb-base font-black tracking-tight">
