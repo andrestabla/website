@@ -60,7 +60,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
     <label className="block text-lb-sm">
       <span className="mb-1 block font-semibold text-slate-600">{label}</span>
       {children}
-      {hint && <span className="mt-1 block text-lb-xs leading-snug text-slate-400">{hint}</span>}
+      {hint && <span className="mt-1 block text-lb-xs leading-snug text-slate-500">{hint}</span>}
     </label>
   )
 }
@@ -69,7 +69,7 @@ function Toggle({
   checked, onChange, label, disabled,
 }: { checked: boolean; onChange: (value: boolean) => void; label: string; disabled?: boolean }) {
   return (
-    <label className={`flex items-center gap-2 text-lb-sm ${disabled ? 'text-slate-400' : 'cursor-pointer text-slate-600'}`}>
+    <label className={`flex items-center gap-2 text-lb-sm ${disabled ? 'text-slate-500' : 'cursor-pointer text-slate-600'}`}>
       <input
         type="checkbox" checked={checked} disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
@@ -254,13 +254,13 @@ export function WorkspacePanel({
         <header className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-200 px-5">
           <div className="min-w-0">
             <div className="truncate text-sm font-black tracking-tight">{workspace.name}</div>
-            <div className="text-lb-2xs text-slate-400">Directivas, equipo, fuentes e integraciones</div>
+            <div className="text-lb-2xs text-slate-500">Directivas, equipo, fuentes e integraciones</div>
           </div>
           <span className={`shrink-0 rounded-full border px-2.5 py-0.5 text-lb-2xs font-semibold ${LB_ROLE_STYLE[role]}`}>
             {LB_ROLE_LABEL[role]}
           </span>
           <div className="flex-1" />
-          <button onClick={() => void requestClose()} className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100" aria-label="Cerrar">
+          <button onClick={() => void requestClose()} className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100" aria-label="Cerrar">
             <X size={16} />
           </button>
         </header>
@@ -369,7 +369,7 @@ export function WorkspacePanel({
           {tab === 'instruccional' && (
             <>
               <section>
-                <h4 className="mb-2 text-lb-2xs font-black uppercase tracking-[0.16em] text-slate-400">Bloques habilitados</h4>
+                <h4 className="mb-2 text-lb-2xs font-black uppercase tracking-[0.16em] text-slate-500">Bloques habilitados</h4>
                 <p className="mb-3 text-lb-sm text-slate-500">
                   El editor solo ofrece estos y la revisión rechaza los demás. Desactivar uno que ya se usó marca error en
                   los recursos que lo tengan, hasta que se reemplace.
@@ -377,7 +377,7 @@ export function WorkspacePanel({
                 <div className="grid gap-4 sm:grid-cols-2">
                   {Object.entries(byGroup).map(([group, types]) => (
                     <div key={group}>
-                      <div className="mb-1.5 text-lb-2xs font-bold uppercase tracking-wide text-slate-400">{GROUP_LABEL[group]}</div>
+                      <div className="mb-1.5 text-lb-2xs font-bold uppercase tracking-wide text-slate-500">{GROUP_LABEL[group]}</div>
                       <div className="space-y-1">
                         {types.map((type) => (
                           <Toggle
@@ -401,7 +401,7 @@ export function WorkspacePanel({
               </section>
 
               <section className="border-t border-slate-200 pt-5">
-                <h4 className="mb-3 text-lb-2xs font-black uppercase tracking-[0.16em] text-slate-400">Estructura obligatoria</h4>
+                <h4 className="mb-3 text-lb-2xs font-black uppercase tracking-[0.16em] text-slate-500">Estructura obligatoria</h4>
                 <div className="grid gap-3 sm:grid-cols-3">
                   <Field label="Cómo se llama cada pantalla" hint="Lección, Tema, Momento…">
                     <input value={directives.instructional.lessonLabel} disabled={!editable}
@@ -489,7 +489,7 @@ export function WorkspacePanel({
               </section>
 
               <section className="border-t border-slate-200 pt-5">
-                <h4 className="mb-3 text-lb-2xs font-black uppercase tracking-[0.16em] text-slate-400">Reglas de revisión</h4>
+                <h4 className="mb-3 text-lb-2xs font-black uppercase tracking-[0.16em] text-slate-500">Reglas de revisión</h4>
                 <div className="grid gap-3 sm:grid-cols-3">
                   <Field label="Comprobaciones por pantalla">
                     <input type="number" min={0} max={10} value={directives.instructional.rules.minChecksPerLesson} disabled={!editable}
@@ -515,7 +515,7 @@ export function WorkspacePanel({
               </section>
 
               <section className="border-t border-slate-200 pt-5">
-                <h4 className="mb-3 text-lb-2xs font-black uppercase tracking-[0.16em] text-slate-400">Voz de la IA</h4>
+                <h4 className="mb-3 text-lb-2xs font-black uppercase tracking-[0.16em] text-slate-500">Voz de la IA</h4>
                 <div className="grid gap-3 sm:grid-cols-4">
                   <Field label="Tono">
                     <input value={directives.instructional.ai.tone} disabled={!editable}
@@ -600,7 +600,7 @@ export function WorkspacePanel({
                   <div key={member.id} className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 p-3">
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-lb-base font-semibold">{member.displayName}</div>
-                      <div className="truncate text-lb-xs text-slate-400">{member.email || member.username}</div>
+                      <div className="truncate text-lb-xs text-slate-500">{member.email || member.username}</div>
                       <div className="mt-0.5 text-lb-2xs leading-snug text-slate-500">{LB_ROLE_HINT[member.role]}</div>
                     </div>
                     {can(role, 'workspace.team') ? (
@@ -629,7 +629,7 @@ export function WorkspacePanel({
                   </div>
                 ))}
                 {members.length === 0 && (
-                  <div className="rounded-xl border border-dashed border-slate-300 p-4 text-lb-sm text-slate-400">
+                  <div className="rounded-xl border border-dashed border-slate-300 p-4 text-lb-sm text-slate-500">
                     Este workspace todavía no tiene equipo.
                   </div>
                 )}
@@ -637,7 +637,7 @@ export function WorkspacePanel({
 
               {can(role, 'workspace.team') && (
                 <div className="rounded-xl border border-slate-200 p-3">
-                  <div className="mb-2 text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-400">Agregar al equipo</div>
+                  <div className="mb-2 text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-500">Agregar al equipo</div>
                   <div className="flex flex-wrap gap-2">
                     <input
                       value={invite.identifier}
@@ -662,7 +662,7 @@ export function WorkspacePanel({
                       {busy === 'invite' ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Agregar
                     </button>
                   </div>
-                  <p className="mt-2 text-lb-xs leading-snug text-slate-400">{LB_ROLE_HINT[invite.role]}</p>
+                  <p className="mt-2 text-lb-xs leading-snug text-slate-500">{LB_ROLE_HINT[invite.role]}</p>
                 </div>
               )}
             </>
@@ -684,7 +684,7 @@ export function WorkspacePanel({
                   <div key={source.id} className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 p-3">
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-lb-base font-semibold">{source.name}</div>
-                      <div className="truncate text-lb-xs text-slate-400">
+                      <div className="truncate text-lb-xs text-slate-500">
                         {PROVIDERS.find(([value]) => value === source.provider)?.[1] || source.provider}
                         {source.config?.endpoint ? ` · ${source.config.endpoint}` : ''}
                       </div>
@@ -699,14 +699,14 @@ export function WorkspacePanel({
                   </div>
                 ))}
                 {dataSources.length === 0 && (
-                  <div className="rounded-xl border border-dashed border-slate-300 p-4 text-lb-sm text-slate-400">
+                  <div className="rounded-xl border border-dashed border-slate-300 p-4 text-lb-sm text-slate-500">
                     Todavía no hay fuentes registradas.
                   </div>
                 )}
               </div>
 
               <div className="rounded-xl border border-slate-200 p-3">
-                <div className="mb-2 text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-400">Registrar una fuente</div>
+                <div className="mb-2 text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-500">Registrar una fuente</div>
                 <div className="grid gap-2 sm:grid-cols-2">
                   <input
                     value={newSource.name} onChange={(e) => setNewSource({ ...newSource, name: e.target.value })}
@@ -751,7 +751,7 @@ export function WorkspacePanel({
               {busy === 'save' ? <Loader2 size={14} className="animate-spin" /> : saved ? <Check size={14} /> : <Save size={14} />}
               {saved ? 'Guardado' : 'Guardar directivas'}
             </button>
-            <span className="text-lb-xs text-slate-400">Aplica a todos los recursos del workspace.</span>
+            <span className="text-lb-xs text-slate-500">Aplica a todos los recursos del workspace.</span>
           </footer>
         )}
       </div>

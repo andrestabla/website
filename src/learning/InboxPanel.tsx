@@ -63,10 +63,10 @@ export function InboxPanel({ items, loading, manyWorkspaces }: {
             return (
               <div key={group.turn} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                 <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-2.5">
-                  <Inbox size={14} className="text-slate-400" />
+                  <Inbox size={14} className="text-slate-500" />
                   <h2 className="text-lb-sm font-bold text-slate-800">{group.title}</h2>
                   <span className={`rounded-full px-2 py-0.5 text-lb-2xs font-bold ${group.tone}`}>{rows.length}</span>
-                  <span className="hidden min-w-0 flex-1 truncate text-right text-lb-2xs text-slate-400 sm:block">{group.hint}</span>
+                  <span className="hidden min-w-0 flex-1 truncate text-right text-lb-2xs text-slate-500 sm:block">{group.hint}</span>
                 </div>
                 <ul className="max-h-80 divide-y divide-slate-100 overflow-y-auto">
                   {rows.map((item) => {
@@ -86,7 +86,7 @@ export function InboxPanel({ items, loading, manyWorkspaces }: {
                             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-lb-2xs text-slate-500">
                               <span className="font-semibold">{kindSpec(item.kind).short} · {LB_STAGE_SPECS[item.stage].label}</span>
                               {manyWorkspaces && <span>{item.workspaceName}</span>}
-                              <span className={`inline-flex items-center gap-1 ${stale ? 'font-bold text-rose-600' : 'text-slate-400'}`}>
+                              <span className={`inline-flex items-center gap-1 ${stale ? 'font-bold text-rose-600' : 'text-slate-500'}`}>
                                 <Clock size={10} /> {timeAgo(item.since)}
                               </span>
                               {item.openComments > 0 && (

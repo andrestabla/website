@@ -55,8 +55,8 @@ export function SourcesBox({ resourceId }: { resourceId: string }) {
     <div className="border-b border-slate-200 p-4">
       {dialogs}
       <div className="flex items-center gap-2 text-lb-sm font-bold text-slate-700">
-        <Paperclip size={14} className="text-slate-400" /> Insumos del experto
-        {!!sources?.length && <span className="text-lb-2xs font-semibold text-slate-400">· {sources.length}</span>}
+        <Paperclip size={14} className="text-slate-500" /> Insumos del experto
+        {!!sources?.length && <span className="text-lb-2xs font-semibold text-slate-500">· {sources.length}</span>}
       </div>
       <p className="mt-1 text-lb-xs leading-snug text-slate-500">
         Apuntes, guías o artículos de los que el asistente parte. Se comparten con quien produce el recurso.
@@ -65,9 +65,9 @@ export function SourcesBox({ resourceId }: { resourceId: string }) {
         <ul className="mt-2.5 space-y-1.5">
           {sources.map((source) => (
             <li key={source.id} className="flex items-center gap-2 rounded-lg border border-slate-200 py-1 pl-2.5 pr-1 text-lb-sm">
-              <FileText size={13} className="shrink-0 text-slate-400" />
+              <FileText size={13} className="shrink-0 text-slate-500" />
               <span className="min-w-0 flex-1 truncate" title={source.name}>{source.name}</span>
-              <span className="shrink-0 text-lb-2xs text-slate-400">{Math.round(source.charCount / 1000)}k</span>
+              <span className="shrink-0 text-lb-2xs text-slate-500">{Math.round(source.charCount / 1000)}k</span>
               <IconButton icon={Trash2} label={`Quitar el insumo ${source.name}`} tone="danger" size="xs" onClick={() => void remove(source)} />
             </li>
           ))}

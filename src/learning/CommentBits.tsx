@@ -116,7 +116,7 @@ export function MentionField({ value, onChange, onSubmit, team, placeholder, mul
                 className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-lb-sm hover:bg-slate-50 ${index === 0 ? 'bg-slate-50' : ''}`}
               >
                 <span className="min-w-0 flex-1 truncate font-semibold text-slate-800">{member.displayName}</span>
-                <span className="shrink-0 text-lb-2xs text-slate-400">{LB_ROLE_LABEL[member.role]}</span>
+                <span className="shrink-0 text-lb-2xs text-slate-500">{LB_ROLE_LABEL[member.role]}</span>
               </button>
             </li>
           ))}

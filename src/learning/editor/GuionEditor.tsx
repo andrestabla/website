@@ -162,7 +162,7 @@ export function GuionEditor({
         >
           <ImageIcon size={14} /> Portada
         </button>
-        <div className="mb-1 mt-3 px-3 text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-400">
+        <div className="mb-1 mt-3 px-3 text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-500">
           {instructional.lessonLabel}es
         </div>
         {content.lessons.map((row, index) => {
@@ -187,13 +187,13 @@ export function GuionEditor({
                 />
               </button>
               <div className="flex shrink-0 opacity-0 transition group-hover:opacity-100">
-                <button onClick={() => setLessons(move(content.lessons, index, index - 1))} className="grid h-6 w-5 place-items-center text-slate-400 hover:text-slate-700" aria-label="Subir">
+                <button onClick={() => setLessons(move(content.lessons, index, index - 1))} className="grid h-6 w-5 place-items-center text-slate-500 hover:text-slate-700" aria-label="Subir">
                   <ChevronUp size={13} />
                 </button>
-                <button onClick={() => setLessons(move(content.lessons, index, index + 1))} className="grid h-6 w-5 place-items-center text-slate-400 hover:text-slate-700" aria-label="Bajar">
+                <button onClick={() => setLessons(move(content.lessons, index, index + 1))} className="grid h-6 w-5 place-items-center text-slate-500 hover:text-slate-700" aria-label="Bajar">
                   <ChevronDown size={13} />
                 </button>
-                <button onClick={() => removeLesson(row.id)} className="grid h-6 w-5 place-items-center text-slate-400 hover:text-rose-600" aria-label="Eliminar">
+                <button onClick={() => removeLesson(row.id)} className="grid h-6 w-5 place-items-center text-slate-500 hover:text-rose-600" aria-label="Eliminar">
                   <Trash2 size={12} />
                 </button>
               </div>
@@ -213,7 +213,7 @@ export function GuionEditor({
         {selected === 'cover' ? (
           <CoverEditor content={content} instructional={instructional} onChange={onChange} />
         ) : !lesson ? (
-          <div className="grid h-40 place-items-center text-lb-sm text-slate-400">Elige una lección.</div>
+          <div className="grid h-40 place-items-center text-lb-sm text-slate-500">Elige una lección.</div>
         ) : (
           <>
             <div className="mb-5 grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
@@ -271,7 +271,7 @@ export function GuionEditor({
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     {Object.entries(paletteByGroup).map(([group, types]) => (
                       <div key={group}>
-                        <div className="mb-1.5 text-lb-2xs font-bold uppercase tracking-wide text-slate-400">{GROUP_LABEL[group]}</div>
+                        <div className="mb-1.5 text-lb-2xs font-bold uppercase tracking-wide text-slate-500">{GROUP_LABEL[group]}</div>
                         <div className="space-y-1">
                           {types.map((type) => (
                             <button
@@ -504,10 +504,10 @@ function BlockCard({
         >
           {editing ? <><Eye size={12} /> Ver</> : <><Pencil size={12} /> Editar</>}
         </button>
-        <button onClick={() => onMove(-1)} className="grid h-7 w-7 place-items-center rounded text-slate-400 hover:bg-slate-100" aria-label="Subir bloque"><ChevronUp size={14} /></button>
-        <button onClick={() => onMove(1)} className="grid h-7 w-7 place-items-center rounded text-slate-400 hover:bg-slate-100" aria-label="Bajar bloque"><ChevronDown size={14} /></button>
-        <button onClick={onDuplicate} className="grid h-7 w-7 place-items-center rounded text-slate-400 hover:bg-slate-100" aria-label="Duplicar bloque"><Copy size={14} /></button>
-        <button onClick={onRemove} className="grid h-7 w-7 place-items-center rounded text-slate-400 hover:bg-rose-50 hover:text-rose-600" aria-label="Eliminar bloque"><Trash2 size={14} /></button>
+        <button onClick={() => onMove(-1)} className="grid h-7 w-7 place-items-center rounded text-slate-500 hover:bg-slate-100" aria-label="Subir bloque"><ChevronUp size={14} /></button>
+        <button onClick={() => onMove(1)} className="grid h-7 w-7 place-items-center rounded text-slate-500 hover:bg-slate-100" aria-label="Bajar bloque"><ChevronDown size={14} /></button>
+        <button onClick={onDuplicate} className="grid h-7 w-7 place-items-center rounded text-slate-500 hover:bg-slate-100" aria-label="Duplicar bloque"><Copy size={14} /></button>
+        <button onClick={onRemove} className="grid h-7 w-7 place-items-center rounded text-slate-500 hover:bg-rose-50 hover:text-rose-600" aria-label="Eliminar bloque"><Trash2 size={14} /></button>
       </header>
 
       {!editing && issues.length > 0 && (
@@ -616,7 +616,7 @@ function BlockCard({
             {items.map((item, index) => (
               <div key={item.id} className="rounded-lg border border-slate-200 p-2.5">
                 <div className="mb-1.5 flex items-center gap-2">
-                  <span className="text-lb-2xs font-bold uppercase tracking-wide text-slate-400">
+                  <span className="text-lb-2xs font-bold uppercase tracking-wide text-slate-500">
                     {spec.itemLabel || 'Elemento'} {index + 1}
                   </span>
                   <div className="flex-1" />

@@ -54,8 +54,8 @@ export function AssistantColumn({
     <section aria-label="Asistente" className="flex min-h-[50vh] flex-col border-r border-slate-200 bg-white">
       <div className="border-b border-slate-200 p-4">
         <div className="flex items-center gap-2 text-lb-sm font-bold text-slate-700">
-          <Paperclip size={14} className="text-slate-400" /> Insumos del experto disciplinar
-          {sources.length > 0 && <span className="text-lb-2xs font-semibold text-slate-400">· {sources.length}</span>}
+          <Paperclip size={14} className="text-slate-500" /> Insumos del experto disciplinar
+          {sources.length > 0 && <span className="text-lb-2xs font-semibold text-slate-500">· {sources.length}</span>}
         </div>
         <p className="mt-1 text-lb-xs leading-snug text-slate-500">
           De aquí sale el contenido. La IA no inventa: reorganiza lo que subas según las directivas de {workspaceName}.
@@ -72,9 +72,9 @@ export function AssistantColumn({
           <ul className="mt-3 space-y-1.5">
             {sources.map((source) => (
               <li key={source.id} className="group flex items-center gap-2 rounded-lg border border-slate-200 py-1 pl-2.5 pr-1 text-lb-sm">
-                <FileText size={13} className="shrink-0 text-slate-400" />
+                <FileText size={13} className="shrink-0 text-slate-500" />
                 <span className="min-w-0 flex-1 truncate" title={source.name}>{source.name}</span>
-                <span className="shrink-0 text-lb-2xs text-slate-400">{Math.round(source.charCount / 1000)}k</span>
+                <span className="shrink-0 text-lb-2xs text-slate-500">{Math.round(source.charCount / 1000)}k</span>
                 <IconButton icon={Trash2} label="Quitar insumo" tone="danger" size="xs" onClick={() => onRemoveSource(source.id)} />
               </li>
             ))}
@@ -175,7 +175,7 @@ export function AssistantColumn({
           >
             {hasGuion ? 'Rehacer desde el guion' : 'Rehacer desde insumos'}
           </Button>
-          <span className="ml-auto hidden text-lb-2xs text-slate-400 xl:inline">⌘ + Enter</span>
+          <span className="ml-auto hidden text-lb-2xs text-slate-500 xl:inline">⌘ + Enter</span>
         </div>
       </div>
     </section>

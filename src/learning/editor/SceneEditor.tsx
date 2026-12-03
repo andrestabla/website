@@ -115,7 +115,7 @@ export function SceneEditor({
         >
           <ImageIcon size={14} /> Portada
         </button>
-        <div className="mb-1 px-3 text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-400">Escenas</div>
+        <div className="mb-1 px-3 text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-500">Escenas</div>
         {content.scenes.map((row, index) => {
           const errors = issuesByScene.get(row.id) || 0
           const comments = commentsByAnchor?.get(`lesson:${row.id}`)
@@ -144,11 +144,11 @@ export function SceneEditor({
                 )}
               </button>
               <div className="flex shrink-0 opacity-0 transition group-hover:opacity-100">
-                <button onClick={() => setScenes(move(content.scenes, index, index - 1))} className="grid h-6 w-5 place-items-center text-slate-400 hover:text-slate-700" aria-label="Subir"><ChevronUp size={13} /></button>
-                <button onClick={() => setScenes(move(content.scenes, index, index + 1))} className="grid h-6 w-5 place-items-center text-slate-400 hover:text-slate-700" aria-label="Bajar"><ChevronDown size={13} /></button>
+                <button onClick={() => setScenes(move(content.scenes, index, index - 1))} className="grid h-6 w-5 place-items-center text-slate-500 hover:text-slate-700" aria-label="Subir"><ChevronUp size={13} /></button>
+                <button onClick={() => setScenes(move(content.scenes, index, index + 1))} className="grid h-6 w-5 place-items-center text-slate-500 hover:text-slate-700" aria-label="Bajar"><ChevronDown size={13} /></button>
                 <button
                   onClick={() => { const rest = content.scenes.filter((s) => s.id !== row.id); setScenes(rest); setSelectedScene(rest[0]?.id || 'cover') }}
-                  className="grid h-6 w-5 place-items-center text-slate-400 hover:text-rose-600" aria-label="Eliminar"
+                  className="grid h-6 w-5 place-items-center text-slate-500 hover:text-rose-600" aria-label="Eliminar"
                 ><Trash2 size={12} /></button>
               </div>
             </div>
@@ -167,7 +167,7 @@ export function SceneEditor({
         {selectedScene === 'cover' ? (
           <CoverFields content={content} directives={directives} onChange={onChange} />
         ) : !scene ? (
-          <div className="grid h-40 place-items-center text-lb-sm text-slate-400">Elige una escena.</div>
+          <div className="grid h-40 place-items-center text-lb-sm text-slate-500">Elige una escena.</div>
         ) : (
           <>
             <div className="mb-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_260px]">
@@ -279,7 +279,7 @@ export function SceneEditor({
               >
                 <MapPin size={13} /> Añadir punto
               </button>
-              <span className="text-lb-xs text-slate-400">{scene.hotspots.length} punto(s) en esta escena</span>
+              <span className="text-lb-xs text-slate-500">{scene.hotspots.length} punto(s) en esta escena</span>
             </div>
           </>
         )}
@@ -288,13 +288,13 @@ export function SceneEditor({
       {/* Punto seleccionado */}
       <aside className="border-t border-slate-200 bg-slate-50 p-4 lg:border-l lg:border-t-0">
         {!spot || !scene ? (
-          <p className="text-lb-sm text-slate-400">
+          <p className="text-lb-sm text-slate-500">
             Selecciona un punto de la escena para editar lo que abre.
           </p>
         ) : (
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-400">Punto activo</span>
+              <span className="text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-500">Punto activo</span>
               <div className="flex items-center gap-1">
                 {!!commentsByAnchor?.get(`block:${spot.id}`)?.total && (
                   <button
@@ -310,11 +310,11 @@ export function SceneEditor({
                     patchScene(scene.id, { hotspots: [...scene.hotspots, copy] })
                     setSelectedSpot(copy.id)
                   }}
-                  className="grid h-7 w-7 place-items-center rounded text-slate-400 hover:bg-slate-200" aria-label="Duplicar punto"
+                  className="grid h-7 w-7 place-items-center rounded text-slate-500 hover:bg-slate-200" aria-label="Duplicar punto"
                 ><Copy size={13} /></button>
                 <button
                   onClick={() => { patchScene(scene.id, { hotspots: scene.hotspots.filter((h) => h.id !== spot.id) }); setSelectedSpot('') }}
-                  className="grid h-7 w-7 place-items-center rounded text-slate-400 hover:bg-rose-50 hover:text-rose-600" aria-label="Eliminar punto"
+                  className="grid h-7 w-7 place-items-center rounded text-slate-500 hover:bg-rose-50 hover:text-rose-600" aria-label="Eliminar punto"
                 ><Trash2 size={13} /></button>
               </div>
             </div>

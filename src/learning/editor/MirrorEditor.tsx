@@ -73,12 +73,12 @@ export function MirrorEditor({
             <div className="mt-6 max-w-2xl rounded-xl border border-slate-200 bg-slate-50 p-4 text-lb-sm text-slate-600">
               <div className="mb-2 font-bold text-slate-700">Del archivo original</div>
               <dl className="grid grid-cols-[130px_minmax(0,1fr)] gap-y-1">
-                <dt className="text-slate-400">Archivo</dt><dd className="truncate">{content.origin.fileName || '—'}</dd>
-                <dt className="text-slate-400">Importado</dt>
+                <dt className="text-slate-500">Archivo</dt><dd className="truncate">{content.origin.fileName || '—'}</dd>
+                <dt className="text-slate-500">Importado</dt>
                 <dd>{content.origin.importedAt ? new Date(content.origin.importedAt).toLocaleString('es-CO') : '—'}</dd>
-                <dt className="text-slate-400">Título declarado</dt><dd>{content.origin.manifestTitle || '—'}</dd>
-                <dt className="text-slate-400">Versión SCORM</dt><dd>{content.origin.scormVersion || '—'}</dd>
-                <dt className="text-slate-400">Entrada</dt><dd className="font-mono text-lb-xs">{content.entry || '—'}</dd>
+                <dt className="text-slate-500">Título declarado</dt><dd>{content.origin.manifestTitle || '—'}</dd>
+                <dt className="text-slate-500">Versión SCORM</dt><dd>{content.origin.scormVersion || '—'}</dd>
+                <dt className="text-slate-500">Entrada</dt><dd className="font-mono text-lb-xs">{content.entry || '—'}</dd>
               </dl>
             </div>
           </div>

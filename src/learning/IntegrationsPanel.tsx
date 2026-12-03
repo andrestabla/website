@@ -67,7 +67,7 @@ export function IntegrationsPanel({ workspaceId }: { workspaceId: string }) {
   }
   if (!providers || !specs) {
     return (
-      <div className="flex items-center gap-2 text-lb-sm text-slate-400">
+      <div className="flex items-center gap-2 text-lb-sm text-slate-500">
         <Loader2 size={14} className="animate-spin" /> Leyendo las integraciones…
       </div>
     )
@@ -164,7 +164,7 @@ function ProviderCard({
     <section className="rounded-xl border border-slate-200 bg-white">
       <header className="flex flex-wrap items-center gap-3 px-4 py-3">
         <div className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${
-          status.source === 'none' ? 'bg-slate-100 text-slate-400' : 'bg-lb-accent-50 text-lb-accent-600'
+          status.source === 'none' ? 'bg-slate-100 text-slate-500' : 'bg-lb-accent-50 text-lb-accent-600'
         }`}>
           <Plug size={16} />
         </div>
@@ -217,10 +217,10 @@ function ProviderCard({
           {spec.fields.map((field) => (
             <label key={field.key} className="block text-lb-sm">
               <span className="mb-1 flex items-center gap-1.5 font-semibold text-slate-600">
-                {field.secret && <Key size={11} className="text-slate-400" />}
+                {field.secret && <Key size={11} className="text-slate-500" />}
                 {field.label}
                 {field.secret && status.hints[field.key] && (
-                  <span className="font-mono text-lb-2xs font-normal text-slate-400">
+                  <span className="font-mono text-lb-2xs font-normal text-slate-500">
                     guardada {status.hints[field.key]}
                   </span>
                 )}
@@ -236,7 +236,7 @@ function ProviderCard({
                   (field.secret && status.hints[field.key] ? 'Déjalo vacío para conservar la actual' : '')
                 }
               />
-              {field.hint && <span className="mt-1 block text-lb-xs text-slate-400">{field.hint}</span>}
+              {field.hint && <span className="mt-1 block text-lb-xs text-slate-500">{field.hint}</span>}
             </label>
           ))}
 

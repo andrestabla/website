@@ -13,7 +13,7 @@
  * declararlo aquí.
  */
 export const fieldCls =
-  'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-lb-base text-slate-800 placeholder:text-slate-400 transition focus:border-lb-accent-500 focus:outline-none focus-visible:ring-4 focus-visible:ring-lb-accent-500/15 focus-visible:ring-offset-0 disabled:bg-slate-50 disabled:text-slate-400'
+  'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-lb-base text-slate-800 placeholder:text-slate-500 transition focus:border-lb-accent-500 focus:outline-none focus-visible:ring-4 focus-visible:ring-lb-accent-500/15 focus-visible:ring-offset-0 disabled:bg-slate-50 disabled:text-slate-400'
 
 export const textareaCls = `${fieldCls} leading-relaxed`
 
@@ -21,7 +21,7 @@ export const textareaCls = `${fieldCls} leading-relaxed`
 export const labelCls = 'mb-1 block text-lb-sm font-semibold text-slate-600'
 
 /** Rótulo de sección dentro de un panel. */
-export const eyebrowCls = 'text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-400'
+export const eyebrowCls = 'text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-500'
 
 /** Botón discreto de añadir, con su borde punteado. */
 export const addCls =

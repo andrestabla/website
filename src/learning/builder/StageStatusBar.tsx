@@ -60,14 +60,14 @@ export function StageStatusBar({ stage, progress, role, busy, onSet, onOpenNext,
         {status === 'APROBADA' && <CheckCircle2 size={11} />}
         {LB_STAGE_STATUS_LABEL[status]}
       </span>
-      <span className="min-w-0 flex-1 truncate text-lb-xs text-slate-500">
+      <span className="order-last basis-full text-lb-xs text-slate-500 sm:order-none sm:min-w-0 sm:flex-1 sm:basis-auto sm:truncate">
         {progress?.statusAt && status !== 'EN_CURSO'
           ? `${LB_STAGE_STATUS_LABEL[status]} ${timeAgo(progress.statusAt)}${progress.statusByName ? ` por ${progress.statusByName}` : ''}`
           : `La escribe${writers.length > 1 ? 'n' : ''} ${whoWrites}`}
-        {!writes && <span className="ml-1.5 inline-flex items-center gap-1 text-slate-400"><Eye size={11} /> Tu rol la lee y la comenta</span>}
+        {!writes && <span className="ml-1.5 inline-flex items-center gap-1 text-slate-500"><Eye size={11} /> Tu rol la lee y la comenta</span>}
       </span>
 
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="ml-auto flex flex-wrap items-center gap-1.5 sm:ml-0">
         {review?.url ? (
           <Button size="xs" variant="ghost" icon={review.copied ? CheckCircle2 : Copy} onClick={review.onCopy} title="Enlace para que clientes y pares señalen y comenten la pieza">
             {review.copied ? 'Enlace copiado' : 'Enlace de revisión'}

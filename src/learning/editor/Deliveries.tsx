@@ -45,7 +45,7 @@ export function DeliveriesList({
             <div className="flex items-center gap-1.5">
               <b className="text-lb-sm text-slate-800">V{row.version}</b>
               {row.live && <span className="rounded-full bg-lb-accent-600 px-1.5 py-px text-lb-2xs font-bold text-white">vigente</span>}
-              <span className="ml-auto text-slate-400" title={new Date(row.createdAt).toLocaleString('es-CO')}>{timeAgo(row.createdAt)}</span>
+              <span className="ml-auto text-slate-500" title={new Date(row.createdAt).toLocaleString('es-CO')}>{timeAgo(row.createdAt)}</span>
             </div>
             <div className="truncate text-slate-500" title={row.fileName}>
               {row.fileName}{row.createdByName ? ` · ${row.createdByName}` : ''}
@@ -61,7 +61,7 @@ export function DeliveriesList({
                   {row.comments.open > 0 && <span className="text-amber-600">· {row.comments.open} sin atender</span>}
                 </span>
               ) : (
-                <span className="text-slate-400">Sin comentarios</span>
+                <span className="text-slate-500">Sin comentarios</span>
               )}
               <span className="ml-auto flex items-center gap-2">
                 {!row.live && piece === 'package' && (

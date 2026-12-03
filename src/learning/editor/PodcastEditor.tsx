@@ -251,10 +251,10 @@ function CueRow({
           {speaking ? <Loader2 size={12} className="animate-spin" /> : <Mic size={12} />}
           {cue.audio?.url ? 'Rehacer' : 'Locutar'}
         </button>
-        <button onClick={() => onMove(-1)} className="grid h-7 w-7 place-items-center rounded text-slate-400 hover:bg-slate-100" aria-label="Subir"><ChevronUp size={14} /></button>
-        <button onClick={() => onMove(1)} className="grid h-7 w-7 place-items-center rounded text-slate-400 hover:bg-slate-100" aria-label="Bajar"><ChevronDown size={14} /></button>
-        <button onClick={onDuplicate} className="grid h-7 w-7 place-items-center rounded text-slate-400 hover:bg-slate-100" aria-label="Duplicar"><Copy size={14} /></button>
-        <button onClick={onRemove} className="grid h-7 w-7 place-items-center rounded text-slate-400 hover:bg-rose-50 hover:text-rose-600" aria-label="Eliminar"><Trash2 size={14} /></button>
+        <button onClick={() => onMove(-1)} className="grid h-7 w-7 place-items-center rounded text-slate-500 hover:bg-slate-100" aria-label="Subir"><ChevronUp size={14} /></button>
+        <button onClick={() => onMove(1)} className="grid h-7 w-7 place-items-center rounded text-slate-500 hover:bg-slate-100" aria-label="Bajar"><ChevronDown size={14} /></button>
+        <button onClick={onDuplicate} className="grid h-7 w-7 place-items-center rounded text-slate-500 hover:bg-slate-100" aria-label="Duplicar"><Copy size={14} /></button>
+        <button onClick={onRemove} className="grid h-7 w-7 place-items-center rounded text-slate-500 hover:bg-rose-50 hover:text-rose-600" aria-label="Eliminar"><Trash2 size={14} /></button>
       </header>
 
       <div className="space-y-2 p-3">
@@ -285,7 +285,7 @@ function CueRow({
           placeholder="Lo que se dice. Se locuta tal cual, así que escríbelo como se habla."
         />
 
-        <div className="flex items-center gap-3 text-lb-xs text-slate-400">
+        <div className="flex items-center gap-3 text-lb-xs text-slate-500">
           <span>{cue.text.trim().split(/\s+/).filter(Boolean).length} palabras</span>
           <button onClick={() => setNotesOpen((value) => !value)} className="font-semibold text-slate-500 hover:text-slate-800">
             {notesOpen ? 'Ocultar' : 'Añadir'} indicación de producción
@@ -352,7 +352,7 @@ function SpeakersPanel({
             <div className="flex-1" />
             <button
               onClick={() => onChange(speakers.filter((row) => row.id !== speaker.id))}
-              className="grid h-7 w-7 place-items-center rounded text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+              className="grid h-7 w-7 place-items-center rounded text-slate-500 hover:bg-rose-50 hover:text-rose-600"
               aria-label="Quitar voz"
             >
               <Trash2 size={13} />
