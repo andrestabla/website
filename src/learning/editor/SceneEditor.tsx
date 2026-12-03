@@ -9,6 +9,7 @@
  * Doble clic sobre el lienzo crea un punto donde se hizo clic; arrastrar lo
  * mueve; el panel de la derecha edita el que esté seleccionado.
  */
+import { ImageUploadButton } from './ImageUpload'
 import { useCallback, useRef, useState } from 'react'
 import {
   ChevronDown, ChevronUp, Copy, Image as ImageIcon, MapPin, Plus, Square, Trash2, AlertTriangle, MessageSquare,
@@ -342,13 +343,16 @@ export function SceneEditor({
               <textarea value={spot.body || ''} onChange={(e) => patchSpot(scene.id, spot.id, { body: e.target.value })} rows={6} className={areaCls} />
             </label>
             <label className="block text-lb-sm">
-              <span className="mb-1 block font-semibold text-slate-600">Imagen (URL)</span>
-              <input
-                value={spot.media?.url || ''}
-                placeholder="https://…"
-                onChange={(e) => patchSpot(scene.id, spot.id, { media: e.target.value ? { url: e.target.value, alt: spot.media?.alt } : undefined })}
-                className={inputCls}
-              />
+              <span className="mb-1 block font-semibold text-slate-600">Imagen</span>
+              <span className="flex items-stretch gap-2">
+                <input
+                  value={spot.media?.url || ''}
+                  placeholder="https://… o súbela"
+                  onChange={(e) => patchSpot(scene.id, spot.id, { media: e.target.value ? { url: e.target.value, alt: spot.media?.alt } : undefined })}
+                  className={inputCls}
+                />
+                <ImageUploadButton onUploaded={(url) => patchSpot(scene.id, spot.id, { media: { url, alt: spot.media?.alt } })} />
+              </span>
             </label>
             {spot.media?.url && (
               <label className="block text-lb-sm">

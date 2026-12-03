@@ -16,8 +16,9 @@ import StarterKit from '@tiptap/starter-kit'
 import { Highlight } from '@tiptap/extension-highlight'
 import { Placeholder } from '@tiptap/extension-placeholder'
 import { TableKit } from '@tiptap/extension-table'
+import { Image } from '@tiptap/extension-image'
 import {
-  Bold, Check, Globe, Heading2, Heading3, Highlighter, Italic, Link2, List, ListOrdered, Quote, Redo2,
+  Bold, Check, Globe, Heading2, Heading3, Highlighter, ImagePlus, Italic, Link2, List, ListOrdered, Quote, Redo2,
   Save, Sparkles, Table2, Underline as UnderlineIcon, Undo2, X,
 } from 'lucide-react'
 import { useDialogs } from '../../cotizador/ui/dialogs'
@@ -29,6 +30,7 @@ import { useFillHeight } from '../lib/useFillHeight'
 import { kindNoun } from '../lib/resources'
 import { Button, IconButton, Notice, Skeleton } from '../ui'
 import { SourcesBox } from './SourcesBox'
+import { uploadImage } from './ImageUpload'
 
 const AUTOSAVE_MS = 2500
 
@@ -36,6 +38,8 @@ const extensions = (placeholder: string) => [
   StarterKit.configure({ heading: { levels: [1, 2, 3, 4] }, link: { openOnClick: false, autolink: true } }),
   Highlight,
   TableKit.configure({ table: { resizable: false } }),
+  // Las imágenes entran por su dirección en el almacenamiento, nunca incrustadas.
+  Image.configure({ allowBase64: false }),
   Placeholder.configure({ placeholder }),
 ]
 
@@ -55,7 +59,7 @@ function ToolButton({ onClick, active, label, children }: { onClick: () => void;
   )
 }
 
-function Toolbar({ editor, onLink }: { editor: Editor; onLink: () => void }) {
+function Toolbar({ editor, onLink, onImage }: { editor: Editor; onLink: () => void; onImage: () => void }) {
   const chain = () => editor.chain().focus()
   return (
     <div className="flex flex-wrap items-center gap-0.5 border-b border-slate-200 bg-white px-3 py-1.5" role="toolbar" aria-label="Formato">
@@ -67,6 +71,7 @@ function Toolbar({ editor, onLink }: { editor: Editor; onLink: () => void }) {
       <ToolButton label="Subrayado" active={editor.isActive('underline')} onClick={() => chain().toggleUnderline().run()}><UnderlineIcon size={15} /></ToolButton>
       <ToolButton label="Resaltar" active={editor.isActive('highlight')} onClick={() => chain().toggleHighlight().run()}><Highlighter size={15} /></ToolButton>
       <ToolButton label="Enlace" active={editor.isActive('link')} onClick={onLink}><Link2 size={15} /></ToolButton>
+      <ToolButton label="Imagen (súbela desde tu equipo)" onClick={onImage}><ImagePlus size={15} /></ToolButton>
       <span className="mx-1 h-5 w-px bg-slate-200" />
       <ToolButton label="Lista" active={editor.isActive('bulletList')} onClick={() => chain().toggleBulletList().run()}><List size={15} /></ToolButton>
       <ToolButton label="Lista numerada" active={editor.isActive('orderedList')} onClick={() => chain().toggleOrderedList().run()}><ListOrdered size={15} /></ToolButton>
@@ -95,7 +100,12 @@ function ProposalView({ html }: { html: string }) {
 
 type Proposal = { html: string; notes: string; sources: Array<{ title: string; url: string }>; web: boolean }
 
-export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved }: {
+/** Lo que el builder necesita del editor para preguntar antes de salir. */
+export type WriterGuard = { pending: () => boolean; save: () => Promise<void>; discard: () => void }
+
+export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved, guard }: {
+  /** Donde el editor deja cómo saber si tiene algo pendiente, guardarlo o soltarlo. */
+  guard?: { current: WriterGuard | null }
   resourceId: string
   stage: LbDocStage
   spec: LbStageSpec
@@ -125,7 +135,25 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
 
   const editor = useEditor({
     extensions: extensions(stage === 'TEXTO' ? 'Escribe el contenido o pídeselo al asistente…' : 'Escribe el guion o pídeselo al asistente…'),
-    editorProps: { attributes: { class: 'lb-prose min-h-[50vh] px-5 py-6 sm:px-14 sm:py-10', 'aria-label': spec.label } },
+    editorProps: {
+      attributes: { class: 'lb-prose min-h-[50vh] px-5 py-6 sm:px-14 sm:py-10', 'aria-label': spec.label },
+      // Pegar o soltar una imagen la sube: no se queda incrustada en el documento.
+      handlePaste: (_view, event) => {
+        const files = [...(event.clipboardData?.files || [])].filter((file) => file.type.startsWith('image/'))
+        if (!files.length) return false
+        event.preventDefault()
+        void insertRef.current(files)
+        return true
+      },
+      handleDrop: (view, event) => {
+        const files = [...(event.dataTransfer?.files || [])].filter((file) => file.type.startsWith('image/'))
+        if (!files.length) return false
+        event.preventDefault()
+        const at = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos
+        void insertRef.current(files, at)
+        return true
+      },
+    },
     onUpdate: () => {
       if (!ready.current) return
       setSaveState('pending')
@@ -134,8 +162,34 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
     },
   })
 
+  /** Quien sale eligió no guardar: el guardado de despedida no corre. */
+  const discarded = useRef(false)
+  const imageInput = useRef<HTMLInputElement>(null)
+  const [uploading, setUploading] = useState(0)
+  /** Sube las imágenes al almacenamiento del workspace y las pone en el documento, por su dirección. */
+  const insertImages = async (files: File[], at?: number) => {
+    if (!editor || !files.length) return
+    setError('')
+    for (const file of files) {
+      setUploading((value) => value + 1)
+      try {
+        const src = await uploadImage(resourceId, file, stage === 'TEXTO' ? 'texto' : 'guion')
+        const node = { type: 'image', attrs: { src, alt: file.name.replace(/\.[a-z0-9]+$/i, '') } }
+        if (typeof at === 'number') editor.chain().focus().insertContentAt(at, node).run()
+        else editor.chain().focus().insertContent(node).run()
+      } catch (e: any) {
+        setError(e?.message || 'No se pudo subir la imagen')
+      } finally {
+        setUploading((value) => value - 1)
+      }
+    }
+  }
+  const insertRef = useRef(insertImages)
+  insertRef.current = insertImages
+
   const saveDraft = useCallback(async () => {
-    if (!editor || conflicted.current) return
+    if (!editor || conflicted.current || discarded.current) return
+    if (timer.current) { window.clearTimeout(timer.current); timer.current = null }
     setSaveState('saving')
     try {
       const payload = await learningApi.stages.draftSave(resourceId, stage, editor.getJSON() as LbDocNode, base.current)
@@ -180,6 +234,18 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
   useEffect(() => () => {
     if (timer.current) { window.clearTimeout(timer.current); void saveDraft() }
   }, [saveDraft])
+
+  const pendingNow = useRef(false)
+  pendingNow.current = saveState !== 'idle'
+  useEffect(() => {
+    if (!guard) return
+    guard.current = {
+      pending: () => pendingNow.current,
+      save: async () => { await saveDraft() },
+      discard: () => { discarded.current = true; if (timer.current) { window.clearTimeout(timer.current); timer.current = null } },
+    }
+    return () => { guard.current = null }
+  }, [guard, saveDraft])
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => { if (saveState !== 'idle') event.preventDefault() }
@@ -263,7 +329,18 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
             Guardar como versión
           </Button>
         </div>
-        {editor && <Toolbar editor={editor} onLink={() => void setLink()} />}
+        {editor && <Toolbar editor={editor} onLink={() => void setLink()} onImage={() => imageInput.current?.click()} />}
+        <input
+          ref={imageInput}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/avif"
+          multiple
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden
+          onChange={(event) => { void insertImages([...(event.target.files || [])]); event.target.value = '' }}
+        />
+        {uploading > 0 && <Notice tone="info" variant="band">Subiendo {uploading === 1 ? 'la imagen' : `${uploading} imágenes`}…</Notice>}
         {error && <Notice tone="danger" variant="band" onClose={() => setError('')}>{error}</Notice>}
         {conflict && <Notice tone="warning" variant="band" title="El borrador dejó de guardarse">{conflict}</Notice>}
         <div className="min-h-0 flex-1 p-3 sm:p-6 lg:overflow-y-auto">

@@ -11,6 +11,7 @@
  * «Editar». Es la misma caja que se publica, no una imitación: la pinta el
  * motor de render (BlockPreview), de modo que no pueden separarse.
  */
+import { ImageUploadButton } from './ImageUpload'
 import { useMemo, useState } from 'react'
 import {
   ChevronDown, ChevronUp, Copy, GripVertical, Plus, Trash2, AlertTriangle, Image as ImageIcon,
@@ -35,7 +36,7 @@ const GROUP_LABEL: Record<string, string> = {
 const ITEM_FIELD_LABEL: Record<string, string> = {
   title: 'Título',
   description: 'Texto',
-  media: 'Imagen (URL)',
+  media: 'Imagen',
   kind: 'Tipo de paso',
   date: 'Fecha',
   pileId: 'Categoría',
@@ -355,13 +356,16 @@ function CoverEditor({
         <textarea value={cover.summary || ''} onChange={(e) => patch({ summary: e.target.value })} rows={4} className={areaCls} />
       </label>
       <label className="block text-lb-sm">
-        <span className="mb-1 block font-semibold text-slate-600">Imagen de portada (URL)</span>
-        <input
-          value={cover.media?.url || ''}
-          onChange={(e) => patch({ media: e.target.value ? { url: e.target.value, alt: cover.media?.alt } : undefined })}
-          className={inputCls}
-          placeholder="https://…"
-        />
+        <span className="mb-1 block font-semibold text-slate-600">Imagen de portada</span>
+        <span className="flex items-stretch gap-2">
+          <input
+            value={cover.media?.url || ''}
+            onChange={(e) => patch({ media: e.target.value ? { url: e.target.value, alt: cover.media?.alt } : undefined })}
+            className={inputCls}
+            placeholder="https://… o súbela"
+          />
+          <ImageUploadButton onUploaded={(url) => patch({ media: { url, alt: cover.media?.alt } })} />
+        </span>
       </label>
       {cover.media?.url && (
         <label className="block text-lb-sm">
@@ -555,12 +559,15 @@ function BlockCard({
 
         {spec.fields.includes('media') && (
           <div className="grid gap-2 sm:grid-cols-2">
-            <input
-              value={block.media?.url || ''}
-              onChange={(e) => patch({ media: e.target.value ? { url: e.target.value, alt: block.media?.alt } : undefined })}
-              className={inputCls}
-              placeholder={block.type === 'video' ? 'URL de YouTube, Vimeo o MP4' : 'URL de la imagen'}
-            />
+            <span className="flex items-stretch gap-2">
+              <input
+                value={block.media?.url || ''}
+                onChange={(e) => patch({ media: e.target.value ? { url: e.target.value, alt: block.media?.alt } : undefined })}
+                className={inputCls}
+                placeholder={block.type === 'video' ? 'URL de YouTube, Vimeo o MP4' : 'URL de la imagen, o súbela'}
+              />
+              {block.type !== 'video' && <ImageUploadButton onUploaded={(url) => patch({ media: { url, alt: block.media?.alt } })} />}
+            </span>
             {block.type === 'image' && (
               <input
                 value={block.media?.alt || ''}
@@ -663,13 +670,15 @@ function BlockCard({
                     }
                     if (field === 'media') {
                       return (
-                        <input
-                          key={field}
-                          value={item.media?.url || ''}
-                          onChange={(e) => update(e.target.value ? { url: e.target.value } : undefined)}
-                          className={inputCls}
-                          placeholder="URL de la imagen"
-                        />
+                        <span key={field} className="flex items-stretch gap-2">
+                          <input
+                            value={item.media?.url || ''}
+                            onChange={(e) => update(e.target.value ? { url: e.target.value } : undefined)}
+                            className={inputCls}
+                            placeholder="URL de la imagen, o súbela"
+                          />
+                          <ImageUploadButton onUploaded={(url) => update({ url })} />
+                        </span>
                       )
                     }
                     if (field === 'description' || field === 'back') {

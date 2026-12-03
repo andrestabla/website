@@ -530,8 +530,8 @@ export const learningApi = {
   },
   media: {
     /** Sube una imagen al almacenamiento del workspace y devuelve su URL. */
-    image: (resourceId: string, dataUrl: string, fileName: string): Promise<{ url: string; bytes: number }> =>
-      post('/api/learning/media', { op: 'image', resourceId, dataUrl, fileName }),
+    image: (resourceId: string, dataUrl: string, fileName: string, stage: 'texto' | 'guion' | 'producido' = 'producido'): Promise<{ url: string; bytes: number }> =>
+      post('/api/learning/media', { op: 'image', resourceId, dataUrl, fileName, stage }),
   },
   /** Subida por trozos del paquete original de una pieza importada. */
   importPkg: {
