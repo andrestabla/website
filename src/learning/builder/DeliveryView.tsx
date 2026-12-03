@@ -84,7 +84,8 @@ export function DeliveryView({
   onShare: (mode: LbShareMode, options?: { embedEnabled?: boolean; rotateCode?: boolean }) => void
   onReview: (enabled: boolean, rotate?: boolean) => void
   versions: VersionRow[]
-  onRestore: (versionId: string) => void
+  /** Sin ella, el historial se ve pero no se restaura: lo hace quien edita el recurso producido. */
+  onRestore?: (versionId: string) => void
   onBeforeDownload: () => Promise<void>
 }) {
   const published = resource.status === 'PUBLISHED'
@@ -147,7 +148,7 @@ export function DeliveryView({
             enabled: true,
             href: learningApi.exportUrl(resource.id, 'json'),
             icon: <FileText size={18} />,
-            title: 'Guion en JSON',
+            title: 'Contenido por bloques (JSON)',
             hint: 'Para archivo o para el pipeline de producción.',
           })}
         </div>
@@ -318,7 +319,7 @@ export function DeliveryView({
               <li key={version.id} className="flex items-center gap-3 py-2 text-lb-sm">
                 <span className="flex-1 truncate text-slate-600">{version.label || VERSION_REASON[version.reason] || version.reason}</span>
                 <span className="shrink-0 text-lb-xs text-slate-400">{timeAgo(version.createdAt)}</span>
-                <Button size="xs" onClick={() => onRestore(version.id)}>Restaurar</Button>
+                {onRestore && <Button size="xs" onClick={() => onRestore(version.id)}>Restaurar</Button>}
               </li>
             ))}
           </ul>

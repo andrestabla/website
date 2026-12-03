@@ -79,7 +79,11 @@ async function read(req: VercelRequest, res: VercelResponse) {
   // El invitado solo ve el documento de una etapa que se haya publicado.
   if (check.role === 'GUEST') {
     const row = await lbStages().findUnique({ where: { resourceId_stage: { resourceId, stage } } })
-    if (!row?.published) return shell('Todavía en construcción', 'Este documento aún no está publicado.', 403, res)
+    if (!row?.published || loaded.resource.status !== 'PUBLISHED') {
+      return shell('Todavía en construcción', 'Este documento aún no está publicado.', 403, res)
+    }
+    // El invitado consulta; no se lleva los archivos de trabajo.
+    if (download) return shell('Descarga no disponible', 'Tu rol consulta el documento en línea.', 403, res)
   }
 
   const asked = Number(req.query?.v) || null
@@ -142,7 +146,7 @@ async function api(req: VercelRequest, res: VercelResponse) {
 
   const respond = async () => {
     // El enlace de revisión de la Escritura y el Guion lo comparte quien escribe en ellas.
-    const states = await stageStates(resourceId, { withToken: can(check.role, 'resource.share') || canEditStage(check.role, 'texto') })
+    const states = await stageStates(resourceId, { withToken: can(check.role, 'resource.share') || canEditStage(check.role, 'texto') || can(check.role, 'comment.create') })
     const tally = await stageCommentTally(resourceId)
     return res.status(200).json({
       ok: true,
@@ -320,6 +324,16 @@ async function api(req: VercelRequest, res: VercelResponse) {
     const version = Number(body.version)
     const doc = Number.isInteger(version) ? await stageDocAt(resourceId, stage, version) : null
     if (!doc) return res.status(404).json({ ok: false, error: 'Esa versión no existe' })
+    // Borrar la versión se lleva sus comentarios. Los de otras personas —el
+    // equipo, un revisor externo— no los borra quien escribe: los modera el gestor.
+    if (!can(check.role, 'comment.moderate')) {
+      const foreign = await lbComments().count({
+        where: { resourceId, anchor: stageAnchor(stage), version, NOT: { authorId: check.session.userId } },
+      })
+      if (foreign > 0) {
+        return res.status(400).json({ ok: false, error: `Esta versión tiene ${foreign} comentario(s) de otras personas: sube una versión nueva, o pide al gestor que la borre` })
+      }
+    }
     const bucket = await workspaceBucket(workspace)
     await removeStageFiles(bucket, [doc])
     await lbStageDocs().delete({ where: { id: doc.id } })

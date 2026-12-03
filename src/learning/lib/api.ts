@@ -298,7 +298,13 @@ async function post(path: string, body: Record<string, unknown>) {
   })
   const payload = await res.json().catch(() => null)
   if (!res.ok || payload?.ok === false) {
-    const error: any = new Error(payload?.error || `Error ${res.status}`)
+    // Un fallo del servidor no le dice nada a quien trabaja: se le da un
+    // mensaje llano y el detalle se deja en la consola para quien lo depure.
+    const internal = res.status >= 500
+    if (internal) console.error(`[learning] ${path} · ${String(body.op || '')} → ${res.status}`, payload?.error || '')
+    const error: any = new Error(
+      internal ? 'No se pudo completar por un fallo del servidor. Inténtalo de nuevo en un momento.' : payload?.error || `No se pudo completar (${res.status})`
+    )
     error.issues = payload?.issues
     error.status = res.status
     throw error

@@ -34,6 +34,26 @@ function text(value: unknown, max: number): string {
   return typeof value === 'string' ? value.normalize('NFC').trim().slice(0, max) : ''
 }
 
+/**
+ * Lo que se responde de un workspace. Campo a campo y nunca la fila entera:
+ * la fila lleva `integrations`, con las claves de API del cliente, y eso solo
+ * sale —enmascarado— por las operaciones de integraciones, que piden su permiso.
+ */
+function publicWorkspace(workspace: any) {
+  return {
+    id: workspace.id,
+    code: workspace.code,
+    name: workspace.name,
+    slug: workspace.slug,
+    kind: workspace.kind,
+    notes: workspace.notes,
+    active: workspace.active,
+    directives: sanitizeDirectives(workspace.directives),
+    createdAt: workspace.createdAt,
+    updatedAt: workspace.updatedAt,
+  }
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST')
@@ -106,7 +126,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // ── Lectura del workspace: basta pertenecer ──
     if (op === 'get' || op === 'team' || op === 'data-sources') {
-      const check = await guard(req, workspaceId, 'library.view')
+      // El equipo —con sus correos— y las fuentes de datos son del taller: el
+      // invitado, que solo consulta lo publicado, no los ve.
+      const check = await guard(req, workspaceId, op === 'get' ? 'library.view' : 'comment.view')
       if (!check.ok) return denied(res, check)
       const workspace = await lbWorkspaces().findUnique({ where: { id: workspaceId } })
       if (!workspace) return res.status(404).json({ ok: false, error: 'Workspace no encontrado' })
@@ -114,7 +136,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (op === 'get') {
         return res.status(200).json({
           ok: true,
-          workspace: { ...workspace, directives: sanitizeDirectives(workspace.directives) },
+          workspace: publicWorkspace(workspace),
           role: check.role,
           capabilities: capabilitiesOf(check.role),
         })
@@ -160,7 +182,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       const updated = await lbWorkspaces().update({ where: { id: workspaceId }, data })
-      return res.status(200).json({ ok: true, workspace: { ...updated, directives: sanitizeDirectives(updated.directives) } })
+      return res.status(200).json({ ok: true, workspace: publicWorkspace(updated) })
     }
 
     if (op === 'delete') {

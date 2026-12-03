@@ -128,8 +128,16 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
     try { await task() } catch (caught: any) { setError(caught?.message || 'No se pudo completar') } finally { setBusy('') }
   }
 
-  const setPublished = (published: boolean, rotate = false) =>
-    run('publish', async () => onStages(await learningApi.stages.publish(resourceId, stage, published, rotate)))
+  const setPublished = async (published: boolean, rotate = false) => {
+    if (rotate) {
+      const ok = await confirm(
+        '¿Generar otro enlace?\n\nEl enlace actual deja de funcionar para todos los que ya lo recibieron.',
+        { title: 'Generar otro enlace', okLabel: 'Generar otro', danger: true }
+      )
+      if (!ok) return
+    }
+    await run('publish', async () => onStages(await learningApi.stages.publish(resourceId, stage, published, rotate)))
+  }
 
   const removeVersion = async () => {
     if (!doc) return
@@ -324,7 +332,7 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
                 onChange={(event) => setPublished(event.target.checked)}
                 className="h-4 w-4 accent-emerald-600"
               />
-              {state?.published ? 'Publicado' : 'Publicar'}
+              {state?.published ? 'Enlace abierto' : 'Abrir enlace de comentarios'}
             </label>
             {state?.published && reviewUrl ? (
               <>
@@ -436,7 +444,7 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
                       <input
                         value={replies[root.id] || ''}
                         onChange={(event) => setReplies((prev) => ({ ...prev, [root.id]: event.target.value }))}
-                        onKeyDown={(event) => { if (event.key === 'Enter') void comment(root.id, replies[root.id] || '', root.id) }}
+                        onKeyDown={(event) => { if (event.key === 'Enter' && busy !== root.id) void comment(root.id, replies[root.id] || '', root.id) }}
                         placeholder="Responder…"
                         className="min-w-0 flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-lb-sm"
                       />

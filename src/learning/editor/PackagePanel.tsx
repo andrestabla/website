@@ -286,6 +286,8 @@ export function PackagePanel({
   }
 
   const clearPackage = async () => {
+    // Quitar el paquete se lleva todas sus versiones entregadas y sus retoques.
+    if (!window.confirm('¿Quitar el paquete?\n\nSe borran la pieza producida, todas sus versiones entregadas (V1, V2…) y los retoques hechos sobre ella. No se puede deshacer.\n\nPara corregirla sin perder el historial, sube una versión nueva.')) return
     setError('')
     setUploading('Borrando…')
     try {

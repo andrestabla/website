@@ -27,6 +27,7 @@
  */
 import crypto from 'node:crypto'
 import { denied, guard, requireModule } from '../_lib/lb-auth.js'
+import { canEditStage } from '../../src/learning/lib/roles.js'
 import { LbZipError, ingestMedia, ingestPackage } from '../_lib/lb-import.js'
 import { lbFiles, lbResources, loadResource, snapshot } from '../_lib/lb-store.js'
 import { resourceFolder, uploadPartKey, workspaceBucket } from '../_lib/lb-storage.js'
@@ -62,6 +63,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const check = await guard(req, resource.workspaceId, 'resource.edit', gate.session)
     if (!check.ok) return denied(res, check)
+
+    // Subir trozos lo hace también quien sube un guion; abrir, reemplazar o
+    // borrar la pieza producida es de quien la produce.
+    if ((op === 'ingest' || op === 'clear') && !canEditStage(check.role, 'producido')) {
+      return res.status(403).json({ ok: false, error: 'La pieza producida la cambian el gestor y el diseñador gráfico' })
+    }
 
     const bucket = await workspaceBucket(workspace)
     const folder = resourceFolder(workspace.code, resource.code)

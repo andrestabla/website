@@ -9,11 +9,13 @@ import type { LbDirectives } from '../lib/directives'
 import { eyebrowCls } from '../editor/ui'
 import { Notice } from '../ui'
 
-export function ReviewView({ errors, warnings, directives, workspaceName }: {
+export function ReviewView({ errors, warnings, directives, workspaceName, servesOriginal }: {
   errors: LbIssue[]
   warnings: LbIssue[]
   directives: LbDirectives
   workspaceName: string
+  /** Se entrega la pieza original: lo que le falte a la versión por bloques no frena nada. */
+  servesOriginal?: boolean
 }) {
   const structure = directives.instructional
   const rules = structure.rules
@@ -22,14 +24,16 @@ export function ReviewView({ errors, warnings, directives, workspaceName }: {
   return (
     <div className="mx-auto max-w-3xl space-y-4 p-5">
       <Notice
-        tone={errors.length ? 'danger' : 'success'}
+        tone={errors.length ? (servesOriginal ? 'warning' : 'danger') : 'success'}
         title={errors.length
-          ? `${errors.length} punto(s) incumplen las directivas de ${workspaceName}`
+          ? `${errors.length} punto(s) ${servesOriginal ? 'de la versión por bloques ' : ''}incumplen las directivas de ${workspaceName}`
           : `El recurso cumple las directivas de ${workspaceName}`}
         variant="card"
       >
         {errors.length
-          ? 'Mientras queden errores no se puede publicar ni descargar el paquete.'
+          ? servesOriginal
+            ? 'No frenan la entrega: lo que se publica y se descarga es la pieza producida, no esta versión por bloques.'
+            : 'Mientras queden errores no se puede publicar ni descargar el paquete.'
           : 'Se puede publicar y descargar en cualquier formato habilitado.'}
       </Notice>
 

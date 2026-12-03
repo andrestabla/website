@@ -14,6 +14,7 @@
  */
 import crypto from 'node:crypto'
 import { denied, guard, requireModule } from '../_lib/lb-auth.js'
+import { canEditStage } from '../../src/learning/lib/roles.js'
 import { contentTypeFor } from '../_lib/lb-mirror-html.js'
 import { loadResource } from '../_lib/lb-store.js'
 import { resourceFolder, workspaceBucket } from '../_lib/lb-storage.js'
@@ -49,6 +50,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const check = await guard(req, resource.workspaceId, 'resource.edit', gate.session)
     if (!check.ok) return denied(res, check)
+    // Locuciones e imágenes son de la pieza producida: las pone quien la produce.
+    if (!canEditStage(check.role, 'producido')) {
+      return res.status(403).json({ ok: false, error: 'La pieza producida la cambian el gestor y el diseñador gráfico' })
+    }
 
     // Llega como data URL desde el selector de archivos del navegador.
     const dataUrl = String(body.dataUrl || '')

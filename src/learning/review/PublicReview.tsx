@@ -97,7 +97,7 @@ export default function PublicReview() {
   }, [token])
 
   useEffect(() => {
-    if (info) document.title = `Revisión${info.stageLabel ? ` del ${info.stageLabel.toLowerCase()}` : ''} · ${info.title}`
+    if (info) document.title = `Revisión${info.stageLabel ? ` · ${info.stageLabel}` : ''} · ${info.title}`
   }, [info])
 
   if (loading) {
@@ -145,7 +145,7 @@ function Identify({ token, info, onDone }: { token: string; info: Info; onDone: 
         <h1 className="mt-2 text-lb-xl font-bold leading-tight text-slate-900">{info.title}</h1>
         {info.subtitle && <p className="mt-1 text-lb-base text-slate-500">{info.subtitle}</p>}
         <p className="mt-4 text-lb-base leading-relaxed text-slate-600">
-          Te invitaron a revisar {info.stageLabel ? `el ${info.stageLabel.toLowerCase()} de este recurso` : 'este recurso'}. Indica quién eres para que el equipo sepa de quién es cada comentario.
+          Te invitaron a revisar {info.stageLabel ? `la etapa de ${info.stageLabel} de este recurso` : 'este recurso'}. Indica quién eres para que el equipo sepa de quién es cada comentario.
         </p>
 
         <label className="mt-5 block text-lb-sm font-semibold text-slate-700">
@@ -221,7 +221,9 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
   const [editing, setEditing] = useState<{ id: string; body: string } | null>(null)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
-  const [panelOpen, setPanelOpen] = useState(true)
+  const [panelOpen, setPanelOpen] = useState(() => (typeof window === 'undefined' ? true : window.matchMedia('(min-width: 1024px)').matches))
+  /** Aviso de que el comentario quedó publicado y qué pasa después. */
+  const [sent, setSent] = useState(false)
   const pendingFocus = useRef<LbReviewTarget | null>(null)
 
   const toFrame = useCallback((message: Record<string, unknown>) => {
@@ -347,7 +349,7 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
   const send = () => run('new', async () => {
     if (!pick || !draft.trim()) return
     await call(token, 'create', { body: draft.trim(), target: pick.target, anchor: pick.anchor, version: viewing })
-    setDraft(''); setPick(null)
+    setDraft(''); setPick(null); setSent(true)
   })
 
   const reply = (root: ReviewComment) => run(root.id, async () => {
@@ -401,11 +403,11 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
         <div className="flex-1" />
         {row.mine && editing?.id !== row.id && (
           <>
-            <button onClick={() => setEditing({ id: row.id, body: row.body })} className="text-slate-300 hover:text-slate-600" aria-label="Editar">
-              <Pencil size={12} />
+            <button onClick={() => setEditing({ id: row.id, body: row.body })} className="grid h-7 w-7 place-items-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-800" aria-label="Editar mi comentario" title="Editar">
+              <Pencil size={13} />
             </button>
-            <button onClick={() => remove(row)} className="text-slate-300 hover:text-rose-600" aria-label="Borrar">
-              <Trash2 size={12} />
+            <button onClick={() => remove(row)} className="grid h-7 w-7 place-items-center rounded-md text-slate-500 hover:bg-rose-50 hover:text-rose-600" aria-label="Borrar mi comentario" title="Borrar">
+              <Trash2 size={13} />
             </button>
           </>
         )}
@@ -463,9 +465,10 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
         <button
           disabled={!isLive}
           onClick={() => { setPick({ target: null, anchor: '' }); setPointing(false); setPanelOpen(true) }}
-          className="hidden disabled:opacity-40 items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-2 text-lb-sm font-semibold text-slate-600 hover:bg-slate-50 sm:inline-flex"
+          aria-label="Comentario general"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-2 text-lb-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-40"
         >
-          <MessageSquarePlus size={14} /> Comentario general
+          <MessageSquarePlus size={14} /> <span className="hidden sm:inline">Comentario general</span>
         </button>
         <div className="flex items-center gap-2 text-lb-xs text-slate-500">
           <span className="hidden md:inline">
@@ -500,8 +503,8 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
       )}
       {pointing && (
         <div className="shrink-0 bg-amber-100 px-4 py-1.5 text-center text-lb-sm font-semibold text-amber-900">
-          Pasa el ratón por la pieza y haz clic sobre la foto, el texto o el botón que quieras comentar. En una imagen, el
-          comentario queda en el punto exacto donde hagas clic.
+          Toca o haz clic en la foto, el texto o el botón que quieras comentar. En una imagen, el comentario queda en
+          el punto exacto que señales.
         </div>
       )}
 
@@ -522,7 +525,7 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
                 <div className="flex items-start gap-2">
                   {pick.target ? <Crosshair size={14} className="mt-0.5 shrink-0 text-lb-accent-600" /> : <MessageSquare size={14} className="mt-0.5 shrink-0 text-lb-accent-600" />}
                   <div className="min-w-0 flex-1 text-lb-sm">
-                    <div className="font-bold text-lb-accent-900">{pick.target ? describeTarget(pick.target) : `Comentario general sobre ${info.stageLabel ? `el ${info.stageLabel.toLowerCase()}` : 'el recurso'}`}</div>
+                    <div className="font-bold text-lb-accent-900">{pick.target ? describeTarget(pick.target) : `Comentario general sobre ${info.stageLabel ? `la etapa de ${info.stageLabel}` : 'el recurso'}`}</div>
                     {pick.target?.section && <div className="truncate text-lb-accent-700/80">en «{pick.target.section}»</div>}
                   </div>
                   <button onClick={() => setPick(null)} className="text-lb-accent-400 hover:text-lb-accent-700" aria-label="Descartar"><X size={15} /></button>
@@ -596,6 +599,12 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
               )}
             </div>
 
+            {sent && (
+              <div className="mx-3 mt-2 flex items-center justify-between gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-lb-sm text-emerald-800">
+                <span><b>Comentario publicado.</b> El equipo lo verá aquí y te responderá en este mismo hilo; vuelve a este enlace para ver la respuesta.</span>
+                <button onClick={() => setSent(false)} aria-label="Cerrar aviso"><X size={13} /></button>
+              </div>
+            )}
             {notice && (
               <div className="mx-3 mt-2 flex items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-2 text-lb-sm text-amber-800">
                 <span>{notice}</span>
@@ -617,7 +626,8 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
               )}
               {visibleRoots.length === 0 && !pick && !stateFilter && !listVersion && (
                 <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-lb-sm leading-relaxed text-slate-400">
-                  Aún no hay comentarios. Pulsa <b className="text-slate-600">Señalar para comentar</b> y haz clic sobre lo que quieras revisar.
+                  Aún no hay comentarios. Pulsa <b className="text-slate-600">Señalar para comentar</b> y toca lo que quieras
+                  revisar. El equipo responde en cada hilo y lo marca como atendido; vuelve a este enlace para ver su respuesta.
                 </div>
               )}
               {visibleRoots.map((root) => (
