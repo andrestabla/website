@@ -16,12 +16,14 @@ import {
 } from '../_lib/lb-store.js'
 import { resourceFolder, workspaceBucket } from '../_lib/lb-storage.js'
 import { lbDeliveries, liveVersion, pkgPrefix } from '../_lib/lb-delivery.js'
-import { lbStageDocs, lbStages, removeStageFiles } from '../_lib/lb-stages.js'
+import { ensureStage, lbStageDocs, lbStages, removeStageFiles } from '../_lib/lb-stages.js'
+import { flowState } from '../../src/learning/lib/flow.js'
 import { isStageStatus, stageKeyOfRow } from '../../src/learning/lib/stages.js'
 import {
   deliveryIssues, sanitizeResourceContent, scaffoldResourceContent, validateResourceContent,
 } from '../../src/learning/lib/content.js'
 import { sanitizeFinal } from '../../src/learning/lib/final.js'
+import { familyOf } from '../../src/learning/lib/content.js'
 import { sanitizeDirectives } from '../../src/learning/lib/directives.js'
 import { can, canEditStage } from '../../src/learning/lib/roles.js'
 import { resourceCodeFor, takenResourceCodes } from '../_lib/lb-codes.js'
@@ -131,13 +133,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       // En qué va cada etapa, para decir en la tarjeta dónde está el recurso.
       const stageRows = await lbStages()
-        .findMany({ where: { resourceId: { in: visibleRows.map((row: any) => row.id) } }, select: { resourceId: true, stage: true, status: true } })
+        .findMany({ where: { resourceId: { in: visibleRows.map((row: any) => row.id) } }, select: { resourceId: true, stage: true, status: true, statusAt: true } })
         .catch(() => [])
       const progressBy = new Map<string, Record<string, string>>()
+      const sinceBy = new Map<string, Record<string, Date>>()
       for (const row of stageRows as any[]) {
         const key = stageKeyOfRow(row.stage)
         if (!key || !isStageStatus(row.status)) continue
         progressBy.set(row.resourceId, { ...(progressBy.get(row.resourceId) || {}), [key]: row.status })
+        // Desde cuándo está cada etapa como está: el tablero dice cuánto lleva detenido un recurso.
+        if (row.statusAt) sinceBy.set(row.resourceId, { ...(sinceBy.get(row.resourceId) || {}), [key]: row.statusAt })
       }
 
       const resources = visibleRows.map((row: any) => ({
@@ -145,6 +150,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         role: roleByWorkspace.get(row.workspaceId),
         openComments: openBy.get(row.id) || 0,
         progress: progressBy.get(row.id) || {},
+        progressAt: sinceBy.get(row.id) || {},
       }))
 
       // Las carpetas solo tienen sentido dentro de un workspace concreto.
@@ -166,6 +172,73 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       return res.status(200).json({ ok: true, resources, folders })
+    }
+
+    // ── La bandeja: lo que espera a quien entra, en todos sus workspaces ──
+    if (op === 'inbox') {
+      const { session, allowed } = await lbSessionState(req)
+      if (!session) return res.status(401).json({ ok: false, error: 'Unauthenticated' })
+      if (!allowed) return res.status(403).json({ ok: false, error: 'Sin acceso a Learning Builder' })
+
+      const visible = (await visibleWorkspaces(session)).filter((entry) => entry.workspace.active !== false && entry.role !== 'GUEST')
+      if (!visible.length) return res.status(200).json({ ok: true, items: [] })
+      const roleByWorkspace = new Map(visible.map((entry) => [entry.workspace.id, entry.role]))
+
+      // Solo los recursos que llevan flujo de etapas: los de antes no tienen turno de nadie.
+      const stageRows: any[] = await lbStages()
+        .findMany({
+          where: { resource: { workspaceId: { in: [...roleByWorkspace.keys()] }, deletedAt: null, status: { not: 'ARCHIVED' } } },
+          select: { resourceId: true, stage: true, status: true, statusAt: true },
+        })
+        .catch(() => [])
+      const progressBy = new Map<string, Record<string, any>>()
+      const sinceBy = new Map<string, Record<string, Date | null>>()
+      for (const row of stageRows) {
+        const key = stageKeyOfRow(row.stage)
+        if (!key || !isStageStatus(row.status)) continue
+        progressBy.set(row.resourceId, { ...(progressBy.get(row.resourceId) || {}), [key]: row.status })
+        sinceBy.set(row.resourceId, { ...(sinceBy.get(row.resourceId) || {}), [key]: row.statusAt })
+      }
+      if (!progressBy.size) return res.status(200).json({ ok: true, items: [] })
+
+      const rows: any[] = await lbResources().findMany({
+        where: { id: { in: [...progressBy.keys()] } },
+        include: { workspace: true },
+      })
+      const waiting = rows
+        .map((row) => ({ row, role: roleByWorkspace.get(row.workspaceId) || null, flow: flowState(roleByWorkspace.get(row.workspaceId), progressBy.get(row.id)) }))
+        .filter((entry) => entry.flow.turn !== null)
+
+      const openThreads = waiting.length
+        ? await lbComments()
+            .groupBy({ by: ['resourceId'], where: { resourceId: { in: waiting.map((entry) => entry.row.id) }, parentId: null, status: 'OPEN' }, _count: { _all: true } })
+            .catch(() => [])
+        : []
+      const openBy = new Map<string, number>((openThreads as any[]).map((row) => [row.resourceId, row._count?._all || 0]))
+
+      const order = { approve: 0, write: 1, review: 2, waiting: 3 } as const
+      const items = waiting
+        .map(({ row, role, flow }) => ({
+          id: row.id,
+          code: row.code,
+          clientCode: row.clientCode || null,
+          title: row.title,
+          kind: row.kind,
+          course: row.course || null,
+          workspaceCode: row.workspace?.code || '',
+          workspaceName: row.workspace?.name || '',
+          role,
+          stage: flow.stage,
+          status: flow.status,
+          turn: flow.turn,
+          // Desde cuándo está así; si nadie tocó el estado, desde su última edición.
+          since: sinceBy.get(row.id)?.[flow.stage] || row.updatedAt,
+          openComments: openBy.get(row.id) || 0,
+        }))
+        // Primero lo que solo esta persona puede destrabar; dentro de cada grupo, lo que más lleva esperando.
+        .sort((a, b) => order[a.turn!] - order[b.turn!] || new Date(a.since).getTime() - new Date(b.since).getTime())
+        .slice(0, 200)
+      return res.status(200).json({ ok: true, items })
     }
 
     if (op === 'create') {
@@ -204,6 +277,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         },
         include: { workspace: true },
       })
+      // El recurso nace dentro del flujo, en el Guion: así aparece en la bandeja
+      // de quien lo escribe sin esperar a que alguien toque una etapa. La pieza
+      // importada es la excepción: llega ya producida.
+      if (familyOf(kind) !== 'mirror') await ensureStage(created.id, 'GUION').catch(() => undefined)
       return res.status(200).json({ ok: true, resource: summarize(created) })
     }
 

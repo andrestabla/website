@@ -134,6 +134,26 @@ export type ResourceRow = {
   openComments?: number
   /** Estado de cada etapa que ya tiene uno; las que faltan van «en curso». */
   progress?: Partial<Record<LbStageKey, LbStageStatus>>
+  /** Desde cuándo está cada etapa en su estado actual. */
+  progressAt?: Partial<Record<LbStageKey, string>>
+}
+
+/** Un recurso que espera algo de quien mira, o del que conviene estar al tanto. */
+export type InboxItem = {
+  id: string
+  code: string
+  clientCode: string | null
+  title: string
+  kind: LbResourceKind
+  course: string | null
+  workspaceCode: string
+  workspaceName: string
+  role: LbRole
+  stage: LbStageKey
+  status: LbStageStatus
+  turn: 'write' | 'approve' | 'review' | 'waiting'
+  since: string
+  openComments: number
 }
 
 export type ResourceDetail = ResourceRow & {
@@ -368,6 +388,8 @@ export const learningApi = {
       post('/api/learning/folders', { op: 'move-resources', workspaceId, resourceIds, folderId }),
   },
   resources: {
+    /** Lo que espera a quien entra, en todos sus workspaces, ya ordenado por urgencia. */
+    inbox: (): Promise<{ items: InboxItem[] }> => post('/api/learning/resources', { op: 'inbox' }),
     library: (workspaceCode?: string): Promise<{ resources: ResourceRow[]; folders?: FolderRow[] }> =>
       post('/api/learning/resources', { op: 'library', workspaceCode }),
     /** Acepta el id interno o el código legible (el de la URL). */
