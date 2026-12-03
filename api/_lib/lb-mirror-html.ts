@@ -275,6 +275,30 @@ const EDITOR_BRIDGE = `
     span.setAttribute('contenteditable', 'plaintext-only');
   });
 
+  // Una pieza por pantallas —un carrusel, una presentación— deja fuera de
+  // juego todo lo que no está a la vista: marca esas pantallas como inertes
+  // para que el tabulador no entre en ellas. Para quien navega es lo correcto;
+  // para quien edita significa que no puede poner el cursor en ningún texto
+  // que no sea de la primera pantalla. Dentro del editor nada es inerte, y se
+  // vigila, porque la pieza lo vuelve a marcar cada vez que cambia de pantalla.
+  function lbDespertar(){
+    var dormidos = document.querySelectorAll('[inert]');
+    for (var d = 0; d < dormidos.length; d++) dormidos[d].removeAttribute('inert');
+  }
+  lbDespertar();
+  try {
+    new MutationObserver(lbDespertar).observe(document.documentElement, {
+      attributes: true, attributeFilter: ['inert'], subtree: true
+    });
+  } catch (e) {}
+
+  // Mientras se escribe, las teclas son del texto: en esas mismas piezas las
+  // flechas cambian de pantalla, y mover el cursor se llevaría la pieza.
+  window.addEventListener('keydown', function(event){
+    var t = event.target;
+    if (t && t.closest && t.closest('[data-lb-t]')) event.stopPropagation();
+  }, true);
+
   imagenes.forEach(function(img, index){
     img.setAttribute('data-lb-i', String(index));
     img.classList.add('lb-img');
@@ -375,7 +399,17 @@ const EDITOR_BRIDGE = `
     // El salto es seco a propósito: una lectura larga mide cientos de miles de
     // píxeles y el desplazamiento suave, ahí, no llega nunca. El destello de
     // abajo es lo que dice dónde ha caído.
-    cabeza.scrollIntoView({ block: 'start', behavior: 'instant' });
+    // En una pieza por pantallas la sección no está más abajo sino a un lado.
+    // Ir solo hasta el título dejaría dos pantallas a medias: primero se trae
+    // entera la pantalla que lo contiene, y dentro de ella, el título.
+    for (var p = cabeza.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      var caja = p.getBoundingClientRect();
+      if (caja.width >= innerWidth * 0.9 && caja.width <= innerWidth * 1.1 && Math.abs(caja.left) > 2) {
+        p.scrollIntoView({ inline: 'start', block: 'nearest', behavior: 'instant' });
+        break;
+      }
+    }
+    cabeza.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' });
     cabeza.classList.add('lb-aqui');
     setTimeout(function(){ cabeza.classList.remove('lb-aqui'); }, 1200);
   });
@@ -384,15 +418,24 @@ const EDITOR_BRIDGE = `
     var ultima = -1, pedido = 0;
     function lbMirar(){
       pedido = 0;
-      var actual = 0;
+      // Solo cuentan los títulos de la pantalla que se ve: en una pieza por
+      // pantallas los de las demás están a los lados, a la misma altura. Si
+      // ninguno ha pasado todavía la línea de arriba, manda el primero a la vista.
+      var actual = -1, primera = -1;
       for (var s = 0; s < cabezas.length; s++) {
-        if (cabezas[s].getBoundingClientRect().top <= 80) actual = s; else break;
+        var r = cabezas[s].getBoundingClientRect();
+        if (r.right <= 0 || r.left >= innerWidth) continue;
+        if (primera < 0) primera = s;
+        if (r.top <= 80) actual = s; else break;
       }
+      if (actual < 0) actual = primera < 0 ? 0 : primera;
       if (actual !== ultima) { ultima = actual; avisar({ type: 'at', at: actual }); }
     }
-    window.addEventListener('scroll', function(){
+    // En captura y sobre el documento: quien se desplaza no siempre es la
+    // ventana —en un carrusel es el cuerpo o una pantalla—, y ese aviso no sube.
+    document.addEventListener('scroll', function(){
       if (!pedido) pedido = requestAnimationFrame(lbMirar);
-    }, { passive: true });
+    }, { passive: true, capture: true });
   }
 
   avisar({
