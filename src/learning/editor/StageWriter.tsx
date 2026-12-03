@@ -117,6 +117,10 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
   const [proposal, setProposal] = useState<Proposal | null>(null)
   const timer = useRef<number | null>(null)
   const ready = useRef(false)
+  /** El borrador del que se partió; si otra persona guarda después, el servidor lo dice. */
+  const base = useRef<string | null>(null)
+  const [conflict, setConflict] = useState('')
+  const conflicted = useRef(false)
   const fill = useFillHeight<HTMLDivElement>(420)
 
   const editor = useEditor({
@@ -131,13 +135,18 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
   })
 
   const saveDraft = useCallback(async () => {
-    if (!editor) return
+    if (!editor || conflicted.current) return
     setSaveState('saving')
     try {
-      const payload = await learningApi.stages.draftSave(resourceId, stage, editor.getJSON() as LbDocNode)
+      const payload = await learningApi.stages.draftSave(resourceId, stage, editor.getJSON() as LbDocNode, base.current)
+      base.current = payload.draftAt
       setDraftAt(payload.draftAt)
       setSaveState('idle')
-    } catch (e: any) { setError(e.message); setSaveState('pending') }
+    } catch (e: any) {
+      // Otra persona guardó este mismo borrador: no se insiste encima del suyo.
+      if (e.conflict) { conflicted.current = true; setConflict(e.message) } else setError(e.message)
+      setSaveState('pending')
+    }
   }, [editor, resourceId, stage])
 
   // Al abrir: el borrador, o la versión vigente convertida para editar.
@@ -151,6 +160,7 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
         else if (payload.html) editor.commands.setContent(payload.html, { emitUpdate: false })
         setFrom(payload.from)
         setDraftAt(payload.draftAt ?? null)
+        base.current = payload.draftAt ?? null
       })
       .catch((e) => { if (alive) setError(e.message) })
       .finally(() => { if (alive) { setLoading(false); ready.current = true } })
@@ -255,6 +265,7 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
         </div>
         {editor && <Toolbar editor={editor} onLink={() => void setLink()} />}
         {error && <Notice tone="danger" variant="band" onClose={() => setError('')}>{error}</Notice>}
+        {conflict && <Notice tone="warning" variant="band" title="El borrador dejó de guardarse">{conflict}</Notice>}
         <div className="min-h-0 flex-1 p-3 sm:p-6 lg:overflow-y-auto">
           <div className="mx-auto max-w-[860px] rounded-md border border-slate-200 bg-white shadow-sm">
             {loading ? (

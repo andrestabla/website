@@ -37,6 +37,7 @@ import { folderSpec, moveError, type LbFolderType } from './lib/folders'
 import { LB_STAGE_KEYS, LB_STAGE_SPECS, LB_STAGE_STATUS_LABEL, currentFlowStage } from './lib/stages'
 import { CardsSkeleton, Notice, Segmented } from './ui'
 import { LB_TURN_LABEL, flowState, isActionable } from './lib/flow'
+import { NewsBell } from './NewsBell'
 import { FlowBoard } from './FlowBoard'
 import { Columns3, LayoutGrid } from 'lucide-react'
 
@@ -673,6 +674,8 @@ export function LearningHome() {
         )}
 
         <div className="flex-1" />
+
+        {role && role !== 'GUEST' && <NewsBell />}
 
         {can(role, 'comment.view') && current && (
           <button

@@ -228,6 +228,17 @@ async function api(req: VercelRequest, res: VercelResponse) {
   if (op === 'draft-save') {
     if (!validDoc(body.doc)) return res.status(400).json({ ok: false, error: 'El documento no es válido o es demasiado grande' })
     const row = await ensureStage(resourceId, stage)
+    // Si otra persona guardó este borrador después de que quien escribe lo
+    // abriera, no se pisa: se le avisa con su nombre.
+    const base = typeof body.baseDraftAt === 'string' && body.baseDraftAt ? new Date(body.baseDraftAt).getTime() : 0
+    if (row.draft && row.draftAt && row.draftById && row.draftById !== check.session.userId && new Date(row.draftAt).getTime() > base + 1000) {
+      const other = (await usersByIds([row.draftById])).get(row.draftById)?.displayName || 'Otra persona'
+      return res.status(409).json({
+        ok: false,
+        conflict: true,
+        error: `${other} guardó cambios en este documento mientras escribías. Copia lo que no quieras perder y recarga para ver su versión.`,
+      })
+    }
     const saved = await lbStages().update({
       where: { id: row.id },
       data: { draft: body.doc, draftAt: new Date(), draftById: check.session.userId },

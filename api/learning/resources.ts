@@ -18,6 +18,25 @@ import { resourceFolder, workspaceBucket } from '../_lib/lb-storage.js'
 import { lbDeliveries, liveVersion, pkgPrefix } from '../_lib/lb-delivery.js'
 import { ensureStage, lbStageDocs, lbStages, removeStageFiles } from '../_lib/lb-stages.js'
 import { flowState } from '../../src/learning/lib/flow.js'
+import crypto from 'node:crypto'
+import { newsFor, resourceActivity } from '../_lib/lb-activity.js'
+
+/**
+ * La huella del contenido tal como está guardado. Quien edita la recibe al
+ * abrir y la devuelve al guardar: si ya no coincide, alguien más guardó entre
+ * medias y no se pisa su trabajo en silencio. Se usa una huella y no la fecha
+ * de la fila porque esa fecha también cambia con cada lectura pública.
+ */
+function revOf(value: unknown): string {
+  // Con las claves ordenadas: la base de datos no garantiza devolverlas en el
+  // orden en que se guardaron, y el mismo contenido debe dar la misma huella.
+  const canonical = (node: unknown): unknown =>
+    Array.isArray(node) ? node.map(canonical)
+    : node && typeof node === 'object'
+      ? Object.fromEntries(Object.keys(node as object).sort().map((key) => [key, canonical((node as any)[key])]))
+      : node
+  return crypto.createHash('sha1').update(JSON.stringify(canonical(value ?? null))).digest('base64url').slice(0, 16)
+}
 import { stageOfAnchor, isStageStatus, stageKeyOfRow } from '../../src/learning/lib/stages.js'
 import {
   deliveryIssues, sanitizeResourceContent, scaffoldResourceContent, validateResourceContent,
@@ -172,6 +191,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       return res.status(200).json({ ok: true, resources, folders })
+    }
+
+    // ── Novedades: lo que hicieron otros y le atañe a quien entra ──
+    if (op === 'news') {
+      const { session, allowed } = await lbSessionState(req)
+      if (!session) return res.status(401).json({ ok: false, error: 'Unauthenticated' })
+      if (!allowed) return res.status(403).json({ ok: false, error: 'Sin acceso a Learning Builder' })
+      const visible = (await visibleWorkspaces(session)).filter((entry) => entry.workspace.active !== false)
+      const events = await newsFor({
+        userId: session.userId,
+        userName: session.displayName || session.username || '',
+        roles: new Map(visible.map((entry) => [entry.workspace.id, entry.role])),
+      })
+      return res.status(200).json({ ok: true, events })
     }
 
     // ── La bandeja: lo que espera a quien entra, en todos sus workspaces ──
@@ -393,7 +426,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const capability =
       op === 'get' ? 'resource.view'
-      : op === 'versions' || op === 'deliveries' ? 'resource.view'
+      : op === 'versions' || op === 'deliveries' || op === 'rev' || op === 'activity' ? 'resource.view'
       : op === 'delete' || op === 'untrash' || op === 'purge' ? 'resource.delete'
       : op === 'publish' || op === 'unpublish' || op === 'archive' ? 'resource.publish'
       : op === 'share' || op === 'review' ? 'resource.share'
@@ -411,6 +444,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({
         ok: true,
         resource: { ...summarize(resource), content, final, createdAt: resource.createdAt },
+        contentRev: revOf(content),
         workspace: { id: workspace.id, name: workspace.name, slug: workspace.slug, kind: workspace.kind },
         directives,
         role: check.role,
@@ -431,7 +465,33 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(403).json({ ok: false, error: 'El recurso producido lo editan el gestor y el diseñador gráfico' })
     }
 
+    // Lo mínimo para saber, sin recargar, si el contenido cambió por debajo.
+    if (op === 'rev') {
+      return res.status(200).json({ ok: true, contentRev: revOf(content), status: resource.status })
+    }
+
+    // El historial del recurso: lo que dejó rastro, de lo más reciente a lo primero.
+    if (op === 'activity') {
+      if (!can(check.role, 'comment.view')) return res.status(403).json({ ok: false, error: 'Tu rol no ve el historial del recurso' })
+      return res.status(200).json({ ok: true, events: await resourceActivity(resourceId) })
+    }
+
     if (op === 'update') {
+      // Si quien guarda partió de un contenido que ya no es el guardado, otra
+      // persona guardó entre medias: se le dice, en vez de pisar lo de ella.
+      // Devolver exactamente lo que ya está guardado no pisa nada: pasa cuando
+      // el propio servidor escribió (una locución) y el editor lo adopta.
+      if (
+        body.content !== undefined && typeof body.baseContentRev === 'string' && body.baseContentRev &&
+        body.baseContentRev !== revOf(content) &&
+        revOf(sanitizeResourceContent(resource.kind, body.content, directives)) !== revOf(content)
+      ) {
+        return res.status(409).json({
+          ok: false,
+          conflict: true,
+          error: 'Otra persona guardó cambios en este recurso mientras editabas. Recarga para verlos; lo último que escribiste no se guardó.',
+        })
+      }
       const data: Record<string, unknown> = {}
       if (typeof body.title === 'string') data.title = text(body.title, 200) || 'Recurso sin título'
       if (typeof body.subtitle === 'string') data.subtitle = text(body.subtitle, 300) || null
@@ -461,7 +521,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       const updated = await lbResources().update({ where: { id: resourceId }, data, include: { workspace: true } })
-      return res.status(200).json({ ok: true, resource: summarize(updated), issues: validateResourceContent(resource.kind, nextContent, directives) })
+      return res.status(200).json({
+        ok: true,
+        resource: summarize(updated),
+        issues: validateResourceContent(resource.kind, nextContent, directives),
+        // La huella de lo que quedó guardado, leído de vuelta: es de la que parte el siguiente guardado.
+        contentRev: revOf(sanitizeResourceContent(resource.kind, updated.content, directives)),
+      })
     }
 
     if (op === 'validate') {
@@ -638,7 +704,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       await snapshot(resourceId, content, 'restore', check.session.userId, 'Antes de restaurar')
       const restored = sanitizeResourceContent(resource.kind, version.content, directives)
       await lbResources().update({ where: { id: resourceId }, data: { content: restored as any } })
-      return res.status(200).json({ ok: true, content: restored, issues: validateResourceContent(resource.kind, restored, directives) })
+      return res.status(200).json({
+        ok: true,
+        content: restored,
+        issues: validateResourceContent(resource.kind, restored, directives),
+        contentRev: revOf(sanitizeResourceContent(resource.kind, restored, directives)),
+      })
     }
 
     return res.status(400).json({ ok: false, error: `Operación desconocida: ${op}` })

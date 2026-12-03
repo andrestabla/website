@@ -13,6 +13,7 @@ import { BRAND_MARK } from '../lib/seo'
 import { LB_ROLE_HINT, LB_ROLE_LABEL, LB_ROLE_STYLE } from './lib/roles'
 import { learningApi, timeAgo, type InboxItem, type WorkspaceRow } from './lib/api'
 import { InboxPanel } from './InboxPanel'
+import { NewsBell } from './NewsBell'
 import { CardsSkeleton, Notice } from './ui'
 
 const KIND_LABEL: Record<string, string> = {
@@ -75,6 +76,8 @@ export function WorkspacesGrid() {
           <div className="text-sm font-black tracking-tight">Learning Builder</div>
           <div className="text-lb-2xs text-slate-400">Tu trabajo y tus workspaces</div>
         </div>
+        <div className="flex-1" />
+        {workspaces.some((workspace) => workspace.role !== 'GUEST') && <NewsBell />}
       </header>
 
       {error && <Notice tone="danger" variant="band" onClose={() => setError('')}>{error}</Notice>}
