@@ -26,6 +26,8 @@ import { aiJobKey, forgetAiJob, learningApi, timeAgo, type StagesPayload } from 
 import { docIsEmpty, type LbDocNode } from '../lib/doc'
 import type { LbDocStage, LbStageSpec } from '../lib/stages'
 import { textareaCls } from './ui'
+import { Segmented } from '../ui'
+import { Presentation, Rows3 } from 'lucide-react'
 import { useFillHeight } from '../lib/useFillHeight'
 import { kindNoun } from '../lib/resources'
 import { Button, IconButton, Notice, Skeleton } from '../ui'
@@ -98,12 +100,15 @@ function ProposalView({ html }: { html: string }) {
   return <EditorContent editor={editor} />
 }
 
-type Proposal = { html: string; notes: string; sources: Array<{ title: string; url: string }>; web: boolean }
+type Proposal = { html: string; notes: string; sources: Array<{ title: string; url: string }>; web: boolean; providerUsed?: string }
 
 /** Lo que el builder necesita del editor para preguntar antes de salir. */
 export type WriterGuard = { pending: () => boolean; save: () => Promise<void>; discard: () => void }
 
-export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved, guard }: {
+export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved, guard, layout, onLayout }: {
+  /** Solo en el guion de un OVA: su diseño, que decide la forma del guion. */
+  layout?: 'rise' | 'slides'
+  onLayout?: (layout: 'rise' | 'slides') => void
   /** Donde el editor deja cómo saber si tiene algo pendiente, guardarlo o soltarlo. */
   guard?: { current: WriterGuard | null }
   resourceId: string
@@ -272,7 +277,7 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
     if (timer.current) window.clearTimeout(timer.current)
     setBusy('version'); setError('')
     try {
-      const payload = await learningApi.stages.saveVersion(resourceId, stage, doc, notes.trim() || undefined)
+      const payload = await learningApi.stages.saveVersion(resourceId, stage, doc, notes.trim() || undefined, layout)
       setSaveState('idle')
       onSaved(payload)
     } catch (e: any) { setError(e.message) } finally { setBusy('') }
@@ -284,7 +289,7 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
     setBusy('ai'); setError(''); setProposal(null); setAiWait('')
     try {
       const doc = editor.getJSON() as LbDocNode
-      const answer = await learningApi.stages.write(resourceId, stage, { mode, instruction: instruction.trim(), web, doc: docIsEmpty(doc) ? null : doc }, setAiWait)
+      const answer = await learningApi.stages.write(resourceId, stage, { mode, instruction: instruction.trim(), web, doc: docIsEmpty(doc) ? null : doc, layout }, setAiWait)
       if (!answer.html.trim()) { setError(answer.notes || 'El asistente no devolvió un documento. Precisa la indicación y reintenta.'); return }
       setProposal(answer)
     } catch (e: any) { setError(e.message) } finally { setBusy(''); setAiWait('') }
@@ -367,6 +372,24 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
               : `Adecúa el contenido —la Escritura, si la hay, y los insumos— a la forma del recurso (${kindNoun(kindLabel)}): narrativa, pantallas o escenas, interacciones y notas de producción.`}
           </p>
         </div>
+        {stage === 'GUION' && layout && onLayout && (
+          <div className="border-b border-slate-200 p-4 text-lb-sm">
+            <span className="mb-1 block font-semibold text-slate-600">Diseño del OVA</span>
+            <Segmented
+              items={[
+                { key: 'rise', label: 'Lecciones (tipo Rise)', icon: Rows3 },
+                { key: 'slides', label: 'Por pantallas', icon: Presentation },
+              ]}
+              value={layout}
+              onChange={(next) => onLayout(next === 'slides' ? 'slides' : 'rise')}
+            />
+            <p className="mt-1.5 text-lb-xs leading-snug text-slate-500">
+              {layout === 'slides'
+                ? 'El guion va por pantallas y se guarda en PowerPoint, una diapositiva por pantalla.'
+                : 'El guion es una hoja vertical en Word: el documento es el texto del recurso, lección por lección.'}
+            </p>
+          </div>
+        )}
         {canAi && <SourcesBox resourceId={resourceId} />}
 
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
@@ -379,6 +402,12 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
                 {proposal.notes && <p className="mt-1 text-lb-xs leading-snug text-emerald-900/80">{proposal.notes}</p>}
                 {!proposal.web && web && <p className="mt-1 text-lb-xs text-amber-800">Sin búsqueda web esta vez: se escribió solo con la planeación y los insumos.</p>}
               </div>
+              {/* Con el asistente principal caído responde el de respaldo, que suele quedarse corto: se dice. */}
+              {proposal.providerUsed && !/claude|anthropic/i.test(proposal.providerUsed) && (
+                <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-lb-xs leading-snug text-amber-900">
+                  <b>La escribió el asistente de respaldo</b>, porque el principal no estaba disponible. Suele quedar incompleta: revísala entera antes de usarla o vuelve a pedirla más tarde.
+                </div>
+              )}
               <div className="max-h-[40vh] overflow-y-auto rounded-xl border border-slate-200 p-3 text-[13px]">
                 <ProposalView html={proposalHtml(proposal)} />
               </div>

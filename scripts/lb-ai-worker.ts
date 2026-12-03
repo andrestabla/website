@@ -35,6 +35,9 @@ const CLAUDE_BIN = process.env.LB_WORKER_CLAUDE || path.join(os.homedir(), '.loc
 const WORKER_ID = `${os.hostname()}#${process.pid}`
 
 const db = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 3 })
+// Neon cierra las conexiones ociosas; sin este oyente, ese cierre es un
+// «error» sin dueño que tumba el proceso. El pool abre otra en la siguiente consulta.
+db.on('error', (error) => console.error(new Date().toISOString(), 'conexión ociosa cerrada:', error?.message || error))
 let running = 0
 let stopping = false
 

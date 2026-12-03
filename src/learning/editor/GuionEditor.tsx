@@ -164,7 +164,8 @@ export function GuionEditor({
           <ImageIcon size={14} /> Portada
         </button>
         <div className="mb-1 mt-3 px-3 text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-500">
-          {instructional.lessonLabel}es
+          {/* «Lección» → «Lecciones»: al añadir «es», la tilde de «-ón» se pierde. */}
+          {/[aeiouáéíóú]$/i.test(instructional.lessonLabel) ? `${instructional.lessonLabel}s` : `${instructional.lessonLabel.replace(/ón$/, 'on').replace(/án$/, 'an').replace(/ín$/, 'in')}es`}
         </div>
         {content.lessons.map((row, index) => {
           const errors = issuesByLesson.get(row.id) || 0

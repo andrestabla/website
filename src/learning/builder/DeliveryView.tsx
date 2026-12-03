@@ -89,7 +89,8 @@ export function DeliveryView({
   onBeforeDownload: () => Promise<void>
 }) {
   const published = resource.status === 'PUBLISHED'
-  const mirror = familyOf(resource.kind) === 'mirror'
+  // Con una pieza producida adjunta, lo que se descarga es ese paquete, no un HTML armado aquí.
+  const mirror = familyOf(resource.kind) === 'mirror' || (final?.kind === 'PACKAGE' && !!final.deliver)
   const exportCard = (props: Omit<Parameters<typeof ExportCard>[0], 'blocked' | 'onBeforeDownload'>) => (
     <ExportCard {...props} blocked={blocked} onBeforeDownload={onBeforeDownload} />
   )
