@@ -568,6 +568,18 @@ function BlockCard({
         </button>
       )}
 
+      {/* El hueco de una imagen por poner: qué debe mostrar y el botón para subirla. */}
+      {!editing && (block.type === 'image' || block.type === 'hotspots') && !block.media?.url && (
+        <div className="mx-4 mb-4 flex items-center gap-3 rounded-lg border border-dashed border-amber-300 bg-amber-50 px-4 py-3">
+          <ImageIcon size={18} className="shrink-0 text-amber-600" />
+          <div className="min-w-0 flex-1 text-lb-sm">
+            <div className="text-lb-2xs font-black uppercase tracking-[0.12em] text-amber-700">Imagen por poner</div>
+            <div className="text-slate-700">{block.brief || 'Sin indicación. Ábrelo para describir la imagen o sube el archivo.'}</div>
+          </div>
+          <ImageUploadButton onUploaded={(url) => patch({ media: { url, alt: block.media?.alt || block.brief?.slice(0, 280) } })} />
+        </div>
+      )}
+
       <div className={`space-y-3 p-3 ${editing ? '' : 'hidden'}`}>
         {issues.length > 0 && (
           <ul className="space-y-1 rounded-lg bg-rose-50 px-3 py-2 text-lb-xs text-rose-700">
@@ -614,6 +626,16 @@ function BlockCard({
               />
             )}
           </div>
+        )}
+
+        {(block.type === 'image' || block.type === 'hotspots') && (
+          <textarea
+            value={block.brief || ''}
+            onChange={(e) => patch({ brief: e.target.value || undefined })}
+            rows={2}
+            className={areaCls}
+            placeholder="Qué imagen va aquí (indicación para quien la busca o la produce; no se publica)"
+          />
         )}
 
         {spec.fields.includes('caption') && (

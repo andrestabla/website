@@ -105,6 +105,8 @@ export type LbBlock = {
   /** Segundo texto: pie de imagen, autor de la cita, pista del botón continuar. */
   caption?: string
   media?: LbMedia
+  /** Qué imagen va aquí, mientras no se ha puesto: lo lee el equipo, no el estudiante. */
+  brief?: string
   items?: LbItem[]
   /** clasificación: las pilas de destino */
   piles?: Array<{ id: string; title: string }>
@@ -180,7 +182,7 @@ export const LB_BLOCK_SPECS: Record<LbBlockType, LbBlockSpec> = {
   },
   image: {
     type: 'image', label: 'Imagen', group: 'medios', fields: ['media', 'caption', 'text'],
-    hint: 'Imagen con pie. La variante "texto al lado" la acompaña de prosa.',
+    hint: 'Imagen con pie. La variante "texto al lado" la acompaña de prosa. Sin archivo todavía, "brief" describe la imagen que hace falta.',
     variants: [{ value: 'wide', label: 'Ancho completo' }, { value: 'aside', label: 'Texto al lado' }],
   },
   video: {
@@ -424,6 +426,10 @@ export function sanitizeBlock(value: unknown, allowed?: LbBlockType[]): LbBlock 
   if (spec.fields.includes('media')) {
     const media = sanitizeMedia(raw.media)
     if (media) block.media = media
+    if (type === 'image' || type === 'hotspots') {
+      const brief = str(raw.brief, 600)
+      if (brief) block.brief = brief
+    }
   }
   if (spec.fields.includes('items')) {
     block.items = Array.isArray(raw.items) ? raw.items.slice(0, MAX_ITEMS).map(sanitizeItem) : []
@@ -561,7 +567,7 @@ export function validateOva(content: LbContent, directives: LbDirectives): LbIss
       }
       if (block.type === 'image') {
         if (!block.media?.url) {
-          issues.push({ level: 'error', lessonId: lesson.id, blockId: block.id, message: 'Hay una imagen sin archivo.' })
+          issues.push({ level: 'error', lessonId: lesson.id, blockId: block.id, message: block.brief ? `Falta poner la imagen: ${block.brief}` : 'Hay una imagen sin archivo.' })
         } else if (rules.requireImageAlt && !block.media.alt) {
           issues.push({ level: 'error', lessonId: lesson.id, blockId: block.id, message: 'Una imagen no tiene texto alternativo.' })
         }

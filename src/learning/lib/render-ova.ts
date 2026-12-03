@@ -191,6 +191,8 @@ export function renderBlock(block: LbBlock, index: number): string {
       return `<blockquote class="lb-quote"><span class="lb-quote__mark">${ICON.quote}</span><div>${inline(block.text)}${block.caption ? `<cite>${inline(block.caption)}</cite>` : ''}</div></blockquote>`
 
     case 'image': {
+      // Un hueco de imagen no se publica: si traía prosa al lado, queda la prosa.
+      if (!block.media?.url) return block.variant === 'aside' && block.text ? `<div class="lb-prose">${prose(block.text)}</div>` : ''
       if (block.variant === 'aside') {
         return `<figure class="lb-figure lb-figure--aside">
           <div class="lb-prose">${prose(block.text)}</div>
