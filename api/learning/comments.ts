@@ -18,6 +18,7 @@ import { can } from '../../src/learning/lib/roles.js'
 import { LB_DOC_STAGE_LABEL, stageOfAnchor } from '../../src/learning/lib/stages.js'
 import { stageDocAt } from '../_lib/lb-stages.js'
 import { sanitizeTarget } from '../../src/learning/lib/review.js'
+import { notifyComment, originOf } from '../_lib/lb-notify.js'
 
 type VercelRequest = any
 type VercelResponse = any
@@ -143,6 +144,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           authorId: me,
           body: content_,
         },
+      })
+      await notifyComment({
+        origin: originOf(req),
+        resource,
+        workspace: loaded.workspace,
+        comment: created,
+        actor: { userId: me, name: check.session.displayName || check.session.username },
       })
       return res.status(200).json({ ok: true, comment: created })
     }

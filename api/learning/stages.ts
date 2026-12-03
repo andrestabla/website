@@ -33,6 +33,7 @@ import { enqueueAiJob, localWorkerOnline, readAiJob } from '../_lib/lb-ai-queue.
 import { generateJsonWithAI, researchWithAI } from '../_lib/ai.js'
 import { lbSources } from '../_lib/lb-store.js'
 import { can, canApproveStage, canEditStage } from '../../src/learning/lib/roles.js'
+import { notifyReviewRequested, originOf } from '../_lib/lb-notify.js'
 import { lbStages as stageRows } from '../_lib/lb-stages.js'
 import { usersByIds } from '../_lib/lb-store.js'
 import {
@@ -182,6 +183,16 @@ async function api(req: VercelRequest, res: VercelResponse) {
       data: { status: body.status, statusAt: new Date(), statusById: check.session.userId },
     })
     console.info(`[lb] ${resource.code}: ${LB_STAGE_SPECS[key].label} → ${LB_STAGE_STATUS_LABEL[body.status]}`)
+    // Pedir revisión avisa a quien aprueba y a quien audita; volver a pedirla sin haber salido de ese estado, no.
+    if (body.status === 'EN_REVISION' && current === 'EN_CURSO') {
+      await notifyReviewRequested({
+        origin: originOf(req),
+        resource,
+        workspace,
+        stage: key,
+        actor: { userId: check.session.userId, name: check.session.displayName || check.session.username },
+      })
+    }
     return respond()
   }
 

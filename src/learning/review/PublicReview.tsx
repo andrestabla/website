@@ -601,7 +601,7 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
 
             {sent && (
               <div className="mx-3 mt-2 flex items-center justify-between gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-lb-sm text-emerald-800">
-                <span><b>Comentario publicado.</b> El equipo lo verá aquí y te responderá en este mismo hilo; vuelve a este enlace para ver la respuesta.</span>
+                <span><b>Comentario publicado.</b> El equipo ya fue avisado y te responderá en este mismo hilo. Cuando lo haga, te escribiremos al correo que dejaste.</span>
                 <button onClick={() => setSent(false)} aria-label="Cerrar aviso"><X size={13} /></button>
               </div>
             )}
@@ -627,7 +627,7 @@ function Workspace({ token, info, versions, reviewer, viaSession, onLeave }: {
               {visibleRoots.length === 0 && !pick && !stateFilter && !listVersion && (
                 <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-lb-sm leading-relaxed text-slate-400">
                   Aún no hay comentarios. Pulsa <b className="text-slate-600">Señalar para comentar</b> y toca lo que quieras
-                  revisar. El equipo responde en cada hilo y lo marca como atendido; vuelve a este enlace para ver su respuesta.
+                  revisar. El equipo responde en cada hilo y lo marca como atendido; cuando responda, te escribiremos al correo que dejaste.
                 </div>
               )}
               {visibleRoots.map((root) => (
