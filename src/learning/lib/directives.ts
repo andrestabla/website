@@ -18,7 +18,7 @@
  *
  * Lo importa la UI y también el API, así que no puede depender de React.
  */
-import { LB_BLOCK_TYPES, type LbBlockType } from './blocks.js'
+import { LB_BLOCK_TYPES, LB_LEGACY_BLOCK_TYPES, type LbBlockType } from './blocks.js'
 
 export type LbGraphicDirectives = {
   accent: string
@@ -192,8 +192,13 @@ export function sanitizeDirectives(value: unknown): LbDirectives {
   const rawRules = (rawInstructional.rules && typeof rawInstructional.rules === 'object' ? rawInstructional.rules : {}) as Record<string, unknown>
   const rawAi = (rawInstructional.ai && typeof rawInstructional.ai === 'object' ? rawInstructional.ai : {}) as Record<string, unknown>
 
-  const blocks = Array.isArray(rawInstructional.blocks)
-    ? LB_BLOCK_TYPES.filter((type) => (rawInstructional.blocks as unknown[]).includes(type))
+  // Quien tenía toda la biblioteca de entonces no eligió quedarse sin los
+  // componentes que llegaron después: los recibe. Quien la recortó, la conserva.
+  const savedBlocks = Array.isArray(rawInstructional.blocks) ? (rawInstructional.blocks as unknown[]) : null
+  const legacy = LB_LEGACY_BLOCK_TYPES as readonly string[]
+  const hadAll = !!savedBlocks && legacy.every((type) => savedBlocks.includes(type)) && savedBlocks.every((type) => legacy.includes(String(type)))
+  const blocks = savedBlocks && !hadAll
+    ? LB_BLOCK_TYPES.filter((type) => savedBlocks.includes(type))
     : base.instructional.blocks
   const minLessons = num(rawInstructional.minLessons, base.instructional.minLessons, 1, 40)
 

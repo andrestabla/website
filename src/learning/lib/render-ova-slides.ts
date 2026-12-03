@@ -36,7 +36,7 @@ import {
 // ── De bloques a pantallas ───────────────────────────────────────────────────
 
 /** Interacciones: una por pantalla, como mucho. */
-const INTERACTIVE = new Set(['accordion', 'tabs', 'process', 'timeline', 'flashcards', 'sorting', 'check', 'table', 'video'])
+const INTERACTIVE = new Set(['accordion', 'tabs', 'process', 'timeline', 'flashcards', 'sorting', 'check', 'table', 'video', 'carousel', 'hotspots', 'scenario', 'reveal', 'truefalse', 'compare', 'audio', 'embed', 'gallery'])
 
 /**
  * Alto útil del cuerpo de una pantalla, en px de la escena de 1280×720: lo que

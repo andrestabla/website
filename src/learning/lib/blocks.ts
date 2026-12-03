@@ -37,6 +37,27 @@ export const LB_BLOCK_TYPES = [
   'check',
   'continue',
   'divider',
+  'objectives',
+  'carousel',
+  'audio',
+  'gallery',
+  'hotspots',
+  'links',
+  'stats',
+  'compare',
+  'embed',
+  'scenario',
+  'reveal',
+  'truefalse',
+] as const
+
+/**
+ * Los bloques de la primera biblioteca. Un workspace que guardó su lista
+ * cuando solo existían estos, y los tenía todos, recibe también los nuevos.
+ */
+export const LB_LEGACY_BLOCK_TYPES = [
+  'heading', 'paragraph', 'statement', 'note', 'list', 'table', 'quote', 'image', 'video', 'accordion', 'tabs',
+  'process', 'timeline', 'flashcards', 'sorting', 'check', 'continue', 'divider',
 ] as const
 
 export type LbBlockType = (typeof LB_BLOCK_TYPES)[number]
@@ -67,6 +88,11 @@ export type LbItem = {
   feedback?: string
   /** flashcards: reverso de la tarjeta */
   back?: string
+  /** enlaces: a dónde lleva el botón */
+  url?: string
+  /** puntos sobre imagen: posición del marcador, en porcentaje (0–100) */
+  x?: number
+  y?: number
 }
 
 export type LbBlock = {
@@ -96,8 +122,13 @@ export type LbBlockSpec = {
   /** Qué campos edita este bloque; gobierna el panel de propiedades. */
   fields: Array<'text' | 'caption' | 'media' | 'items' | 'piles' | 'required'>
   /** Subcampos que muestra cada ítem, cuando el bloque usa items. */
-  itemFields?: Array<'title' | 'description' | 'media' | 'kind' | 'date' | 'pileId' | 'correct' | 'match' | 'feedback' | 'back'>
+  itemFields?: Array<'title' | 'description' | 'media' | 'kind' | 'date' | 'pileId' | 'correct' | 'match' | 'feedback' | 'back' | 'url' | 'x' | 'y'>
   itemLabel?: string
+  /** Qué se escribe en cada subcampo de este bloque, cuando el rótulo genérico no basta. */
+  itemHints?: Partial<Record<string, string>>
+  /** Qué se escribe en el texto principal y en el segundo texto. */
+  textHint?: string
+  captionHint?: string
 }
 
 export const LB_BLOCK_SPECS: Record<LbBlockType, LbBlockSpec> = {
@@ -123,6 +154,11 @@ export const LB_BLOCK_SPECS: Record<LbBlockType, LbBlockSpec> = {
       { value: 'warning', label: 'Advertencia' },
       { value: 'success', label: 'Buena práctica' },
       { value: 'example', label: 'Ejemplo' },
+      { value: 'key', label: 'Idea clave (banda)' },
+      { value: 'important', label: 'Importante (banda)' },
+      { value: 'question', label: 'Pregunta orientadora (banda)' },
+      { value: 'remember', label: 'Para recordar (banda)' },
+      { value: 'case', label: 'Aplicación al caso (banda)' },
     ],
   },
   list: {
@@ -164,7 +200,8 @@ export const LB_BLOCK_SPECS: Record<LbBlockType, LbBlockSpec> = {
   process: {
     type: 'process', label: 'Proceso', group: 'interaccion', fields: ['items'],
     itemFields: ['title', 'description', 'kind'], itemLabel: 'Paso',
-    hint: 'Pasos numerados que se recorren en orden.',
+    hint: 'Pasos numerados. «Paso a paso» los recorre con flechas; «Tarjetas» los muestra todos, uno bajo otro.',
+    variants: [{ value: 'stepper', label: 'Paso a paso' }, { value: 'cards', label: 'Tarjetas numeradas' }],
   },
   timeline: {
     type: 'timeline', label: 'Línea de tiempo', group: 'interaccion', fields: ['items'],
@@ -201,6 +238,71 @@ export const LB_BLOCK_SPECS: Record<LbBlockType, LbBlockSpec> = {
     hint: 'Aire entre apartados.',
     variants: [{ value: 'space', label: 'Espacio' }, { value: 'line', label: 'Filete' }],
   },
+  objectives: {
+    type: 'objectives', label: 'Objetivos', group: 'texto', fields: ['text', 'items'], itemFields: ['title'], itemLabel: 'Objetivo',
+    hint: 'Objetivos o resultados de aprendizaje, numerados en tarjetas.',
+    textHint: 'Título (opcional): «Al terminar podrás…»', itemHints: { title: 'Objetivo, con verbo de acción' },
+  },
+  carousel: {
+    type: 'carousel', label: 'Carrusel', group: 'interaccion', fields: ['text', 'caption', 'items'],
+    itemFields: ['title', 'description', 'media'], itemLabel: 'Lámina',
+    hint: 'Láminas que se pasan con flechas: un caso por partes, ejemplos en serie.',
+    variants: [{ value: 'band', label: 'Sobre banda de color' }, { value: 'plain', label: 'Sobre fondo claro' }],
+    textHint: 'Título del carrusel', captionHint: 'Instrucción: «Emplea las flechas para avanzar…»',
+  },
+  audio: {
+    type: 'audio', label: 'Audio o pódcast', group: 'medios', fields: ['text', 'media', 'caption'],
+    hint: 'Reproductor de audio (MP3) con título y descripción o transcripción.',
+    textHint: 'Título del audio', captionHint: 'Descripción o transcripción',
+  },
+  gallery: {
+    type: 'gallery', label: 'Galería', group: 'medios', fields: ['items'], itemFields: ['media', 'title'], itemLabel: 'Imagen',
+    hint: 'Varias imágenes en cuadrícula, cada una con su pie.',
+    itemHints: { title: 'Pie de la imagen' },
+  },
+  hotspots: {
+    type: 'hotspots', label: 'Imagen con puntos', group: 'interaccion', fields: ['media', 'caption', 'items'],
+    itemFields: ['title', 'description', 'x', 'y'], itemLabel: 'Punto',
+    hint: 'Marcadores numerados sobre una imagen o un documento; cada uno abre su explicación.',
+    captionHint: 'Instrucción: «Toca cada marcador…»',
+  },
+  links: {
+    type: 'links', label: 'Enlaces', group: 'texto', fields: ['text', 'items'], itemFields: ['title', 'description', 'url'], itemLabel: 'Enlace',
+    hint: 'Botones a sitios oficiales, trámites o lecturas, con una línea de contexto.',
+    textHint: 'Título (opcional)', itemHints: { title: 'Nombre del enlace', description: 'Para qué sirve' },
+  },
+  stats: {
+    type: 'stats', label: 'Cifras', group: 'texto', fields: ['items', 'caption'], itemFields: ['title', 'description'], itemLabel: 'Cifra',
+    hint: 'Datos destacados en grande, con lo que mide cada uno y su fuente.',
+    captionHint: 'Fuente de las cifras', itemHints: { title: 'Cifra: «96 %», «3 de 4»', description: 'Qué mide' },
+  },
+  compare: {
+    type: 'compare', label: 'Comparación', group: 'texto', fields: ['text', 'items'], itemFields: ['title', 'description'], itemLabel: 'Columna',
+    hint: 'Dos o tres opciones lado a lado. En el texto de cada columna, un rasgo por línea.',
+    textHint: 'Título (opcional)', itemHints: { title: 'Nombre de la opción', description: 'Un rasgo por línea' },
+  },
+  embed: {
+    type: 'embed', label: 'Incrustado', group: 'medios', fields: ['text', 'media', 'caption'],
+    hint: 'Una página incrustada: infografía interactiva, simulador, formulario o mapa (URL https).',
+    textHint: 'Título para lectores de pantalla', captionHint: 'Pie',
+  },
+  scenario: {
+    type: 'scenario', label: 'Escenario', group: 'evaluacion', fields: ['text', 'caption', 'items'],
+    itemFields: ['title', 'feedback', 'correct'], itemLabel: 'Decisión',
+    hint: 'Una situación con varias decisiones; cada una muestra su consecuencia.',
+    textHint: 'La situación', captionHint: 'La pregunta: «¿Qué harías?»', itemHints: { title: 'Decisión', feedback: 'Consecuencia de elegirla' },
+  },
+  reveal: {
+    type: 'reveal', label: 'Tarjetas de respuesta', group: 'evaluacion', fields: ['text', 'items'], itemFields: ['title', 'back'], itemLabel: 'Tarjeta',
+    hint: 'Frases o preguntas que giran para revelar la respuesta. Usa ___ en la frase para dejar un hueco.',
+    textHint: 'Enunciado', itemHints: { title: 'Frase o pregunta (___ marca el hueco)', back: 'Respuesta' },
+  },
+  truefalse: {
+    type: 'truefalse', label: 'Verdadero o falso', group: 'evaluacion', fields: ['text', 'items'],
+    itemFields: ['title', 'correct', 'feedback'], itemLabel: 'Afirmación',
+    hint: 'Afirmaciones que el estudiante juzga una a una. Marca las verdaderas.',
+    textHint: 'Enunciado', itemHints: { title: 'Afirmación', feedback: 'Por qué es verdadera o falsa' },
+  },
 }
 
 export function defaultVariant(type: LbBlockType): string | undefined {
@@ -214,6 +316,8 @@ export type LbLesson = {
   title: string
   /** Clave de la sección obligatoria que cubre esta lección, si aplica. */
   sectionKey?: string
+  /** Antetítulo de la cabecera: «El caso», «La decisión»… */
+  kicker?: string
   blocks: LbBlock[]
 }
 
@@ -287,6 +391,11 @@ function sanitizeItem(value: unknown): LbItem {
   const match = str(raw.match, 300); if (match) item.match = match
   const feedback = str(raw.feedback, 1000); if (feedback) item.feedback = feedback
   const back = str(raw.back, 1000); if (back) item.back = back
+  const url = str(raw.url, 1200).trim(); if (/^https?:\/\//i.test(url)) item.url = url
+  for (const axis of ['x', 'y'] as const) {
+    const value = Number(raw[axis])
+    if (raw[axis] !== undefined && raw[axis] !== '' && Number.isFinite(value)) item[axis] = Math.max(0, Math.min(100, Math.round(value)))
+  }
   return item
 }
 
@@ -346,6 +455,8 @@ export function sanitizeLesson(value: unknown, allowed?: LbBlockType[]): LbLesso
   }
   const sectionKey = str(raw.sectionKey, 40)
   if (sectionKey) lesson.sectionKey = sectionKey
+  const kicker = str(raw.kicker, 60)
+  if (kicker) lesson.kicker = kicker
   return lesson
 }
 

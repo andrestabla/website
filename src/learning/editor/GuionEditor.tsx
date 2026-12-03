@@ -44,7 +44,13 @@ const ITEM_FIELD_LABEL: Record<string, string> = {
   match: 'Pareja',
   feedback: 'Retroalimentación',
   back: 'Reverso',
+  url: 'Dirección (https://…)',
+  x: 'Posición horizontal (0–100)',
+  y: 'Posición vertical (0–100)',
 }
+
+/** Bloques cuyo texto es un título de una línea. */
+const ONE_LINE = new Set(['heading', 'continue', 'table', 'objectives', 'carousel', 'audio', 'links', 'compare', 'embed'])
 
 const inputCls = 'w-full rounded-lg border border-slate-300 px-3 py-2 text-lb-base focus:border-lb-accent-500 focus:outline-none'
 const areaCls = `${inputCls} leading-relaxed`
@@ -96,7 +102,8 @@ export function GuionEditor({
 }) {
   const instructional = directives.instructional
   const [selected, setSelected] = useState<string>('cover')
-  const [palette, setPalette] = useState(false)
+  // Dónde se inserta el componente que se elija: null = biblioteca cerrada.
+  const [palette, setPalette] = useState<number | null>(null)
 
   const lesson = useMemo(
     () => content.lessons.find((candidate) => candidate.id === selected) || null,
@@ -138,8 +145,10 @@ export function GuionEditor({
 
   const addBlock = (type: LbBlockType) => {
     if (!lesson) return
-    patchBlocks(lesson.id, [...lesson.blocks, emptyBlock(type)])
-    setPalette(false)
+    const blocks = [...lesson.blocks]
+    blocks.splice(palette ?? blocks.length, 0, emptyBlock(type))
+    patchBlocks(lesson.id, blocks)
+    setPalette(null)
   }
 
   const paletteByGroup = useMemo(() => {
@@ -150,6 +159,34 @@ export function GuionEditor({
     }
     return groups
   }, [instructional.blocks])
+
+  const library = (
+    <div className="rounded-xl border border-lb-accent-200 bg-lb-accent-50/40 p-4">
+      <div className="mb-3 flex items-center justify-between">
+        <span className="text-lb-2xs font-black uppercase tracking-[0.14em] text-lb-accent-600">Biblioteca de componentes</span>
+        <button onClick={() => setPalette(null)} className="text-lb-sm font-semibold text-slate-500 hover:text-slate-800">Cerrar</button>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        {Object.entries(paletteByGroup).map(([group, types]) => (
+          <div key={group}>
+            <div className="mb-1.5 text-lb-2xs font-bold uppercase tracking-wide text-slate-500">{GROUP_LABEL[group]}</div>
+            <div className="space-y-1">
+              {types.map((type) => (
+                <button
+                  key={type}
+                  onClick={() => addBlock(type)}
+                  title={LB_BLOCK_SPECS[type].hint}
+                  className="block w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-left text-lb-sm font-semibold text-slate-700 hover:border-lb-accent-400 hover:text-lb-accent-600"
+                >
+                  {LB_BLOCK_SPECS[type].label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
 
   return (
     <div className="grid h-full grid-cols-1 md:grid-cols-[240px_minmax(0,1fr)]">
@@ -218,10 +255,20 @@ export function GuionEditor({
           <div className="grid h-40 place-items-center text-lb-sm text-slate-500">Elige una lección.</div>
         ) : (
           <>
-            <div className="mb-5 grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
+            <div className="mb-5 grid gap-3 sm:grid-cols-[minmax(0,1fr)_200px_200px]">
               <label className="text-lb-sm">
                 <span className="mb-1 block font-semibold text-slate-600">Título de la {instructional.lessonLabel.toLowerCase()}</span>
                 <input value={lesson.title} onChange={(e) => patchLesson(lesson.id, { title: e.target.value })} className={inputCls} />
+              </label>
+              <label className="text-lb-sm">
+                <span className="mb-1 block font-semibold text-slate-600">Antetítulo</span>
+                <input
+                  value={lesson.kicker || ''}
+                  onChange={(e) => patchLesson(lesson.id, { kicker: e.target.value || undefined })}
+                  className={inputCls}
+                  placeholder="«La decisión», «El punto de partida»"
+                  maxLength={60}
+                />
               </label>
               <label className="text-lb-sm">
                 <span className="mb-1 block font-semibold text-slate-600">Sección que cubre</span>
@@ -240,10 +287,24 @@ export function GuionEditor({
               </label>
             </div>
 
-            <div className="space-y-3">
+            <div>
               {lesson.blocks.map((block, index) => (
+                <div key={block.id}>
+                {palette === index ? (
+                  <div className="mb-3">{library}</div>
+                ) : (
+                  <button
+                    onClick={() => setPalette(index)}
+                    className="group/ins flex h-3 w-full items-center gap-2 opacity-0 transition hover:h-7 hover:opacity-100 focus-visible:h-7 focus-visible:opacity-100"
+                    aria-label="Añadir un componente aquí"
+                    title="Añadir un componente aquí"
+                  >
+                    <span className="h-px flex-1 bg-lb-accent-300" />
+                    <span className="inline-flex items-center gap-1 rounded-full bg-lb-accent-600 px-2.5 py-0.5 text-lb-2xs font-bold text-white"><Plus size={11} /> Añadir aquí</span>
+                    <span className="h-px flex-1 bg-lb-accent-300" />
+                  </button>
+                )}
                 <BlockCard
-                  key={block.id}
                   block={block}
                   index={index}
                   directives={directives}
@@ -260,42 +321,17 @@ export function GuionEditor({
                   }}
                   onRemove={() => patchBlocks(lesson.id, lesson.blocks.filter((row) => row.id !== block.id))}
                 />
+                </div>
               ))}
             </div>
 
             <div className="mt-4">
-              {palette ? (
-                <div className="rounded-xl border border-lb-accent-200 bg-lb-accent-50/40 p-4">
-                  <div className="mb-3 flex items-center justify-between">
-                    <span className="text-lb-2xs font-black uppercase tracking-[0.14em] text-lb-accent-600">Bloques de este cliente</span>
-                    <button onClick={() => setPalette(false)} className="text-lb-sm font-semibold text-slate-500 hover:text-slate-800">Cerrar</button>
-                  </div>
-                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    {Object.entries(paletteByGroup).map(([group, types]) => (
-                      <div key={group}>
-                        <div className="mb-1.5 text-lb-2xs font-bold uppercase tracking-wide text-slate-500">{GROUP_LABEL[group]}</div>
-                        <div className="space-y-1">
-                          {types.map((type) => (
-                            <button
-                              key={type}
-                              onClick={() => addBlock(type)}
-                              title={LB_BLOCK_SPECS[type].hint}
-                              className="block w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-left text-lb-sm font-semibold text-slate-700 hover:border-lb-accent-400 hover:text-lb-accent-600"
-                            >
-                              {LB_BLOCK_SPECS[type].label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : (
+              {palette !== null && palette >= lesson.blocks.length ? library : (
                 <button
-                  onClick={() => setPalette(true)}
+                  onClick={() => setPalette(lesson.blocks.length)}
                   className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 px-3 py-3 text-lb-sm font-semibold text-slate-500 hover:border-lb-accent-400 hover:text-lb-accent-600"
                 >
-                  <Plus size={15} /> Añadir bloque
+                  <Plus size={15} /> Añadir componente
                 </button>
               )}
             </div>
@@ -540,12 +576,12 @@ function BlockCard({
         )}
 
         {spec.fields.includes('text') && (
-          block.type === 'heading' || block.type === 'continue' || block.type === 'table' ? (
+          ONE_LINE.has(block.type) ? (
             <input
               value={block.text || ''}
               onChange={(e) => patch({ text: e.target.value })}
               className={inputCls}
-              placeholder={block.type === 'table' ? 'Encabezados separados por |' : block.type === 'continue' ? 'Continuar' : 'Escribe el título'}
+              placeholder={spec.textHint || (block.type === 'table' ? 'Encabezados separados por |' : block.type === 'continue' ? 'Continuar' : 'Escribe el título')}
             />
           ) : (
             <textarea
@@ -553,7 +589,7 @@ function BlockCard({
               onChange={(e) => patch({ text: e.target.value })}
               rows={block.type === 'paragraph' ? 5 : 3}
               className={areaCls}
-              placeholder={block.type === 'check' ? 'Enunciado de la comprobación' : spec.hint}
+              placeholder={spec.textHint || (block.type === 'check' ? 'Enunciado de la comprobación' : spec.hint)}
             />
           )
         )}
@@ -565,11 +601,11 @@ function BlockCard({
                 value={block.media?.url || ''}
                 onChange={(e) => patch({ media: e.target.value ? { url: e.target.value, alt: block.media?.alt } : undefined })}
                 className={inputCls}
-                placeholder={block.type === 'video' ? 'URL de YouTube, Vimeo o MP4' : 'URL de la imagen, o súbela'}
+                placeholder={block.type === 'video' ? 'URL de YouTube, Vimeo o MP4' : block.type === 'audio' ? 'URL del audio (MP3)' : block.type === 'embed' ? 'https://… de la página que se incrusta' : 'URL de la imagen, o súbela'}
               />
-              {block.type !== 'video' && <ImageUploadButton onUploaded={(url) => patch({ media: { url, alt: block.media?.alt } })} />}
+              {!['video', 'audio', 'embed'].includes(block.type) && <ImageUploadButton onUploaded={(url) => patch({ media: { url, alt: block.media?.alt } })} />}
             </span>
-            {block.type === 'image' && (
+            {(block.type === 'image' || block.type === 'hotspots') && (
               <input
                 value={block.media?.alt || ''}
                 onChange={(e) => patch({ media: { url: block.media?.url || '', alt: e.target.value } })}
@@ -585,7 +621,7 @@ function BlockCard({
             value={block.caption || ''}
             onChange={(e) => patch({ caption: e.target.value })}
             className={inputCls}
-            placeholder={block.type === 'quote' ? 'Fuente (APA)' : block.type === 'note' ? 'Título del recuadro' : 'Pie o nota'}
+            placeholder={spec.captionHint || (block.type === 'quote' ? 'Fuente (APA)' : block.type === 'note' ? 'Título del recuadro' : 'Pie o nota')}
           />
         )}
 
@@ -635,6 +671,27 @@ function BlockCard({
                 <div className="space-y-2">
                   {itemFields.map((field) => {
                     const update = (value: unknown) => setItems(items.map((row, i) => (i === index ? { ...row, [field]: value } : row)))
+                    if (field === 'correct' && block.type === 'truefalse') {
+                      return (
+                        <label key={field} className="flex items-center gap-2 text-lb-sm text-slate-600">
+                          <input type="checkbox" checked={!!item.correct} onChange={(e) => update(e.target.checked)} className="h-4 w-4 accent-emerald-600" />
+                          La afirmación es verdadera
+                        </label>
+                      )
+                    }
+                    if (field === 'x' || field === 'y') {
+                      return (
+                        <label key={field} className="mr-3 inline-flex items-center gap-2 text-lb-sm text-slate-600">
+                          {field === 'x' ? 'Horizontal %' : 'Vertical %'}
+                          <input
+                            type="number" min={0} max={100}
+                            value={item[field] ?? ''}
+                            onChange={(e) => update(e.target.value === '' ? undefined : Math.max(0, Math.min(100, Number(e.target.value))))}
+                            className={`${inputCls} w-24`}
+                          />
+                        </label>
+                      )
+                    }
                     if (field === 'correct') {
                       return (
                         <label key={field} className="flex items-center gap-2 text-lb-sm text-slate-600">
@@ -648,7 +705,7 @@ function BlockCard({
                             }}
                             className="h-4 w-4 accent-emerald-600"
                           />
-                          Respuesta correcta
+                          {block.type === 'scenario' ? 'Es la mejor decisión' : 'Respuesta correcta'}
                         </label>
                       )
                     }
@@ -690,7 +747,7 @@ function BlockCard({
                           onChange={(e) => update(e.target.value)}
                           rows={3}
                           className={areaCls}
-                          placeholder={ITEM_FIELD_LABEL[field]}
+                          placeholder={spec.itemHints?.[field] || ITEM_FIELD_LABEL[field]}
                         />
                       )
                     }
@@ -703,7 +760,7 @@ function BlockCard({
                         placeholder={
                           block.type === 'check' && block.variant === 'fillin' && field === 'title'
                             ? 'Respuesta aceptada'
-                            : ITEM_FIELD_LABEL[field]
+                            : spec.itemHints?.[field] || ITEM_FIELD_LABEL[field]
                         }
                       />
                     )
