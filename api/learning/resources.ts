@@ -300,7 +300,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         role: check.role,
         issues: validateResourceContent(resource.kind, content, directives),
         shareCode: can(check.role, 'resource.share') ? resource.shareCode : null,
-        reviewToken: can(check.role, 'resource.share') ? resource.reviewToken : null,
+        // Quien comparte gobierna el enlace; quien comenta lo recibe, una vez abierto, para señalar sobre la pieza.
+        reviewToken: can(check.role, 'resource.share') || (resource.reviewEnabled && can(check.role, 'comment.create')) ? resource.reviewToken : null,
         // De qué curso y programa parte: lo dice el builder y lo usa la IA.
         planning: (await planningContextFor(resource.workspaceId, resource.folderId).catch(() => []))
           .map((row) => ({ folderId: row.folderId, name: row.name, type: row.type })),
@@ -321,7 +322,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (typeof body.course === 'string') data.course = text(body.course, 200) || null
       if (typeof body.unit === 'string') data.unit = text(body.unit, 200) || null
       if (Array.isArray(body.tags)) data.tags = tags(body.tags)
-      if (typeof body.status === 'string' && LB_STATUSES.includes(body.status as never) && body.status !== 'PUBLISHED') {
+      if (typeof body.status === 'string' && LB_STATUSES.includes(body.status as never) && body.status !== 'PUBLISHED' && can(check.role, 'resource.publish')) {
         data.status = body.status
       }
 

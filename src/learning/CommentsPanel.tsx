@@ -209,7 +209,7 @@ export function CommentsPanel({
           <input
             value={drafts[root.id] || ''}
             onChange={(e) => setDrafts((prev) => ({ ...prev, [root.id]: e.target.value }))}
-            onKeyDown={(e) => { if (e.key === 'Enter') void submit(root.anchor, root.id) }}
+            onKeyDown={(e) => { if (e.key === 'Enter' && busy !== root.id) void submit(root.anchor, root.id) }}
             placeholder="Responder…"
             className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-lb-sm"
           />

@@ -25,7 +25,7 @@ import {
   type LbResourceKind,
 } from './lib/resources'
 import { LB_STAT_LABELS, familyOf } from './lib/content'
-import { LB_ROLE_LABEL, LB_ROLE_STYLE, can } from './lib/roles'
+import { LB_ROLE_LABEL, LB_ROLE_STYLE, can, canApproveStage, canEditStage, type LbRole } from './lib/roles'
 import {
   learningApi, timeAgo,
   type FolderRow, type ResourceRow, type TrashRow, type WorkspaceRow,
@@ -36,6 +36,21 @@ import { FolderTypeIcon, PlanningPanel } from './PlanningPanel'
 import { folderSpec, moveError, type LbFolderType } from './lib/folders'
 import { LB_STAGE_KEYS, LB_STAGE_SPECS, LB_STAGE_STATUS_LABEL, currentFlowStage } from './lib/stages'
 import { CardsSkeleton, Notice } from './ui'
+
+/**
+ * Qué le toca hacer a quien mira con un recurso, según la etapa en la que va:
+ * escribirla, aprobarla, o nada (solo puede leerla o comentarla). Sale de lo
+ * que la biblioteca ya trae, así que sirve para la tarjeta y para el filtro.
+ */
+function turnOf(role: LbRole | null, progress: ResourceRow['progress']): 'write' | 'approve' | null {
+  const stages = progress || {}
+  if (!role || !Object.keys(stages).length) return null
+  const done = LB_STAGE_KEYS.every((stage) => stages[stage] === 'APROBADA' || (stage === 'texto' && !stages.texto))
+  if (done) return null
+  const key = currentFlowStage(stages, true)
+  if (stages[key] === 'EN_REVISION') return canApproveStage(role) ? 'approve' : null
+  return canEditStage(role, key) ? 'write' : null
+}
 
 /** Los iconos que declara cada tipo de recurso, resueltos aquí. */
 const ICONS: Record<string, any> = {
@@ -68,6 +83,10 @@ export function LearningHome() {
   const [query, setQuery] = useState('')
   const [kindFilter, setKindFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
+  /** Solo los recursos en los que a quien mira le toca escribir o aprobar. */
+  const [mineOnly, setMineOnly] = useState(false)
+  /** El workspace cuya biblioteca ya llegó: mientras no coincida, se está cargando. */
+  const [libraryFor, setLibraryFor] = useState('')
   const [folders, setFolders] = useState<FolderRow[]>([])
   /** Lo que se está moviendo con el diálogo «Mover a…». */
   const [moving, setMoving] = useState<{ type: 'resource' | 'folder'; id: string; label: string } | null>(null)
@@ -106,10 +125,15 @@ export function LearningHome() {
       const payload = await learningApi.resources.library(code)
       setResources(payload.resources || [])
       setFolders(payload.folders || [])
-    } catch (e: any) { setError(e.message) }
+    } catch (e: any) { setError(e.message) } finally { setLibraryFor(code) }
   }, [])
 
-  useEffect(() => { void loadLibrary(workspaceCode.toUpperCase()) }, [workspaceCode, loadLibrary])
+  // Al cambiar de workspace se vacía lo del anterior: si no, se verían sus
+  // recursos bajo el nombre del nuevo hasta que llegara la respuesta.
+  useEffect(() => {
+    setResources([]); setFolders([]); setLibraryFor(''); setMineOnly(false)
+    void loadLibrary(workspaceCode.toUpperCase())
+  }, [workspaceCode, loadLibrary])
 
   const needle = query.trim().toLowerCase()
   const filtered = useMemo(
@@ -121,8 +145,9 @@ export function LearningHome() {
             (value || '').toLowerCase().includes(needle)
           )
         return matchesText && (!kindFilter || resource.kind === kindFilter) && (!statusFilter || resource.status === statusFilter)
+          && (!mineOnly || turnOf(role, resource.progress) !== null)
       }),
-    [resources, needle, kindFilter, statusFilter]
+    [resources, needle, kindFilter, statusFilter, mineOnly, role]
   )
 
   /*
@@ -197,7 +222,10 @@ export function LearningHome() {
 
   /* Buscar o filtrar busca en todas las carpetas: si no, el resultado podría
      quedar escondido en otra y la búsqueda parecería no encontrar nada. */
-  const filtrando = Boolean(needle || kindFilter || statusFilter)
+  const filtrando = Boolean(needle || kindFilter || statusFilter || mineOnly)
+  const libraryLoading = !!current && libraryFor !== current.code
+  /** Cuántos recursos esperan a quien mira: es lo primero que quiere saber al entrar. */
+  const mineCount = useMemo(() => resources.filter((resource) => turnOf(role, resource.progress) !== null).length, [resources, role])
 
   const countByKind = useMemo(() => {
     const counts = new Map<string, number>()
@@ -374,8 +402,12 @@ export function LearningHome() {
       <div
         key={resource.id}
         {...dragProps({ type: 'resource', id: resource.id })}
-        className="group flex cursor-pointer flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-lb-accent-400 hover:shadow-md"
+        role="link"
+        tabIndex={0}
+        aria-label={`Abrir ${resource.title}`}
+        className="group flex cursor-pointer flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-lb-accent-400 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-lb-accent-500"
         onClick={() => navigate(`/ecosistema/learning/${resource.workspaceCode}/${resource.code}`)}
+        onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) navigate(`/ecosistema/learning/${resource.workspaceCode}/${resource.code}`) }}
       >
         <div className="flex items-start justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-0.5 text-lb-2xs font-bold uppercase tracking-wide text-slate-500">
@@ -447,12 +479,17 @@ export function LearningHome() {
               }`}>
                 {allDone ? 'Completo' : `${LB_STAGE_SPECS[key].label} · ${LB_STAGE_STATUS_LABEL[status]}`}
               </span>
+              {turnOf(role, progress) && (
+                <span className="rounded-full bg-lb-accent-600 px-1.5 py-0.5 font-bold text-white">
+                  {turnOf(role, progress) === 'approve' ? 'Por aprobar' : 'Te toca'}
+                </span>
+              )}
             </div>
           )
         })()}
-        {!!resource.openComments && (
+        {!!resource.openComments && can(role, 'comment.view') && (
           <div className="mt-2 inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-lb-2xs font-semibold text-amber-700">
-            <MessageSquare size={11} /> {resource.openComments} de revisión sin atender
+            <MessageSquare size={11} /> {resource.openComments} comentario{resource.openComments === 1 ? '' : 's'} sin atender
           </div>
         )}
         {resource.tags.length > 0 && (
@@ -521,7 +558,7 @@ export function LearningHome() {
               </button>
             )}
             {!editable && can(role, 'resource.view') && (
-              <span className="px-2 text-lb-2xs text-slate-400">solo lectura</span>
+              <span className="px-2 text-lb-2xs text-slate-400">{can(role, 'comment.create') ? 'revisar y comentar' : 'solo lectura'}</span>
             )}
           </div>
         </div>
@@ -618,12 +655,13 @@ export function LearningHome() {
 
         <div className="flex-1" />
 
-        {can(role, 'library.view') && current && (
+        {can(role, 'comment.view') && current && (
           <button
             onClick={() => setPanelOpen(true)}
+            aria-label={can(role, 'workspace.directives') ? 'Ajustes del workspace' : 'Equipo del workspace'}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-lb-sm font-semibold text-slate-600 hover:bg-slate-100"
           >
-            {can(role, 'workspace.directives') ? <Settings2 size={14} /> : <Users size={14} />}
+            {can(role, 'workspace.directives') ? <Settings2 size={14} aria-hidden /> : <Users size={14} aria-hidden />}
             <span className="hidden sm:inline">{can(role, 'workspace.directives') ? 'Workspace' : 'Equipo'}</span>
           </button>
         )}
@@ -645,7 +683,17 @@ export function LearningHome() {
       {error && <Notice tone="danger" variant="band" onClose={() => setError('')}>{error}</Notice>}
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
-        {!current ? (
+        {!current && workspaces.length > 0 ? (
+          <div className="grid min-h-[50vh] place-items-center rounded-2xl border border-dashed border-slate-300 text-center">
+            <div className="max-w-md px-6">
+              <div className="text-sm font-semibold text-slate-600">No encontramos este workspace o no perteneces a él</div>
+              <p className="mt-1 text-lb-sm text-slate-400">Revisa el enlace, o pide a su gestor que te agregue al equipo.</p>
+              <Link to="/ecosistema/learning" className="mt-4 inline-block rounded-lg bg-lb-accent-600 px-3.5 py-2 text-lb-sm font-bold text-white hover:bg-lb-accent-500">
+                Ver mis workspaces
+              </Link>
+            </div>
+          </div>
+        ) : !current ? (
           <div className="grid min-h-[50vh] place-items-center rounded-2xl border border-dashed border-slate-300 text-center">
             <div className="max-w-md px-6">
               <div className="text-sm font-semibold text-slate-600">
@@ -785,7 +833,7 @@ export function LearningHome() {
                 <input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Buscar en la metabiblioteca…"
+                  placeholder="Buscar en la biblioteca…"
                   className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-lb-base"
                 />
               </div>
@@ -806,14 +854,27 @@ export function LearningHome() {
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 className="rounded-lg border border-slate-300 px-3 py-2 text-lb-sm"
-                aria-label="Filtrar por estado"
+                aria-label="Filtrar por estado de publicación"
               >
-                <option value="">Todos los estados</option>
-                {LB_STATUSES.map((status) => <option key={status} value={status}>{LB_STATUS_LABEL[status]}</option>)}
+                <option value="">Publicación: todos</option>
+                {LB_STATUSES.filter((status) => status !== 'REVIEW' || resources.some((row) => row.status === 'REVIEW'))
+                  .map((status) => <option key={status} value={status}>{LB_STATUS_LABEL[status]}</option>)}
               </select>
-              {(query || kindFilter || statusFilter) && (
+              {mineCount > 0 && (
                 <button
-                  onClick={() => { setQuery(''); setKindFilter(''); setStatusFilter('') }}
+                  onClick={() => setMineOnly((value) => !value)}
+                  aria-pressed={mineOnly}
+                  title="Recursos en los que la etapa en curso te toca escribirla o aprobarla"
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-lb-sm font-bold transition ${
+                    mineOnly ? 'border-lb-accent-600 bg-lb-accent-600 text-white' : 'border-lb-accent-200 bg-lb-accent-50 text-lb-accent-700 hover:bg-lb-accent-100'
+                  }`}
+                >
+                  Me toca · {mineCount}
+                </button>
+              )}
+              {(query || kindFilter || statusFilter || mineOnly) && (
+                <button
+                  onClick={() => { setQuery(''); setKindFilter(''); setStatusFilter(''); setMineOnly(false) }}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-lb-sm font-semibold text-slate-500 hover:bg-slate-100"
                 >
                   <Layers size={14} /> Limpiar
@@ -899,7 +960,7 @@ export function LearningHome() {
               escribirla; quien solo lee la ve cuando hay algo.
             */}
             {!filtrando && currentFolder && folderSpec(currentFolder.type).planning
-              && (can(role, 'planning.manage') || (currentFolder.planning?.filled ?? 0) > 0) && (() => {
+              && (can(role, 'planning.manage') || (can(role, 'comment.view') && (currentFolder.planning?.filled ?? 0) > 0)) && (() => {
               const spec = folderSpec(currentFolder.type)
               const progress = currentFolder.planning
               const filled = progress?.filled ?? 0
@@ -956,14 +1017,14 @@ export function LearningHome() {
               >
                 <div className="px-6">
                   <div className="text-sm font-semibold text-slate-600">
-                    {here ? 'Esta carpeta está vacía' : resources.length ? 'No hay nada en la raíz' : 'La metabiblioteca está vacía'}
+                    {libraryLoading ? 'Cargando la biblioteca…' : here ? 'Esta carpeta está vacía' : resources.length ? 'No hay nada en la raíz' : 'La biblioteca está vacía'}
                   </div>
                   <div className="mt-1 text-lb-sm text-slate-400">
-                    {manageFolders
+                    {libraryLoading ? '' : manageFolders
                       ? 'Crea una subcarpeta, crea un recurso aquí o arrastra recursos hasta esta carpeta.'
                       : can(role, 'resource.create')
                       ? 'Crea un recurso con el botón de arriba.'
-                      : 'Aquí aparecerán los recursos publicados de este workspace.'}
+                      : role === 'GUEST' ? 'Aquí aparecerán los recursos publicados de este workspace.' : 'Aquí aparecerán los recursos de este workspace.'}
                   </div>
                 </div>
               </div>

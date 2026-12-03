@@ -14,6 +14,7 @@
  * ordena el reproductor y la transcripción.
  */
 import { denied, guard, requireModule } from '../_lib/lb-auth.js'
+import { canEditStage } from '../../src/learning/lib/roles.js'
 import { missingCredential, resolveCredential } from '../_lib/lb-integrations.js'
 import { loadResource, lbResources, snapshot } from '../_lib/lb-store.js'
 import { resourceFolder, workspaceBucket } from '../_lib/lb-storage.js'
@@ -49,6 +50,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const check = await guard(req, resource.workspaceId, 'resource.edit', gate.session)
     if (!check.ok) return denied(res, check)
+    // Locuciones e imágenes son de la pieza producida: las pone quien la produce.
+    if (!canEditStage(check.role, 'producido')) {
+      return res.status(403).json({ ok: false, error: 'La pieza producida la cambian el gestor y el diseñador gráfico' })
+    }
 
     if (familyOf(resource.kind) !== 'podcast') {
       return res.status(400).json({ ok: false, error: 'La locución solo se genera en recursos de tipo pódcast.' })

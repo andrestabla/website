@@ -22,7 +22,7 @@
  */
 import { appendToBody, servePackage, shell } from '../_lib/lb-serve-package.js'
 import { lbSessionState, roleInWorkspace } from '../_lib/lb-auth.js'
-import { LB_ROLE_LABEL } from '../../src/learning/lib/roles.js'
+import { LB_ROLE_LABEL, can } from '../../src/learning/lib/roles.js'
 import { clearReviewerCookie, readReviewer, reviewLayer, reviewerCookie, type LbReviewer } from '../_lib/lb-review.js'
 import { renderResourceHtml } from '../_lib/lb-render-any.js'
 import { lbDeliveries, liveVersion, packageAt } from '../_lib/lb-delivery.js'
@@ -53,7 +53,9 @@ async function sessionReviewer(req: VercelRequest, workspaceId: string): Promise
   const { session, allowed } = await lbSessionState(req)
   if (!session || !allowed) return null
   const role = await roleInWorkspace(session, workspaceId)
-  if (!role) return null
+  // Por aquí se entra a comentar: quien no comenta (el invitado) se identifica
+  // como cualquiera, y solo si el enlace está abierto.
+  if (!role || !can(role, 'comment.create')) return null
   const user = (await usersByIds([session.userId])).get(session.userId)
   const email = String(user?.email || '').trim().toLowerCase() || `${session.username}@learning-builder`
   return {

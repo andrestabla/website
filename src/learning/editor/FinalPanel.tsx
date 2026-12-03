@@ -68,7 +68,7 @@ export function FinalPanel({
           saving={saving}
           emptyTitle="Adjunta la pieza tal como se entregó"
           emptyHint={
-            `Mientras no la haya, el ${kindLabel.toLowerCase()} se publica desde su guion. ` +
+            `Mientras no la haya, el ${kindLabel.toLowerCase()} se publica desde su versión por bloques. ` +
             'Al adjuntarla, pasa a entregarse el archivo original —con sus estilos, sus imágenes y sus ' +
             'interacciones— y sus textos se corrigen encima sin tocarlo.'
           }
@@ -100,8 +100,8 @@ function Banner({ final, onToggle }: { final: LbFinal; onToggle: (deliver: boole
         <div className="opacity-90">
           {describeFinal(final)}.{' '}
           {on
-            ? 'El enlace público, el incrustado y la descarga sirven este archivo, no el guion.'
-            : 'Lo que se publica sale del guion. Enciéndelo para entregar el archivo original.'}
+            ? 'El enlace público, el incrustado y la descarga sirven este archivo, no la versión por bloques.'
+            : 'Lo que se publica sale de la versión por bloques. Enciéndelo para entregar el archivo original.'}
         </div>
       </div>
       <button
@@ -110,7 +110,7 @@ function Banner({ final, onToggle }: { final: LbFinal; onToggle: (deliver: boole
           on ? 'border border-emerald-300 text-emerald-800 hover:bg-white' : 'bg-lb-accent-600 text-white hover:bg-lb-accent-700'
         }`}
       >
-        {on ? 'Entregar el guion' : 'Entregar esta pieza'}
+        {on ? 'Entregar la versión por bloques' : 'Entregar esta pieza'}
       </button>
     </div>
   )

@@ -28,7 +28,7 @@ const TONE: Record<LbStageStatus, string> = {
  */
 export type StageReviewLink = {
   url: string | null
-  /** Quien puede abrirlo (el gestor); los demás solo lo copian si ya existe. */
+  /** Quien puede abrirlo (el gestor); quien comenta lo copia una vez abierto. */
   canOpen: boolean
   busy: boolean
   copied: boolean
@@ -36,7 +36,7 @@ export type StageReviewLink = {
   onCopy: () => void
 }
 
-export function StageStatusBar({ stage, progress, role, busy, onSet, onOpenNext, review }: {
+export function StageStatusBar({ stage, progress, role, busy, onSet, onOpenNext, review, approveBlocked }: {
   stage: LbStageKey
   progress: LbStageProgress | undefined
   role: LbRole
@@ -44,6 +44,8 @@ export function StageStatusBar({ stage, progress, role, busy, onSet, onOpenNext,
   onSet: (status: LbStageStatus) => void
   onOpenNext: (key: LbStageKey) => void
   review?: StageReviewLink
+  /** Por qué todavía no se puede aprobar; sin motivo, se puede. */
+  approveBlocked?: string
 }) {
   const status: LbStageStatus = progress?.status ?? 'EN_CURSO'
   const writes = canEditStage(role, stage)
@@ -76,7 +78,7 @@ export function StageStatusBar({ stage, progress, role, busy, onSet, onOpenNext,
           </Button>
         ) : null}
         {writes && status === 'EN_CURSO' && (
-          <Button size="xs" icon={MessageSquare} loading={busy} onClick={() => onSet('EN_REVISION')} title="Avisa que está lista para que otros la miren y comenten">
+          <Button size="xs" icon={MessageSquare} loading={busy} onClick={() => onSet('EN_REVISION')} title="Marca la etapa como lista para comentarios. No envía avisos: comparte el enlace con quien deba revisarla">
             Pedir revisión
           </Button>
         )}
@@ -86,7 +88,7 @@ export function StageStatusBar({ stage, progress, role, busy, onSet, onOpenNext,
           </Button>
         )}
         {approves && status !== 'APROBADA' && (
-          <Button size="xs" variant="success" icon={CheckCircle2} loading={busy} onClick={() => onSet('APROBADA')}>
+          <Button size="xs" variant="success" icon={CheckCircle2} loading={busy} disabled={!!approveBlocked} title={approveBlocked} onClick={() => onSet('APROBADA')}>
             {next ? `Aprobar y pasar a ${LB_STAGE_SPECS[next].label}` : 'Aprobar la entrega'}
           </Button>
         )}

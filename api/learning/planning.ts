@@ -78,7 +78,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const spec = folderSpec(folder.type)
 
     const writes = op !== 'get'
-    const check = await guard(req, folder.workspaceId, writes ? 'planning.manage' : 'library.view', gate.session)
+    // La planeación es material de trabajo: la lee el equipo, no el invitado.
+    const check = await guard(req, folder.workspaceId, writes ? 'planning.manage' : 'comment.view', gate.session)
     if (!check.ok) return denied(res, check)
     if (writes && !spec.planning) {
       return res.status(400).json({ ok: false, error: `Una carpeta de tipo «${spec.label}» no lleva planeación; márcala como programa o curso` })

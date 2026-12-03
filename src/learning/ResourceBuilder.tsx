@@ -43,7 +43,7 @@ import { CommentsPanel } from './CommentsPanel'
 import type { CommentRow, StagesPayload } from './lib/api'
 import { StagePanel } from './editor/StagePanel'
 import { StageWriter } from './editor/StageWriter'
-import { LB_STAGE_KEYS, LB_STAGE_SPECS, stageFormatOf, stageOfAnchor, type LbDocStage, type LbStageKey, type LbStageStatus } from './lib/stages'
+import { LB_STAGE_KEYS, LB_STAGE_SPECS, currentFlowStage, stageFormatOf, stageOfAnchor, type LbDocStage, type LbStageKey, type LbStageStatus } from './lib/stages'
 import { StageStatusBar } from './builder/StageStatusBar'
 import { stageRow, type ReadinessRow } from './lib/readiness'
 import { BuilderHeader, type BuilderLayout } from './builder/BuilderHeader'
@@ -59,7 +59,9 @@ import { BuilderSkeleton, Notice, Segmented, Tabs, type TabItem } from './ui'
  * documentos). 'guion' es el editor en línea: conserva el nombre de cuando el
  * guion se escribía aquí, pero en pantalla ya es el «Recurso producido».
  */
-type Tab = 'texto' | 'texto-escribir' | 'documento' | 'documento-escribir' | 'guion' | 'final' | 'ficha' | 'vista' | 'comentarios' | 'revision' | 'entrega'
+// 'vista-producido' es la vista previa de la etapa 3 para quien no produce; 'vista', la de la entrega.
+// Son dos pestañas y no una porque la etapa abierta se deduce de la pestaña.
+type Tab = 'texto' | 'texto-escribir' | 'documento' | 'documento-escribir' | 'guion' | 'final' | 'ficha' | 'vista-producido' | 'vista' | 'comentarios' | 'revision' | 'entrega'
 type Layout = BuilderLayout
 
 const LAYOUT_KEY = 'learning:layout'
@@ -174,13 +176,35 @@ export function ResourceBuilder() {
       // verla y retocarla, y no por el editor de bloques que quedó detrás.
       else if (writesProduced && payload.resource.final && familyOf(payload.resource.kind) !== 'mirror') setTab('final')
       else if (!writesProduced) setTab(can(payload.role, 'comment.view') ? 'comentarios' : 'vista')
+      // Quien no produce y abre un tipo sin editor propio ve la pieza, si ya la hay, y no una ficha.
+      if (!ready && !writesProduced && kind.draftable && payload.resource.final) setTab('vista')
       if (can(payload.role, 'sources.manage')) {
         const sourcesPayload = await learningApi.sources.list(payload.resource.id)
         setSources(sourcesPayload.sources || [])
       }
       if (can(payload.role, 'comment.view')) await loadComments(payload.resource.id)
       // Las etapas de documento son accesorias al abrir: si fallan, el builder sigue.
-      learningApi.stages.list(payload.resource.id).then(setStages).catch(() => setStages(null))
+      const stagesPayload = await learningApi.stages.list(payload.resource.id).catch(() => null)
+      setStages(stagesPayload)
+      // Si el recurso lleva flujo de etapas, se abre por la etapa en la que va
+      // —la primera sin aprobar— y no siempre por la misma: el auditor llega
+      // al documento que hay que revisar, y el gestor, a lo que espera su visto bueno.
+      const statuses = Object.fromEntries(
+        Object.entries(stagesPayload?.progress || {}).map(([key, value]) => [key, value?.status])
+      ) as Partial<Record<LbStageKey, LbStageStatus>>
+      if (payload.role !== 'GUEST' && Object.values(statuses).some(Boolean)) {
+        const hasTexto = !!stagesPayload?.stages.find((row) => row.stage === 'TEXTO')?.docs.length
+        const flow = currentFlowStage(statuses, !hasTexto)
+        if (flow === 'texto') setTab('texto')
+        else if (flow === 'guion') setTab('documento')
+        else if (flow === 'entregado' && ready) {
+          setTab(can(payload.role, 'resource.edit') ? 'entrega' : can(payload.role, 'comment.view') ? 'comentarios' : 'vista')
+          // La entrega enseña el historial del contenido: se trae ya, que aquí no pasó por la pestaña.
+          if (can(payload.role, 'resource.edit')) {
+            void learningApi.resources.versions(payload.resource.id).then((result) => setVersions(result.versions || [])).catch(() => undefined)
+          }
+        }
+      }
     } catch (e: any) {
       setError(e.message)
     } finally {
@@ -324,6 +348,13 @@ export function ResourceBuilder() {
 
   const setShare = async (mode: LbShareMode, options: { embedEnabled?: boolean; rotateCode?: boolean } = {}) => {
     if (!resource) return
+    if (options.rotateCode) {
+      const ok = await confirm(
+        '¿Generar otro código de acceso?\n\nEl código actual deja de servir: quien ya lo tenga necesitará el nuevo para entrar.',
+        { title: 'Generar otro código', okLabel: 'Generar otro', danger: true }
+      )
+      if (!ok) return
+    }
     setBusy('share'); setError('')
     try {
       const payload = await learningApi.resources.share(resource.id, {
@@ -338,6 +369,13 @@ export function ResourceBuilder() {
 
   const setReview = async (enabled: boolean, rotate = false) => {
     if (!resource) return
+    if (rotate) {
+      const ok = await confirm(
+        '¿Generar otro enlace de revisión?\n\nEl enlace actual deja de funcionar para todos los que ya lo recibieron, y tendrán que identificarse de nuevo con el que les envíes.',
+        { title: 'Generar otro enlace', okLabel: 'Generar otro', danger: true }
+      )
+      if (!ok) return
+    }
     setBusy('review'); setError('')
     try {
       const payload = await learningApi.resources.review(resource.id, { enabled, rotate })
@@ -357,6 +395,14 @@ export function ResourceBuilder() {
 
   const archive = async () => {
     if (!resource) return
+    // Archivar apaga el enlace público: quien ya lo tenga deja de poder abrirlo.
+    if (resource.status !== 'ARCHIVED' && resource.shareMode !== 'OFF') {
+      const ok = await confirm(
+        `¿Archivar «${resource.title}»?\n\nSu enlace público dejará de abrir. Al reactivarlo vuelve como borrador y habrá que publicarlo y compartirlo otra vez.`,
+        { title: 'Archivar', okLabel: 'Archivar', danger: true }
+      )
+      if (!ok) return
+    }
     try {
       const payload = await learningApi.resources.archive(resource.id)
       setResource((prev) => (prev ? { ...prev, ...payload.resource } : prev))
@@ -384,7 +430,7 @@ export function ResourceBuilder() {
   }
 
   const restore = async (versionId: string) => {
-    const ok = await confirm('¿Restaurar esta versión?\n\nEl guion actual se guarda antes, así que puedes volver.')
+    const ok = await confirm('¿Restaurar esta versión?\n\nEl contenido actual se guarda antes, así que puedes volver.')
     if (!ok) return
     try {
       const payload = await learningApi.resources.restore(resourceId, versionId)
@@ -528,16 +574,16 @@ export function ResourceBuilder() {
         ]
       // Quien no produce ve la pieza tal como va, para leerla y comentarla.
       : !editProduced
-      ? (producible ? [T('vista', 'Vista previa', Eye)] : [])
+      ? (producible ? [T('vista-producido', 'Vista previa', Eye)] : [])
       // La pieza importada no tiene pestaña aparte: su editor ya ES el paquete.
       : familyOf(resource.kind) === 'mirror'
-      ? [T('guion', 'Recurso producido', Package), T('revision', 'Revisión', ShieldCheck)]
+      ? [T('guion', 'Recurso producido', Package), T('revision', 'Directivas', ShieldCheck)]
       // Con la pieza ya producida, lo primero es ella: se ve y se retoca sobre
       // el original. El editor de bloques queda al lado, como versión de trabajo.
       : final
-      ? [T('final', 'Recurso producido', Package), T('guion', 'Versión por bloques', PenLine), T('revision', 'Revisión', ShieldCheck)]
+      ? [T('final', 'Recurso producido', Package), T('guion', 'Versión por bloques', PenLine), T('revision', 'Directivas', ShieldCheck)]
       // Sin pieza todavía, el recurso es lo que se arma en el editor en línea.
-      : [T('guion', 'Editor en línea', PenLine), T('final', 'Adjuntar la pieza producida', Package), T('revision', 'Revisión', ShieldCheck)],
+      : [T('guion', 'Editor en línea', PenLine), T('final', 'Adjuntar la pieza producida', Package), T('revision', 'Directivas', ShieldCheck)],
     entregado: [
       ...(producible ? [T('vista', 'Vista previa', Eye)] : []),
       ...(maySeeComments ? [T('comentarios', 'Comentarios', MessageSquare)] : []),
@@ -549,7 +595,7 @@ export function ResourceBuilder() {
   const openTab = (key: Tab) => {
     setTab(key)
     if (key === 'entrega') void loadVersions()
-    if (key === 'vista') void flush()
+    if (key === 'vista' || key === 'vista-producido') void flush()
   }
   const openStage = (key: LbStageKey) => {
     const own = stageTabs[key]
@@ -572,10 +618,10 @@ export function ResourceBuilder() {
       const version = state?.docs[0]?.version
       const open = stageComments(spec.doc).filter((comment) => !comment.parentId && comment.status === 'OPEN').length
       if (!version) return { text: spec.optional ? 'Opcional · sin documento' : 'Sin documento', tone: 'idle', open }
-      return { text: `V${version}${state?.published ? ' · publicado' : ''}`, tone: state?.published ? 'live' : 'done', open }
+      return { text: `V${version}${state?.published ? ' · enlace abierto' : ''}`, tone: state?.published ? 'live' : 'done', open }
     }
     if (key === 'producido') {
-      return final ? { text: 'Con pieza final', tone: 'done', open: 0 } : { text: 'En edición', tone: 'idle', open: 0 }
+      return final ? { text: 'Con pieza producida', tone: 'done', open: 0 } : { text: 'En edición', tone: 'idle', open: 0 }
     }
     const delivered = servesOriginal(resource.kind, content, final)
     return {
@@ -607,7 +653,7 @@ export function ResourceBuilder() {
       label: 'Directivas',
       detail: blocking.length ? `${blocking.length} punto(s) incumplen las directivas de ${workspaceName}` : `Cumple las directivas de ${workspaceName}`,
       tone: blocking.length ? 'warn' : 'ok',
-      go: blocking.length ? () => openTab('revision') : undefined,
+      go: blocking.length && editProduced ? () => openTab('revision') : undefined,
       goLabel: 'Ver',
     },
     {
@@ -615,7 +661,15 @@ export function ResourceBuilder() {
       label: 'Comentarios',
       detail: stageOpen ? `${stageOpen} hilo(s) sin atender en el recurso y sus etapas` : 'Todos atendidos',
       tone: stageOpen ? 'warn' : 'ok',
-      go: stageOpen && maySeeComments ? () => openTab('comentarios') : undefined,
+      // Lleva a donde están los hilos abiertos: la pieza, o el documento de la etapa que los tenga.
+      go: stageOpen && maySeeComments
+        ? () => {
+            const openIn = (stage: LbDocStage) => stageComments(stage).some((comment) => !comment.parentId && comment.status === 'OPEN')
+            if (openThreads) openTab('comentarios')
+            else if (openIn('GUION')) openStage('guion')
+            else if (openIn('TEXTO')) openStage('texto')
+          }
+        : undefined,
       goLabel: 'Ver',
     },
     {
@@ -639,7 +693,8 @@ export function ResourceBuilder() {
     key,
     label,
     icon,
-    count: key === 'revision' ? errors.length : key === 'comentarios' ? openThreads : 0,
+    // Solo cuenta lo que frena la entrega: lo que le falte a la versión por bloques de una pieza ya producida no alarma.
+    count: key === 'revision' ? blocking.length : key === 'comentarios' ? openThreads : 0,
     countTone: key === 'revision' ? 'danger' : 'warning',
   }))
 
@@ -663,7 +718,7 @@ export function ResourceBuilder() {
         onCopy={copy}
         publishing={busy === 'publish'}
         onTogglePublish={togglePublish}
-        onOpenOriginal={() => setTab(familyOf(resource.kind) === 'mirror' ? 'guion' : 'final')}
+        onOpenOriginal={() => openTab(!editProduced ? 'vista' : familyOf(resource.kind) === 'mirror' ? 'guion' : 'final')}
         onOpenReview={() => { setTab('revision'); setMobilePane('panel') }}
         onOpenDelivery={() => openTab('entrega')}
         onDuplicate={duplicate}
@@ -733,6 +788,8 @@ export function ResourceBuilder() {
                 busy={busy === 'stage-status'}
                 onSet={(status) => void setStageStatus(currentStage, status)}
                 onOpenNext={openStage}
+                // Aprobar un guion que no existe daría paso a producir sin nada de qué partir.
+                approveBlocked={currentStage === 'guion' && !stageState('GUION')?.docs.length ? 'Sube o escribe el guion antes de aprobarlo' : undefined}
                 review={currentStage === 'producido' && producible ? {
                   url: resource.reviewEnabled ? reviewUrl || null : null,
                   canOpen: can(role, 'resource.share') && resource.status !== 'ARCHIVED',
@@ -847,7 +904,7 @@ export function ResourceBuilder() {
                 />
               )}
 
-              {tab === 'vista' && (
+              {(tab === 'vista' || tab === 'vista-producido') && (
                 <iframe
                   key={previewNonce}
                   src={learningApi.previewUrl(resource.id)}
@@ -857,7 +914,7 @@ export function ResourceBuilder() {
               )}
 
               {tab === 'revision' && (
-                <ReviewView errors={errors} warnings={warnings} directives={directives} workspaceName={workspaceName} />
+                <ReviewView errors={errors} warnings={warnings} directives={directives} workspaceName={workspaceName} servesOriginal={servesOriginal(resource.kind, content, final)} />
               )}
 
               {tab === 'entrega' && (
@@ -877,7 +934,7 @@ export function ResourceBuilder() {
                   onShare={(mode, options) => void setShare(mode, options)}
                   onReview={(enabled, rotate) => void setReview(enabled, rotate)}
                   versions={versions}
-                  onRestore={(id) => void restore(id)}
+                  onRestore={editProduced ? (id) => void restore(id) : undefined}
                   onBeforeDownload={flush}
                   readiness={readiness}
                   stageDocs={stageDocsForDelivery}

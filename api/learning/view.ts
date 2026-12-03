@@ -12,6 +12,7 @@
  * revisa es exactamente lo que recibe el estudiante.
  */
 import { guard, lbSessionState } from '../_lib/lb-auth.js'
+import { canEditStage } from '../../src/learning/lib/roles.js'
 import { accessCookie, hasAccess } from '../_lib/lb-access.js'
 import { renderResourceHtml } from '../_lib/lb-render-any.js'
 import { renderMediaHtml } from '../_lib/lb-render-media.js'
@@ -61,7 +62,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // Lo producido no se rehace: se sirve su propio HTML. Dentro del
       // builder, además, con la capa que lo hace editable.
       // ?v=N abre una versión entregada anterior, solo para leerla.
-      const askedVersion = Number(req.query?.v) || null
+      // El invitado ve la versión vigente; las anteriores son historia del taller.
+      const askedVersion = check.role === 'GUEST' ? null : Number(req.query?.v) || null
       const previewAt = await packageAt(loaded, askedVersion)
       // Un medio entregado no es un paquete ni es el guion: se reproduce.
       const previewMedia = previewAt ? null : await mediaAt(loaded, askedVersion)
@@ -96,7 +98,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           pkg: previewAt.pkg,
           requested: String(req.query?.path || ''),
           viewBase: base,
-          editable: edit && check.role !== 'GUEST' && check.role !== 'AUDITOR',
+          // La capa editable solo para quien puede guardar lo que retoque.
+          editable: edit && canEditStage(check.role, 'producido'),
           version: previewAt.version,
           live: previewAt.live,
         })

@@ -78,16 +78,14 @@ export function WorkspacesGrid() {
           trabajar.
         </p>
 
-        {workspaces.length === 0 ? (
+        {workspaces.length === 0 && !canCreate ? (
           <div className="grid min-h-[40vh] place-items-center rounded-2xl border border-dashed border-slate-300 text-center">
             <div className="max-w-md px-6">
               <div className="text-sm font-semibold text-slate-600">
-                {canCreate ? 'Todavía no hay ningún workspace' : 'Todavía no perteneces a ningún workspace'}
+                Todavía no perteneces a ningún workspace
               </div>
               <p className="mt-1 text-lb-sm text-slate-400">
-                {canCreate
-                  ? 'Crea el primero y quedarás como su gestor.'
-                  : 'Pide a un gestor que te agregue al equipo de su workspace.'}
+                Pide a un gestor que te agregue al equipo de su workspace.
               </p>
             </div>
           </div>
