@@ -111,7 +111,7 @@ const RISE_GUION_TO_BLOCKS = `CÓMO PASAR EL GUION AL OVA (guion vertical por le
 - Tablas → "table" (encabezados en "text" separados por " | ", una fila por item).
 - Comprobación → "check": las opciones con « ✔» llevan "correct" true; cada línea «Si elegiste…» es el "feedback" de su opción. El ✔ y los rótulos «Si elegiste…» no se muestran.
 - Referencias → última lección, "list" variant "bulleted", una referencia por item.
-- Las líneas que empiezan con «[Producción]», los comentarios al margen y los Anexos no se producen: son para el equipo.
+- Las líneas «[Producción]» y los «Comentario al margen» dicen qué bloque de Rise corresponde: úsalos para elegir el bloque, pero no los muestres. Los Anexos tampoco se producen: son para el equipo.
 - Conserva el texto del guion literal y completo; no resumas ni fusiones lecciones.`
 
 /**
