@@ -33,7 +33,7 @@ export const LB_ROLE_HINT: Record<LbRole, string> = {
   INSTRUCTIONAL: 'Asesor pedagógico: planea los cursos y adecúa los recursos en la Escritura y el Guion. Comenta el resto.',
   GRAPHIC: 'Produce las piezas: edita el Recurso producido, a mano o con la IA. Comenta la Escritura y el Guion.',
   AUDITOR: 'Revisa el recurso entero, publicado o en borrador, y comenta cualquier pieza: una lección, un bloque, un texto, una imagen, un interactivo. No edita nada.',
-  GUEST: 'Solo consulta la metabiblioteca y abre los recursos publicados. No edita, no comenta, no exporta.',
+  GUEST: 'Solo consulta la biblioteca y abre los recursos publicados. No edita, no comenta, no exporta.',
 }
 
 export const LB_ROLE_STYLE: Record<LbRole, string> = {

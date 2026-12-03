@@ -673,9 +673,10 @@ export function LearningHome() {
               if (!showNew && course && !form.course) setForm((prev) => ({ ...prev, course: course.name }))
               setShowNew((v) => !v)
             }}
+            aria-label="Nuevo recurso"
             className="inline-flex items-center gap-1.5 rounded-lg bg-lb-accent-600 px-3 py-1.5 text-lb-sm font-bold text-white shadow-sm hover:bg-lb-accent-500"
           >
-            <Plus size={15} /> <span className="hidden sm:inline">Nuevo recurso</span>
+            <Plus size={15} aria-hidden /> <span className="hidden sm:inline">Nuevo recurso</span>
           </button>
         )}
       </header>
@@ -1041,6 +1042,9 @@ export function LearningHome() {
                           {...dragProps({ type: 'folder', id: folder.id })}
                           {...dropProps(folder.id)}
                           onClick={() => openFolder(folder.id)}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) openFolder(folder.id) }}
                           title={folder.name}
                           className={`group relative flex cursor-pointer items-center gap-3 rounded-xl border bg-white px-3.5 py-3 transition hover:border-lb-accent-400 hover:shadow-sm ${
                             dropOn === folder.id ? 'border-lb-accent-500 bg-lb-accent-50 ring-2 ring-lb-accent-200' : 'border-slate-200'

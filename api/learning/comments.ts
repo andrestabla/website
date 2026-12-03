@@ -17,6 +17,7 @@ import { liveVersion } from '../_lib/lb-delivery.js'
 import { can } from '../../src/learning/lib/roles.js'
 import { LB_DOC_STAGE_LABEL, stageOfAnchor } from '../../src/learning/lib/stages.js'
 import { stageDocAt } from '../_lib/lb-stages.js'
+import { sanitizeTarget } from '../../src/learning/lib/review.js'
 
 type VercelRequest = any
 type VercelResponse = any
@@ -77,7 +78,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           authorName: row.authorId ? named(row.authorId) : row.guestName || 'Revisor externo',
           /** Quien comentó desde el enlace de revisión, sin cuenta en el Ecosistema. */
           guest: row.authorId ? null : { name: row.guestName || '', email: row.guestEmail || '', org: row.guestOrg || '' },
-          target: row.target ?? null,
+          // Solo lo señalado: la llave de autoría del revisor externo no sale del servidor.
+          target: sanitizeTarget(row.target),
           /** Versión entregada sobre la que se comentó (V1, V2…). */
           version: row.version ?? null,
           body: row.body,

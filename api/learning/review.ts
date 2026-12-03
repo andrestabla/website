@@ -21,6 +21,7 @@
  * hilos no se mezclan con los de la pieza.
  */
 import { appendToBody, servePackage, shell } from '../_lib/lb-serve-package.js'
+import crypto from 'node:crypto'
 import { lbSessionState, roleInWorkspace } from '../_lib/lb-auth.js'
 import { LB_ROLE_LABEL, can } from '../../src/learning/lib/roles.js'
 import { clearReviewerCookie, readReviewer, reviewLayer, reviewerCookie, type LbReviewer } from '../_lib/lb-review.js'
@@ -39,6 +40,25 @@ type VercelResponse = any
 
 const MAX_BODY = 4000
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+
+/**
+ * ¿Este comentario es de quien pregunta? Lo dice la llave con la que se
+ * escribió, guardada junto a su objetivo. Los comentarios anteriores a la
+ * llave no la tienen: para esos sigue valiendo el correo, que es lo que había.
+ */
+function owns(comment: any, reviewer: LbReviewer): boolean {
+  if (comment.authorId) return false
+  const by = comment.target && typeof comment.target === 'object' ? (comment.target as any).by : undefined
+  if (typeof by === 'string' && by) return by === reviewer.key
+  return comment.guestEmail === reviewer.email
+}
+
+/** El objetivo que se guarda: lo señalado, si lo hay, y la llave de quien lo escribe. */
+function storedTarget(target: unknown, reviewer: LbReviewer) {
+  const base = target && typeof target === 'object' ? target : null
+  if (!reviewer.key) return base ?? undefined
+  return { ...(base || {}), by: reviewer.key }
+}
 
 function text(value: unknown, max: number): string {
   return typeof value === 'string' ? value.trim().slice(0, max) : ''
@@ -62,6 +82,8 @@ async function sessionReviewer(req: VercelRequest, workspaceId: string): Promise
     name: session.displayName || session.username,
     email,
     org: `Learning Builder · ${LB_ROLE_LABEL[role]}`,
+    // Quien entra con su cuenta lleva siempre la misma llave: la de su usuario.
+    key: `u:${session.userId}`,
   }
 }
 
@@ -250,7 +272,8 @@ async function api(req: VercelRequest, res: VercelResponse) {
     if (body.consent !== true) {
       return res.status(400).json({ ok: false, error: 'Necesitamos tu autorización para tratar estos datos' })
     }
-    const next: LbReviewer = { name, email, org }
+    // La llave se conserva si ya se había identificado en este navegador: sus comentarios siguen siendo suyos.
+    const next: LbReviewer = { name, email, org, key: reviewer?.key || crypto.randomBytes(9).toString('base64url') }
     res.setHeader('Set-Cookie', reviewerCookie(scope.id, scope.token, next))
     return res.status(200).json({ ok: true, reviewer: next })
   }
@@ -287,7 +310,8 @@ async function api(req: VercelRequest, res: VercelResponse) {
       n,
       parentId: row.parentId,
       anchorLabel: row.anchorLabel,
-      target: row.target ?? null,
+      // Solo lo señalado: la llave de autoría no sale del servidor.
+      target: sanitizeTarget(row.target),
       body: row.body,
       status: row.status,
       createdAt: row.createdAt,
@@ -295,7 +319,7 @@ async function api(req: VercelRequest, res: VercelResponse) {
       authorName: row.authorId ? team.get(row.authorId)?.displayName || 'Equipo' : row.guestName || 'Revisor',
       authorOrg: row.authorId ? (workspace?.name ? `Equipo · ${workspace.name}` : 'Equipo') : row.guestOrg || '',
       fromTeam: !!row.authorId,
-      mine: !row.authorId && row.guestEmail === reviewer.email,
+      mine: owns(row, reviewer),
       version: row.version ?? null,
     })
     return res.status(200).json({
@@ -339,6 +363,7 @@ async function api(req: VercelRequest, res: VercelResponse) {
           anchorLabel: parent.anchorLabel,
           parentId,
           version: parent.version ?? null,
+          target: storedTarget(null, reviewer),
           body: content_,
           guestName: reviewer.name,
           guestEmail: reviewer.email,
@@ -358,7 +383,7 @@ async function api(req: VercelRequest, res: VercelResponse) {
           resourceId,
           anchor: stageAnchor(stage.stage),
           anchorLabel: target ? `${label} · ${describeTarget(target)}`.slice(0, 300) : label,
-          target: target ?? undefined,
+          target: storedTarget(target, reviewer),
           version: live,
           body: content_,
           guestName: reviewer.name,
@@ -390,7 +415,7 @@ async function api(req: VercelRequest, res: VercelResponse) {
         resourceId,
         anchor,
         anchorLabel: target ? `${label} · ${describeTarget(target)}`.slice(0, 300) : label,
-        target: target ?? undefined,
+        target: storedTarget(target, reviewer),
         version: hasPackage ? live : null,
         body: content_,
         guestName: reviewer.name,
@@ -407,7 +432,7 @@ async function api(req: VercelRequest, res: VercelResponse) {
     return res.status(404).json({ ok: false, error: 'Comentario no encontrado' })
   }
   // El revisor solo toca lo suyo, y lo suyo es lo que escribió con su correo.
-  if (comment.authorId || comment.guestEmail !== reviewer.email) {
+  if (!owns(comment, reviewer)) {
     return res.status(403).json({ ok: false, error: 'Solo puedes cambiar tus propios comentarios' })
   }
 

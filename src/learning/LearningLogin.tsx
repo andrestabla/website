@@ -132,7 +132,7 @@ export function LearningLogin({ onSuccess }: { onSuccess: () => void }) {
                 <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} className={field} placeholder="••••••••" />
               </div>
               <button type="submit" disabled={loading} className="w-full rounded-lg bg-rose-600 py-3 text-sm font-bold text-white transition hover:bg-rose-700 disabled:opacity-60">
-                {loading ? 'Enviando código…' : 'Continuar →'}
+                {loading ? 'Validando…' : 'Continuar →'}
               </button>
               <div className="text-center">
                 <button type="button" onClick={goForgot} className="text-lb-sm font-semibold text-slate-400 hover:text-rose-600">

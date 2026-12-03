@@ -28,6 +28,7 @@ import { textareaCls } from './ui'
 import { useFillHeight } from '../lib/useFillHeight'
 import { kindNoun } from '../lib/resources'
 import { Button, IconButton, Notice, Skeleton } from '../ui'
+import { SourcesBox } from './SourcesBox'
 
 const AUTOSAVE_MS = 2500
 
@@ -275,9 +276,10 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
           <p className="mt-1 text-lb-xs leading-snug text-slate-500">
             {stage === 'TEXTO'
               ? `Escribe el contenido del recurso (${kindNoun(kindLabel)}) a partir de la planeación del curso, los insumos del experto y lo que ya está aquí.`
-              : `Adecúa la Escritura a la forma del recurso (${kindNoun(kindLabel)}): narrativa, pantallas o escenas, interacciones y notas de producción.`}
+              : `Adecúa el contenido —la Escritura, si la hay, y los insumos— a la forma del recurso (${kindNoun(kindLabel)}): narrativa, pantallas o escenas, interacciones y notas de producción.`}
           </p>
         </div>
+        {canAi && <SourcesBox resourceId={resourceId} />}
 
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           {!canAi ? (
@@ -343,8 +345,8 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
               </div>
               {busy === 'ai' && (
                 <p className="text-lb-xs text-slate-500" aria-live="polite">
-                  {aiWait === 'QUEUED' ? 'En la cola del asistente de la Mac…'
-                    : aiWait === 'RUNNING' ? `Claude está escribiendo en la Mac${web ? ' y buscando fuentes' : ''}; puede tardar unos minutos…`
+                  {aiWait === 'QUEUED' ? 'En la cola del asistente…'
+                    : aiWait === 'RUNNING' ? `El asistente está escribiendo${web ? ' y buscando fuentes' : ''}; puede tardar unos minutos…`
                     : 'Escribiendo; puede tardar un par de minutos…'}
                 </p>
               )}

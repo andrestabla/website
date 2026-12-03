@@ -31,7 +31,8 @@ export function Button({
 }: ButtonProps) {
   const iconSize = ICON_SIZE[size]
   return (
-    <button type={type} disabled={disabled || loading} className={buttonCls(variant, size, className)} {...rest}>
+    // Cuando el texto se oculta en pantallas angostas, el botón conserva su nombre para quien no ve el icono.
+    <button type={type} disabled={disabled || loading} aria-label={collapse && typeof children === 'string' ? children : undefined} className={buttonCls(variant, size, className)} {...rest}>
       {loading ? <Loader2 size={iconSize} className="animate-spin" /> : Icon ? <Icon size={iconSize} /> : null}
       {children != null && <span className={collapse ? 'hidden sm:inline' : undefined}>{children}</span>}
     </button>
