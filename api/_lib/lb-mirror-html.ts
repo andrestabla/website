@@ -25,6 +25,7 @@
 import { blocksCss, escapeHtml, widgetsScript } from '../../src/learning/lib/render-ova.js'
 import { KIT_MARK, kitHostCss } from '../../src/learning/lib/render-ova-kit.js'
 import type { LbPatch } from '../../src/learning/lib/final.js'
+import { applyScriptEdits, scriptStrings } from './lb-script-text.js'
 
 /**
  * JSON seguro dentro de un <script>: un texto retocado que contenga
@@ -273,6 +274,8 @@ const EDITOR_BRIDGE = `
     node.parentNode.insertBefore(span, node);
     span.appendChild(node);
     span.setAttribute('contenteditable', 'plaintext-only');
+    // Lo que decía al llegar: sirve para reconocer el mismo texto en el programa.
+    span.__lbAntes = (node.nodeValue || '').trim();
   });
 
   // Una pieza por pantallas —un carrusel, una presentación— deja fuera de
@@ -296,7 +299,7 @@ const EDITOR_BRIDGE = `
   // flechas cambian de pantalla, y mover el cursor se llevaría la pieza.
   window.addEventListener('keydown', function(event){
     var t = event.target;
-    if (t && t.closest && t.closest('[data-lb-t]')) event.stopPropagation();
+    if (t && t.closest && t.closest('[data-lb-t],[data-lb-guion]')) event.stopPropagation();
   }, true);
 
   imagenes.forEach(function(img, index){
@@ -318,7 +321,11 @@ const EDITOR_BRIDGE = `
     var span = event.target && event.target.closest ? event.target.closest('[data-lb-t]') : null;
     if (!span) return;
     span.classList.add('lb-changed');
-    avisar({ type: 'text', at: Number(span.getAttribute('data-lb-t')), value: (span.textContent || '').trim() });
+    var dicho = (span.textContent || '').trim();
+    avisar({ type: 'text', at: Number(span.getAttribute('data-lb-t')), value: dicho });
+    // Si ese mismo texto está también en el programa —el enunciado que la
+    // retroalimentación repite—, se cambia allí a la vez: son la misma frase.
+    if (span.__lbAntes && window.__lbGuionCambiar) window.__lbGuionCambiar(span.__lbAntes, dicho);
   });
 
   // Las propiedades —un color, un tamaño, el orden de los bloques— van en
@@ -438,6 +445,109 @@ const EDITOR_BRIDGE = `
     }, { passive: true, capture: true });
   }
 
+  // ── Los textos del programa ──
+  // Lo que la pieza solo dice al responder —retroalimentaciones, avisos,
+  // resultados— no está en el documento sino en su script. El servidor los
+  // trae ya numerados en __lbGuion y aquí se ofrecen en un cajón aparte, dentro
+  // de una raíz propia para que ni sus estilos ni sus textos se mezclen con
+  // los de la pieza (ni entren en sus cuentas).
+  var guion = window.__lbGuion || [];
+  if (guion.length) {
+    var casa = document.createElement('div');
+    casa.setAttribute('data-lb-guion', '');
+    document.documentElement.appendChild(casa);
+    var raiz = casa.attachShadow({ mode: 'open' });
+    var estilo = document.createElement('style');
+    estilo.textContent =
+      ':host{all:initial}' +
+      '*{box-sizing:border-box;font-family:system-ui,-apple-system,Segoe UI,sans-serif}' +
+      '.abrir{position:fixed;left:12px;bottom:12px;z-index:2147483600;border:0;border-radius:999px;background:#4f46e5;color:#fff;font-weight:700;font-size:12.5px;padding:9px 14px;cursor:pointer;box-shadow:0 6px 20px rgba(15,23,42,.35)}' +
+      '.abrir:hover{background:#4338ca}' +
+      '.panel{position:fixed;left:0;top:0;bottom:0;width:min(440px,92vw);z-index:2147483601;background:#fff;color:#0f172a;border-right:1px solid #cbd5e1;box-shadow:8px 0 30px rgba(15,23,42,.25);display:flex;flex-direction:column}' +
+      '.panel[hidden]{display:none}' +
+      '.cab{padding:12px 14px;border-bottom:1px solid #e2e8f0}' +
+      '.cab b{display:block;font-size:14px}.cab p{margin:4px 0 8px;font-size:12px;line-height:1.4;color:#64748b}' +
+      '.fila{display:flex;gap:6px}' +
+      '.cab input{flex:1;min-width:0;border:1px solid #cbd5e1;border-radius:8px;padding:7px 9px;font-size:13px}' +
+      'button.b{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:7px 10px;font-size:12px;font-weight:700;color:#475569;cursor:pointer;white-space:nowrap}' +
+      'button.b.p{background:#4f46e5;border-color:#4f46e5;color:#fff}' +
+      '.lista{flex:1;overflow-y:auto;padding:10px 14px 24px}' +
+      '.it{margin:0 0 10px}.it[hidden]{display:none}' +
+      '.it span{display:block;margin:0 0 3px;font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8}' +
+      '.it textarea{width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:7px 9px;font-size:13px;line-height:1.45;resize:vertical;color:#0f172a}' +
+      '.it textarea:focus{outline:0;border-color:#4f46e5;box-shadow:0 0 0 2px rgba(79,70,229,.2)}' +
+      '.it.c textarea{border-color:#10b981;background:#ecfdf5}' +
+      'details{margin-top:14px;border-top:1px dashed #cbd5e1;padding-top:10px}' +
+      'summary{cursor:pointer;font-size:12px;font-weight:700;color:#b45309;margin-bottom:8px}';
+    raiz.appendChild(estilo);
+
+    var abrir = document.createElement('button');
+    abrir.className = 'abrir'; abrir.type = 'button';
+    abrir.textContent = 'Textos del programa · ' + guion.length;
+    var panel = document.createElement('div');
+    panel.className = 'panel'; panel.hidden = true;
+    var cab = document.createElement('div'); cab.className = 'cab';
+    var tit = document.createElement('b'); tit.textContent = 'Textos del programa';
+    var exp = document.createElement('p');
+    exp.textContent = 'Lo que la pieza muestra al responder: retroalimentaciones, avisos, resultados. Se guardan al salir de cada campo y se ven en la pieza al recargarla.';
+    var fila = document.createElement('div'); fila.className = 'fila';
+    var buscar = document.createElement('input'); buscar.type = 'search'; buscar.placeholder = 'Buscar un texto…';
+    var aplicar = document.createElement('button'); aplicar.className = 'b p'; aplicar.type = 'button'; aplicar.textContent = 'Aplicar y recargar';
+    var cerrar = document.createElement('button'); cerrar.className = 'b'; cerrar.type = 'button'; cerrar.textContent = 'Cerrar';
+    fila.appendChild(buscar); fila.appendChild(aplicar); fila.appendChild(cerrar);
+    cab.appendChild(tit); cab.appendChild(exp); cab.appendChild(fila);
+    var lista = document.createElement('div'); lista.className = 'lista';
+    var internos = document.createElement('details');
+    var resumen = document.createElement('summary');
+    internos.appendChild(resumen);
+    var campos = [];
+    var nInternos = 0;
+    guion.forEach(function(row){
+      var it = document.createElement('div'); it.className = 'it';
+      var rot = document.createElement('span'); rot.textContent = row.label || 'texto';
+      var area = document.createElement('textarea');
+      area.value = row.value;
+      area.rows = Math.max(1, Math.min(8, Math.ceil(row.value.length / 48)));
+      area.addEventListener('change', function(){
+        it.classList.add('c');
+        avisar({ type: 'script', at: row.at, value: area.value });
+      });
+      it.appendChild(rot); it.appendChild(area);
+      if (row.internal) { internos.appendChild(it); nInternos++; } else lista.appendChild(it);
+      campos.push({ row: row, it: it, area: area });
+    });
+    if (nInternos) {
+      resumen.textContent = 'Valores del programa · ' + nInternos + ' — cambiarlos puede dejar la pieza sin funcionar';
+      lista.appendChild(internos);
+    }
+    panel.appendChild(cab); panel.appendChild(lista);
+    raiz.appendChild(abrir); raiz.appendChild(panel);
+
+    abrir.addEventListener('click', function(){ panel.hidden = false; abrir.hidden = true; buscar.focus(); });
+    cerrar.addEventListener('click', function(){ panel.hidden = true; abrir.hidden = false; });
+    aplicar.addEventListener('click', function(){
+      // Lo que esté a medio escribir en un campo también cuenta.
+      var activo = raiz.activeElement;
+      if (activo && activo.tagName === 'TEXTAREA') activo.dispatchEvent(new Event('change'));
+      setTimeout(function(){ avisar({ type: 'reload' }); }, 400);
+    });
+    buscar.addEventListener('input', function(){
+      var q = buscar.value.trim().toLowerCase();
+      if (q) internos.open = true;
+      campos.forEach(function(c){
+        c.it.hidden = !!q && (c.area.value + ' ' + (c.row.label || '')).toLowerCase().indexOf(q) === -1;
+      });
+    });
+    // Un texto del documento que el programa repite: se cambia en los dos sitios.
+    window.__lbGuionCambiar = function(antes, ahora){
+      campos.forEach(function(c){
+        if (c.row.original !== antes || c.area.value === ahora) return;
+        c.area.value = ahora; c.it.classList.add('c');
+        avisar({ type: 'script', at: c.row.at, value: ahora });
+      });
+    };
+  }
+
   avisar({
     type: 'ready', textos: textos.length, imagenes: imagenes.length,
     bloques: bloques.length, secciones: secciones,
@@ -531,7 +641,26 @@ ${editable ? `function lbEditor(){${EDITOR_BRIDGE}}` : ''}
  */
 export function injectMirrorLayer(html: string, layer: MirrorLayer): string {
   const patches = layer.patches || []
+  // Los textos que la pieza guarda en su programa. Se leen del original —la
+  // numeración es la suya— y el editor recibe cada uno con lo que vale ahora.
+  let guion = ''
+  if (layer.editable) {
+    const now = new Map<number, string>()
+    for (const patch of patches) if (patch.op === 'script') now.set(patch.at, patch.value)
+    const list = scriptStrings(html).map((row) => ({
+      at: row.at,
+      label: row.label,
+      internal: row.internal,
+      original: row.value.trim(),
+      value: now.get(row.at) ?? row.value,
+    }))
+    if (list.length) guion = `<script>window.__lbGuion = ${jsonInScript(list)};</script>`
+  }
+  // Y se reescriben en el propio script, antes de añadir nada: lo que se
+  // añade después es de la plataforma y no entra en esa cuenta.
+  html = applyScriptEdits(html, patches)
   const head = [
+    guion,
     `<base href="${escapeHtml(layer.baseHref)}">`,
     hasKit(patches) ? kitStyle() : '',
     patches.length ? '<style>html.lb-pending{visibility:hidden}</style>' : '',
@@ -563,6 +692,7 @@ export function injectMirrorLayer(html: string, layer: MirrorLayer): string {
  */
 export function injectEditsOnly(html: string, patches: LbPatch[]): string {
   if (!patches.length) return html
+  html = applyScriptEdits(html, patches)
   const patch = `<style>html.lb-pending{visibility:hidden}</style>${hasKit(patches) ? kitStyle() : ''}${layerScript(patches, false)}`
   if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (match) => `${match}\n${patch}`)
   if (/<html[^>]*>/i.test(html)) return html.replace(/<html[^>]*>/i, (match) => `${match}\n<head>${patch}</head>`)

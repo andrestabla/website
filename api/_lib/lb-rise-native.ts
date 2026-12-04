@@ -738,8 +738,8 @@ export function nativeLessonPage(course: any, lessonId: string, patches: LbPatch
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
 <style>${PAGE_CSS}</style>
-<script>window.__lbRiseNativo = true;</script>
-</head><body><main>${body}</main><script>${PAGE_SCRIPT}</script></body></html>`
+<script data-lb-own>window.__lbRiseNativo = true;</script>
+</head><body><main>${body}</main><script data-lb-own>${PAGE_SCRIPT}</script></body></html>`
 }
 
 /** Lo que el recorrido anota de una lección, en su orden; para comprobar las cuentas. */

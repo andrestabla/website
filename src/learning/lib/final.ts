@@ -60,8 +60,15 @@ export type LbPatch =
    * («copy:7»). Dónde queda lo dice la propiedad de orden, como para los demás.
    */
   | { op: 'add'; at: number; kind: string }
+  /**
+   * Cambiar el texto número `at` de los que la pieza guarda dentro de su
+   * programa —la retroalimentación de un ítem, un aviso, un rótulo que el
+   * script pinta al responder— y que por eso no son nodos del documento
+   * (api/_lib/lb-script-text.ts). Se reescribe en el script al servir la página.
+   */
+  | { op: 'script'; at: number; value: string }
 
-export const LB_PATCH_OPS = ['text', 'image', 'insert', 'remove', 'prop', 'add'] as const
+export const LB_PATCH_OPS = ['text', 'image', 'insert', 'remove', 'prop', 'add', 'script'] as const
 
 /**
  * Lo que hace falta para servir un paquete: por dónde se entra, qué páginas
@@ -150,6 +157,8 @@ function sanitizePatch(value: unknown): LbPatch | null {
       // Colores, números y listas de posiciones: nada que pueda llevar marcado.
       return /^[#0-9a-zA-Z.,]{1,4000}$/.test(value) ? { op: 'prop', at, value } : null
     }
+    case 'script':
+      return { op: 'script', at, value: str(raw.value, 8000) }
     case 'add': {
       const kind = str(raw.kind, 40).trim()
       return /^[a-z][a-z-]{1,23}(:\d{1,4})?$/.test(kind) ? { op: 'add', at, kind } : null

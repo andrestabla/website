@@ -52,6 +52,9 @@ type Incoming =
       propiedades?: number
     }
   | { source: 'lb-mirror'; type: 'prop'; at: number; value: string }
+  /** Un texto de los que la pieza guarda dentro de su programa. */
+  | { source: 'lb-mirror'; type: 'script'; at: number; value: string }
+  | { source: 'lb-mirror'; type: 'reload' }
   | { source: 'lb-mirror'; type: 'native-add'; kind: string; order: string }
   | { source: 'lb-mirror'; type: 'text'; at: number; value: string }
   | { source: 'lb-mirror'; type: 'image'; at: number; src: string; alt: string }
@@ -81,7 +84,7 @@ function porSeccion(patches: LbPatch[], secciones: Seccion[]): number[] {
   }
   for (const row of patches) {
     // Las propiedades no cuelgan de una sección del documento.
-    if (row.op === 'prop' || row.op === 'add') continue
+    if (row.op === 'prop' || row.op === 'add' || row.op === 'script') continue
     const starts = row.op === 'text' ? inicios.text : row.op === 'image' ? inicios.image : inicios.block
     let cual = 0
     for (let s = 0; s < starts.length; s += 1) {
@@ -276,6 +279,14 @@ export function PackagePanel({
           return
         case 'kit-remove':
           replaceKit(data.id, null)
+          reload()
+          return
+        case 'script':
+          // Se guarda sin recargar: el programa ya arrancó con el texto anterior
+          // y lo nuevo se ve al recargar, que la pieza pide cuando se le dice.
+          patch({ op: 'script', at: data.at, value: data.value })
+          return
+        case 'reload':
           reload()
           return
         case 'kit-edit':
