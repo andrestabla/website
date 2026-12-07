@@ -76,8 +76,13 @@ export type LbPatch =
   | { op: 'style'; at: number; value: string }
   /** Cambiar la imagen de fondo número `at` de la hoja de estilo de la pieza. */
   | { op: 'bg'; at: number; url: string }
+  /**
+   * Cambiar el dato número `at` de los que la página lleva en sus elementos
+   * (atributos `data-…`): cuál opción es la correcta, a qué categoría va una ficha.
+   */
+  | { op: 'attr'; at: number; value: string }
 
-export const LB_PATCH_OPS = ['text', 'image', 'insert', 'remove', 'prop', 'add', 'script', 'rule', 'style', 'bg'] as const
+export const LB_PATCH_OPS = ['text', 'image', 'insert', 'remove', 'prop', 'add', 'script', 'rule', 'style', 'bg', 'attr'] as const
 
 /**
  * Lo que hace falta para servir un paquete: por dónde se entra, qué páginas
@@ -176,6 +181,10 @@ function sanitizePatch(value: unknown): LbPatch | null {
       const value = str(raw.value, 80).trim()
       // Un valor de CSS a secas: nada que pueda cerrar la regla o abrir otra.
       return /^[#\w\s.,%()'"\/-]{1,80}$/.test(value) ? { op: 'style', at, value } : null
+    }
+    case 'attr': {
+      const value = str(raw.value, 60).trim()
+      return /^[\w .,:;#%\/-]{0,60}$/.test(value) ? { op: 'attr', at, value } : null
     }
     case 'bg': {
       const url = safeUrl(raw.url)

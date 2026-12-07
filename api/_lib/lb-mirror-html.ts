@@ -25,7 +25,7 @@
 import { blocksCss, escapeHtml, widgetsScript } from '../../src/learning/lib/render-ova.js'
 import { KIT_MARK, kitHostCss } from '../../src/learning/lib/render-ova-kit.js'
 import type { LbPatch } from '../../src/learning/lib/final.js'
-import { applyScriptEdits, applyStyleEdits, scriptRules, scriptStrings, styleImages, styleVars } from './lb-script-text.js'
+import { applyAttrEdits, applyScriptEdits, applyStyleEdits, pageAttrs, scriptRules, scriptStrings, styleImages, styleVars } from './lb-script-text.js'
 
 /**
  * JSON seguro dentro de un <script>: un texto retocado que contenga
@@ -445,15 +445,35 @@ const EDITOR_BRIDGE = `
     }, { passive: true, capture: true });
   }
 
-  // ── Los textos del programa ──
-  // Lo que la pieza solo dice al responder —retroalimentaciones, avisos,
-  // resultados— no está en el documento sino en su script. El servidor los
-  // trae ya numerados en __lbGuion y aquí se ofrecen en un cajón aparte, dentro
-  // de una raíz propia para que ni sus estilos ni sus textos se mezclen con
-  // los de la pieza (ni entren en sus cuentas).
-  var guion = window.__lbGuion || [];
-  var reglas = window.__lbReglas || [], estilos = window.__lbEstilos || [], fondos = window.__lbFondos || [];
-  if (guion.length || reglas.length || estilos.length || fondos.length) {
+  // ── El editor de funcionamiento y apariencia ──
+  // Lo que la pieza hace y cómo se ve no está todo en el documento: sus datos
+  // (las partes, los ítems, la respuesta correcta, la retroalimentación), sus
+  // reglas (umbrales, intentos) y su estilo viven en el script, en atributos y
+  // en la hoja de estilo. El servidor los trae ya numerados y aquí se ofrecen
+  // como en un constructor: una ficha por ítem, con sus campos y sus opciones,
+  // dentro de una raíz propia para que ni sus estilos ni sus textos se mezclen
+  // con los de la pieza (ni entren en sus cuentas).
+  var guion = window.__lbGuion || [], reglas = window.__lbReglas || [], estilos = window.__lbEstilos || [];
+  var fondos = window.__lbFondos || [], atributos = window.__lbAtributos || [];
+
+  // Los datos que la página lleva en sus elementos se reconocen en orden, por
+  // su nombre: así un atributo que el propio programa añadió no descuadra nada.
+  var ligados = [];
+  (function(){
+    if (!atributos.length) return;
+    var k = 0, todos = document.body.getElementsByTagName('*');
+    for (var e = 0; e < todos.length && k < atributos.length; e++) {
+      var at = todos[e].attributes;
+      for (var a = 0; a < at.length && k < atributos.length; a++) {
+        if (at[a].name !== atributos[k].name) continue;
+        ligados.push({ row: atributos[k], el: todos[e] });
+        if (atributos[k].now !== at[a].value) todos[e].setAttribute(atributos[k].name, atributos[k].now);
+        k++;
+      }
+    }
+  })();
+
+  if (guion.length || reglas.length || estilos.length || fondos.length || ligados.length) {
     var casa = document.createElement('div');
     casa.setAttribute('data-lb-guion', '');
     document.documentElement.appendChild(casa);
@@ -462,148 +482,374 @@ const EDITOR_BRIDGE = `
     estilo.textContent =
       ':host{all:initial}' +
       '*{box-sizing:border-box;font-family:system-ui,-apple-system,Segoe UI,sans-serif}' +
-      '.abrir{position:fixed;left:12px;bottom:12px;z-index:2147483600;border:0;border-radius:999px;background:#4f46e5;color:#fff;font-weight:700;font-size:12.5px;padding:9px 14px;cursor:pointer;box-shadow:0 6px 20px rgba(15,23,42,.35)}' +
+      '.abrir{position:fixed;left:12px;bottom:12px;z-index:2147483600;border:0;border-radius:999px;background:#4f46e5;color:#fff;font-weight:700;font-size:12.5px;padding:10px 15px;cursor:pointer;box-shadow:0 6px 20px rgba(15,23,42,.35)}' +
       '.abrir:hover{background:#4338ca}' +
-      '.panel{position:fixed;left:0;top:0;bottom:0;width:min(440px,92vw);z-index:2147483601;background:#fff;color:#0f172a;border-right:1px solid #cbd5e1;box-shadow:8px 0 30px rgba(15,23,42,.25);display:flex;flex-direction:column}' +
+      '.panel{position:fixed;left:0;top:0;bottom:0;width:min(470px,94vw);z-index:2147483601;background:#f8fafc;color:#0f172a;border-right:1px solid #cbd5e1;box-shadow:8px 0 30px rgba(15,23,42,.25);display:flex;flex-direction:column}' +
       '.panel[hidden]{display:none}' +
-      '.cab{padding:12px 14px;border-bottom:1px solid #e2e8f0}' +
-      '.cab b{display:block;font-size:14px}.cab p{margin:4px 0 8px;font-size:12px;line-height:1.4;color:#64748b}' +
-      '.fila{display:flex;gap:6px}' +
-      '.cab input{flex:1;min-width:0;border:1px solid #cbd5e1;border-radius:8px;padding:7px 9px;font-size:13px}' +
+      '.cab{padding:12px 14px 0;border-bottom:1px solid #e2e8f0;background:#fff}' +
+      '.cab .t{display:flex;align-items:center;gap:8px}.cab b{flex:1;font-size:14.5px}' +
+      '.cab p{margin:4px 0 8px;font-size:12px;line-height:1.4;color:#64748b}' +
+      '.fila{display:flex;gap:6px;margin-bottom:10px}' +
+      '.cab input[type=search]{flex:1;min-width:0;border:1px solid #cbd5e1;border-radius:8px;padding:7px 9px;font-size:13px}' +
       'button.b{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:7px 10px;font-size:12px;font-weight:700;color:#475569;cursor:pointer;white-space:nowrap}' +
       'button.b.p{background:#4f46e5;border-color:#4f46e5;color:#fff}' +
-      '.lista{flex:1;overflow-y:auto;padding:10px 14px 24px}' +
-      '.it{margin:0 0 10px}.it[hidden]{display:none}' +
-      '.it span{display:block;margin:0 0 3px;font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8}' +
-      '.it textarea{width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:7px 9px;font-size:13px;line-height:1.45;resize:vertical;color:#0f172a}' +
-      '.it textarea:focus{outline:0;border-color:#4f46e5;box-shadow:0 0 0 2px rgba(79,70,229,.2)}' +
-      '.it.c textarea{border-color:#10b981;background:#ecfdf5}' +
-      'details{margin-top:14px;border-top:1px dashed #cbd5e1;padding-top:10px}' +
-      'summary{cursor:pointer;font-size:12px;font-weight:700;color:#b45309;margin-bottom:8px}' +
-      '.sec{margin:16px 0 8px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:12px;font-weight:800;color:#0f172a}' +
-      '.sec:first-child{margin-top:0;padding-top:0;border-top:0}' +
-      '.sec small{display:block;margin-top:2px;font-size:11px;font-weight:500;color:#64748b;line-height:1.35}' +
-      '.it.l{display:flex;align-items:center;gap:8px;margin:0 0 6px}.it.l span{flex:1;min-width:0;margin:0;text-transform:none;letter-spacing:0;font-size:12px;font-weight:600;color:#334155;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
-      '.it.l input,.it.l select{border:1px solid #cbd5e1;border-radius:7px;padding:5px 7px;font-size:12.5px;color:#0f172a;background:#fff}' +
-      '.it.l input[type=number]{width:104px}.it.l input[type=text]{width:150px}.it.l input[type=color]{width:38px;height:28px;padding:1px}' +
-      '.it.l.c input,.it.l.c select{border-color:#10b981;background:#ecfdf5}.it.l[hidden]{display:none}' +
+      '.tabs{display:flex;gap:2px}' +
+      '.tabs button{all:unset;cursor:pointer;padding:8px 11px;font-size:12.5px;font-weight:700;color:#64748b;border-bottom:2px solid transparent}' +
+      '.tabs button[aria-selected=true]{color:#4338ca;border-bottom-color:#4f46e5}' +
+      '.tabs button i{font-style:normal;font-weight:600;color:#94a3b8;margin-left:4px}' +
+      '.lista{flex:1;overflow-y:auto;padding:12px 14px 28px}' +
+      '.lista[hidden]{display:none}' +
+      '.sec{margin:18px 0 8px;font-size:13px;font-weight:800;color:#0f172a}.sec:first-child{margin-top:0}' +
+      '.sec small{display:block;margin-top:2px;font-size:11.5px;font-weight:500;color:#64748b;line-height:1.35}' +
+      '.caja{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;margin:0 0 8px}' +
+      'details.ficha{background:#fff;border:1px solid #e2e8f0;border-radius:10px;margin:0 0 8px;overflow:hidden}' +
+      'details.ficha[open]{border-color:#c7d2fe;box-shadow:0 1px 4px rgba(79,70,229,.12)}' +
+      'details.ficha>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:9px 12px;font-size:12.5px;font-weight:700;color:#0f172a}' +
+      'details.ficha>summary::-webkit-details-marker{display:none}' +
+      'details.ficha>summary::before{content:"";width:6px;height:6px;border-right:2px solid #94a3b8;border-bottom:2px solid #94a3b8;transform:rotate(-45deg);flex:none;transition:transform .12s}' +
+      'details.ficha[open]>summary::before{transform:rotate(45deg)}' +
+      'details.ficha>summary em{font-style:normal;flex:none;background:#eef2ff;color:#4338ca;border-radius:6px;padding:2px 7px;font-size:11px}' +
+      'details.ficha>summary span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:#475569}' +
+      'details.ficha>.cuerpo{padding:4px 12px 12px;border-top:1px solid #eef2f7}' +
+      'details.ficha details.ficha{background:#f8fafc}' +
+      '.f{display:block;margin:8px 0 0}.f[hidden],.ficha[hidden],.caja[hidden],.sec[hidden],.grupo[hidden]{display:none}' +
+      '.f .r{display:block;margin:0 0 3px;font-size:11px;font-weight:700;color:#475569}' +
+      '.f textarea,.f input,.f select{width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:7px 9px;font-size:13px;line-height:1.45;color:#0f172a;background:#fff}' +
+      '.f textarea{resize:vertical}' +
+      '.f textarea:focus,.f input:focus,.f select:focus{outline:0;border-color:#4f46e5;box-shadow:0 0 0 2px rgba(79,70,229,.2)}' +
+      '.f.c textarea,.f.c input,.f.c select{border-color:#10b981;background:#ecfdf5}' +
+      '.f.h{display:flex;align-items:center;gap:10px}.f.h .r{flex:1;margin:0;font-size:12.5px;font-weight:600;color:#334155}' +
+      '.f.h input[type=number]{width:110px}.f.h input[type=text]{width:160px}.f.h select{width:auto;max-width:210px}.f.h input[type=color]{width:42px;height:30px;padding:1px}' +
+      '.f.int .r{color:#b45309}.f.int .r::after{content:" · valor del programa"}' +
+      '.grupo{margin:10px 0 0;padding:8px 10px;border:1px dashed #cbd5e1;border-radius:8px}' +
+      '.grupo>.g{display:block;margin:0 0 2px;font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#64748b}' +
+      '.op{display:flex;align-items:flex-start;gap:8px;margin:7px 0 0;font-size:12.5px;line-height:1.4;color:#1e293b;cursor:pointer}' +
+      '.op input{margin:2px 0 0;flex:none;width:15px;height:15px;accent-color:#059669}' +
+      '.op.si span{font-weight:700;color:#047857}' +
       '.fondos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}' +
       '.fondo{position:relative;border:1px solid #cbd5e1;border-radius:8px;overflow:hidden;background:#f1f5f9;aspect-ratio:4/3;cursor:pointer;padding:0}' +
       '.fondo img{width:100%;height:100%;object-fit:cover;display:block}' +
-      '.fondo b{position:absolute;inset:auto 0 0 0;background:rgba(15,23,42,.72);color:#fff;font-size:10.5px;font-weight:700;padding:3px 0;text-align:center}';
+      '.fondo b{position:absolute;inset:auto 0 0 0;background:rgba(15,23,42,.72);color:#fff;font-size:10.5px;font-weight:700;padding:3px 0;text-align:center}' +
+      '.aviso{margin:0 0 10px;padding:9px 11px;border-radius:8px;background:#fffbeb;color:#92400e;font-size:12px;line-height:1.4}' +
+      '.vacio{padding:26px 8px;text-align:center;font-size:12.5px;color:#64748b}';
     raiz.appendChild(estilo);
 
-    var abrir = document.createElement('button');
-    abrir.className = 'abrir'; abrir.type = 'button';
-    abrir.textContent = 'Programa y estilo · ' + (guion.length + reglas.length + estilos.length + fondos.length);
-    var panel = document.createElement('div');
-    panel.className = 'panel'; panel.hidden = true;
-    var cab = document.createElement('div'); cab.className = 'cab';
-    var tit = document.createElement('b'); tit.textContent = 'Programa y estilo de la pieza';
-    var exp = document.createElement('p');
-    exp.textContent = 'Lo que no está a la vista en el documento: los textos que la pieza muestra al responder, sus reglas (umbrales, intentos), sus colores y sus imágenes de fondo. Se guarda al salir de cada campo y se ve al recargar.';
-    var fila = document.createElement('div'); fila.className = 'fila';
-    var buscar = document.createElement('input'); buscar.type = 'search'; buscar.placeholder = 'Buscar un texto…';
-    var aplicar = document.createElement('button'); aplicar.className = 'b p'; aplicar.type = 'button'; aplicar.textContent = 'Aplicar y recargar';
-    var cerrar = document.createElement('button'); cerrar.className = 'b'; cerrar.type = 'button'; cerrar.textContent = 'Cerrar';
-    fila.appendChild(buscar); fila.appendChild(aplicar); fila.appendChild(cerrar);
-    cab.appendChild(tit); cab.appendChild(exp); cab.appendChild(fila);
-    var lista = document.createElement('div'); lista.className = 'lista';
-    var internos = document.createElement('details');
-    var resumen = document.createElement('summary');
-    internos.appendChild(resumen);
-    var campos = [];
-    var nInternos = 0;
-    guion.forEach(function(row){
-      var it = document.createElement('div'); it.className = 'it';
-      var rot = document.createElement('span'); rot.textContent = row.label || 'texto';
-      var area = document.createElement('textarea');
-      area.value = row.value;
-      area.rows = Math.max(1, Math.min(8, Math.ceil(row.value.length / 48)));
-      area.addEventListener('change', function(){
-        it.classList.add('c');
-        avisar({ type: 'script', at: row.at, value: area.value });
-      });
-      it.appendChild(rot); it.appendChild(area);
-      if (row.internal) { internos.appendChild(it); nInternos++; } else lista.appendChild(it);
-      campos.push({ row: row, it: it, area: area });
-    });
-    function seccion(titulo, nota){
-      var h = document.createElement('div'); h.className = 'sec'; h.textContent = titulo;
-      var n = document.createElement('small'); n.textContent = nota; h.appendChild(n);
-      lista.appendChild(h);
+    function E(tag, cls, text){ var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
+    var DIC = { titulo:'Título', title:'Título', texto:'Texto', text:'Texto', enunciado:'Enunciado', fb:'Retroalimentación', feedback:'Retroalimentación', retro:'Retroalimentación',
+      cat:'Categoría correcta', categoria:'Categoría correcta', ok:'Respuesta correcta', correcta:'Respuesta correcta', correct:'Respuesta correcta', answer:'Respuesta correcta', clave:'Respuesta correcta',
+      respuesta:'Respuesta', modo:'Modo', nom:'Nombre en singular', noms:'Nombre en plural', items:'Ítems', categorias:'Categorías', opciones:'Opciones', options:'Opciones',
+      pregunta:'Pregunta', question:'Pregunta', letra:'Letra', label:'Rótulo', nombre:'Nombre', descripcion:'Descripción', desc:'Descripción', pista:'Pista', hint:'Pista',
+      explicacion:'Explicación', puntos:'Puntos', score:'Puntaje', total:'Total de ítems', maxint:'Intentos máximos', intentos:'Intentos', umbral:'Umbral', min:'Mínimo', max:'Máximo',
+      bandas:'Bandas de resultado', partes:'Partes', preguntas:'Preguntas', escenas:'Escenas', pantallas:'Pantallas', pasos:'Pasos', c:'Categoría', q:'Pregunta', p:'Parte', i:'Posición' };
+    function humano(k){
+      var s = String(k), d = DIC[s.toLowerCase()];
+      if (d) return d;
+      s = s.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+      return s.charAt(0).toUpperCase() + s.slice(1);
     }
-    function linea(rotulo, control, row, destino){
-      var it = document.createElement('label'); it.className = 'it l';
-      var rot = document.createElement('span'); rot.textContent = rotulo; rot.title = rotulo;
-      it.appendChild(rot); it.appendChild(control);
-      (destino || lista).appendChild(it);
-      campos.push({ row: { label: rotulo, original: null }, it: it, area: control });
+    function singular(rotulo){ var w = String(rotulo).split(' ')[0]; return w.length > 3 && w.charAt(w.length - 1) === 's' ? w.slice(0, -1) : w; }
+    function corto(t, n){ t = String(t || '').replace(/[ \\t\\r\\n]+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
+    function filas(v){ return Math.max(1, Math.min(8, Math.ceil(String(v).length / 52))); }
+    function esNum(k){ return typeof k === 'number'; }
+
+    // Todo campo se apunta aquí: es lo que recorre el buscador.
+    var campos = [], textoCampos = [];
+    function apuntar(it, texto){ campos.push({ it: it, texto: String(texto).toLowerCase() }); }
+    function selector(pares, valor){
+      var s = document.createElement('select');
+      pares.forEach(function(o){ var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; s.appendChild(op); });
+      s.value = valor; return s;
+    }
+
+    // ── El árbol de los datos del programa ──
+    function nodo(clave){ return { clave: clave, campos: [], hijos: {}, orden: [], pos: 1e15 }; }
+    var arbol = nodo(''), ajustes = [], condiciones = [], sueltos = [], avanzados = [];
+    var entradas = guion.map(function(r){ return { tipo: 'text', at: r.at, value: r.value, label: r.label, internal: r.internal, path: r.path, pos: r.pos, original: r.original }; })
+      .concat(reglas.map(function(r){ return { tipo: r.kind, at: r.at, value: r.value, label: r.label, internal: r.internal, path: r.path, pos: r.pos }; }));
+    entradas.sort(function(a, b){ return a.pos - b.pos; });
+    entradas.forEach(function(e){
+      var p = e.path;
+      // Una posición dentro de una lista («banda[0]») es del programa, no una regla que se ajuste.
+      if (!p) { (e.internal || (e.tipo !== 'text' && / · lista$/.test(String(e.label))) ? avanzados : e.tipo === 'text' ? sueltos : condiciones).push(e); return; }
+      if (p.length === 1) { (e.internal ? avanzados : ajustes).push(e); return; }
+      var n = arbol;
+      for (var k = 0; k < p.length - 1; k++) {
+        var key = String(p[k]);
+        if (!n.hijos[key]) { n.hijos[key] = nodo(p[k]); n.orden.push(key); }
+        n = n.hijos[key]; if (e.pos < n.pos) n.pos = e.pos;
+      }
+      e.clave = p[p.length - 1]; n.campos.push(e);
+    });
+    function esLista(n){ return !n.orden.length && n.campos.length > 0 && n.campos.every(function(e){ return esNum(e.clave); }); }
+    function esColeccion(n){ return n.orden.length > 0 && !n.campos.length && n.orden.every(function(k){ return esNum(n.hijos[k].clave); }); }
+    function vistazo(n){
+      for (var a = 0; a < n.campos.length; a++) if (n.campos[a].tipo === 'text' && !n.campos[a].internal) return n.campos[a].value;
+      for (var b = 0; b < n.orden.length; b++) { var v = vistazo(n.hijos[n.orden[b]]); if (v) return v; }
+      return '';
+    }
+    // Un número que dice «cuál de las opciones»: se elige por nombre, no por posición.
+    function opcionesDe(e, cadena){
+      if (e.tipo !== 'number' || !/^(cat|categoria|correcta|correct|ok|answer|respuesta|resp|clave|solucion)$/i.test(String(e.clave))) return null;
+      for (var k = cadena.length - 1; k >= 0; k--) {
+        var n = cadena[k];
+        for (var o = 0; o < n.orden.length; o++) {
+          var h = n.hijos[n.orden[o]];
+          if (!esLista(h) || !/categ|opcion|option|choice|alternativ|respuest|label/i.test(String(h.clave))) continue;
+          if (!h.campos.every(function(c){ return c.tipo === 'text'; }) || Number(e.value) >= h.campos.length) continue;
+          return h.campos.map(function(c){ return c.value; });
+        }
+      }
+      return null;
+    }
+    function campo(e, rotulo, cadena, enLinea){
+      var it = E('label', 'f' + (enLinea ? ' h' : '') + (e.internal ? ' int' : ''));
+      it.appendChild(E('span', 'r', rotulo));
+      var c, ops = cadena ? opcionesDe(e, cadena) : null;
+      if (e.tipo === 'text') { c = document.createElement('textarea'); c.value = e.value; c.rows = filas(e.value); }
+      else if (e.tipo === 'boolean') c = selector([['true', 'Sí'], ['false', 'No']], e.value);
+      else if (ops) c = selector(ops.map(function(t, n){ return [String(n), (n + 1) + '. ' + corto(t, 44)]; }), e.value);
+      else { c = document.createElement('input'); c.type = 'number'; c.step = 'any'; c.min = '0'; c.value = e.value; }
+      c.addEventListener('change', function(){ it.classList.add('c'); avisar({ type: e.tipo === 'text' ? 'script' : 'rule', at: e.at, value: String(c.value) }); });
+      it.appendChild(c);
+      apuntar(it, rotulo + ' ' + e.value);
+      if (e.tipo === 'text') textoCampos.push({ e: e, it: it, area: c });
       return it;
     }
-    if (guion.length && (reglas.length || estilos.length || fondos.length)) {
-      var primera = document.createElement('div'); primera.className = 'sec'; primera.textContent = 'Textos';
-      lista.insertBefore(primera, lista.firstChild);
-    }
-    // Reglas: los números y los sí/no de los que depende el comportamiento.
-    var reglasVista = reglas.filter(function(r){ return !r.internal; });
-    if (reglasVista.length) {
-      seccion('Reglas y números', 'Umbrales, intentos, puntajes: lo que decide cómo califica y avanza la pieza.');
-      reglasVista.forEach(function(row){
-        var control;
-        if (row.kind === 'boolean') {
-          control = document.createElement('select');
-          [['true', 'Sí'], ['false', 'No']].forEach(function(o){ var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; control.appendChild(op); });
-          control.value = row.value;
-        } else {
-          control = document.createElement('input'); control.type = 'number'; control.min = '0'; control.step = 'any'; control.value = row.value;
+    function rotuloDe(e){ return esNum(e.clave) ? (e.tipo === 'text' ? 'Texto' : 'Valor') : humano(e.clave); }
+    function pintar(n, cadena, destino){
+      var piezas = n.campos.map(function(e){ return { pos: e.pos, e: e }; })
+        .concat(n.orden.map(function(k){ return { pos: n.hijos[k].pos, h: n.hijos[k] }; }));
+      piezas.sort(function(a, b){ return a.pos - b.pos; });
+      var sub = cadena.concat([n]);
+      piezas.forEach(function(x){
+        if (x.e) { destino.appendChild(campo(x.e, rotuloDe(x.e), sub, x.e.tipo !== 'text')); return; }
+        var h = x.h, titulo = humano(h.clave);
+        if (esLista(h)) {
+          var g = E('div', 'grupo'); g.appendChild(E('span', 'g', titulo));
+          h.campos.forEach(function(e, k){ g.appendChild(campo(e, (k + 1) + '.', sub.concat([h]), true)); });
+          destino.appendChild(g); return;
         }
-        var it = linea(row.label, control, row);
-        control.addEventListener('change', function(){ it.classList.add('c'); avisar({ type: 'rule', at: row.at, value: String(control.value) }); });
+        if (esColeccion(h)) { coleccion(h, titulo, sub, destino, true); return; }
+        var g2 = E('div', 'grupo'); g2.appendChild(E('span', 'g', titulo)); pintar(h, sub, g2); destino.appendChild(g2);
       });
     }
-    // Estilo: las variables que la hoja de la pieza declara.
-    if (estilos.length) {
-      seccion('Colores y medidas', 'Las variables de la hoja de estilo: cambiar una la cambia en toda la pieza.');
-      estilos.forEach(function(row){
-        var control = document.createElement('input');
-        control.type = row.color && /^#[0-9a-fA-F]{6}$/.test(row.value) ? 'color' : 'text';
-        control.value = row.value;
-        var it = linea(row.name.replace(/^--/, ''), control, row);
-        control.addEventListener(control.type === 'color' ? 'input' : 'change', function(){
-          // Se ve al momento si la variable es de la raíz; en todo caso, al recargar.
-          try { document.documentElement.style.setProperty(row.name, control.value); } catch (e) {}
+    function coleccion(h, titulo, cadena, destino, conRotulo){
+      if (conRotulo) { var r = E('div', 'grupo'); r.appendChild(E('span', 'g', titulo)); destino.appendChild(r); destino = r; }
+      h.orden.forEach(function(k, idx){
+        var hijo = h.hijos[k], d = E('details', 'ficha'), s = E('summary');
+        s.appendChild(E('em', '', singular(titulo) + ' ' + (idx + 1)));
+        s.appendChild(E('span', '', corto(vistazo(hijo), 70)));
+        d.appendChild(s);
+        var cuerpo = E('div', 'cuerpo'); pintar(hijo, cadena.concat([h]), cuerpo); d.appendChild(cuerpo);
+        destino.appendChild(d);
+      });
+    }
+    function seccion(destino, titulo, nota){
+      var h = E('div', 'sec', titulo);
+      if (nota) h.appendChild(E('small', '', nota));
+      destino.appendChild(h); return h;
+    }
+
+    // ── Pestaña: Funcionamiento ──
+    var vFunc = E('div', 'lista'), vApar = E('div', 'lista'), vAvan = E('div', 'lista');
+    vApar.hidden = true; vAvan.hidden = true;
+    if (ajustes.length) {
+      seccion(vFunc, 'Ajustes', 'Los valores con los que trabaja la pieza: cuántos ítems, cuántos intentos.');
+      var cajaA = E('div', 'caja'); ajustes.forEach(function(e){ cajaA.appendChild(campo(e, humano(e.path[0]), null, e.tipo !== 'text')); });
+      vFunc.appendChild(cajaA);
+    }
+    if (condiciones.length) {
+      seccion(vFunc, 'Condiciones', 'Los cortes que el programa compara: desde qué nota se aprueba, cuántos aciertos abren cada resultado.');
+      var cajaC = E('div', 'caja');
+      condiciones.forEach(function(e){
+        var partes = String(e.label).split(' ');
+        var signo = { '>=': 'es al menos', '>': 'es mayor que', '<=': 'es como máximo', '<': 'es menor que', '===': 'es igual a', '==': 'es igual a', '!==': 'es distinto de', '!=': 'es distinto de' }[partes[1]] || partes[1];
+        cajaC.appendChild(campo(e, 'Si ' + (partes[0] === 'valor' ? 'el valor' : '«' + partes[0] + '»') + ' ' + signo, null, true));
+      });
+      vFunc.appendChild(cajaC);
+    }
+    arbol.orden.forEach(function(k){
+      var h = arbol.hijos[k], titulo = humano(h.clave);
+      seccion(vFunc, titulo, '');
+      if (esColeccion(h)) coleccion(h, titulo, [arbol], vFunc, false);
+      else if (esLista(h)) { var cl = E('div', 'caja'); h.campos.forEach(function(e, n){ cl.appendChild(campo(e, (n + 1) + '.', [arbol, h], true)); }); vFunc.appendChild(cl); }
+      else { var co = E('div', 'caja'); pintar(h, [arbol], co); vFunc.appendChild(co); }
+    });
+
+    // Los datos que la página lleva en sus elementos: cuál opción es la correcta, a qué categoría va cada ficha.
+    var utiles = ligados.filter(function(l){ return !ligados.some(function(o){ return o !== l && l.el.contains(o.el); }); });
+    ligados.filter(function(l){ return utiles.indexOf(l) === -1; }).forEach(function(l){ avanzados.push({ atributo: l }); });
+    if (utiles.length) {
+      var cabPreg = seccion(vFunc, 'Preguntas y respuestas de la página', 'Lo que cada pantalla lleva marcado en sus opciones: cuál es la correcta, a qué grupo pertenece.');
+      var grupos = [], porCont = [];
+      utiles.forEach(function(l){
+        var cont = (l.el.parentElement && l.el.parentElement.closest('section,article,fieldset,form,li,.slide')) || document.body;
+        var en = porCont.indexOf(cont);
+        if (en < 0) { porCont.push(cont); grupos.push({ cont: cont, filas: [] }); en = grupos.length - 1; }
+        grupos[en].filas.push(l);
+      });
+      // Una numeración (0, 1, 2…) es la seña con la que el programa reconoce
+      // cada elemento, no un dato del contenido: va a «Avanzado».
+      grupos.forEach(function(g){
+        var porN = {};
+        g.filas.forEach(function(l){ (porN[l.row.name] = porN[l.row.name] || []).push(l); });
+        g.filas = g.filas.filter(function(l){
+          // Un número que no dice «esta es la correcta» es una seña del programa.
+          var lista = porN[l.row.name];
+          var corrida = !/ok|correct|answer|resp|valid|right|acierto|clave/i.test(l.row.name) &&
+            lista.every(function(x){ return /^[0-9]+$/.test(x.row.now); });
+          if (corrida) avanzados.push({ atributo: l });
+          return !corrida;
         });
-        control.addEventListener('change', function(){ it.classList.add('c'); avisar({ type: 'style', at: row.at, value: String(control.value) }); });
+      });
+      grupos = grupos.filter(function(g){ return g.filas.length > 0; });
+      utiles = []; grupos.forEach(function(g){ utiles = utiles.concat(g.filas); });
+      if (!grupos.length) cabPreg.remove();
+      function verdad(v){ return v === '1' || v === 'true'; }
+      function binario(lista){ return lista.length > 1 && lista.every(function(l){ return /^(0|1|true|false)$/.test(l.row.now); }); }
+      grupos.forEach(function(g, idx){
+        var cabeza = g.cont.querySelector('h1,h2,h3,h4,legend,.t,.pregunta,.enunciado');
+        var d = E('details', 'ficha'), s = E('summary');
+        s.appendChild(E('em', '', 'Pantalla ' + (idx + 1)));
+        s.appendChild(E('span', '', corto(cabeza ? cabeza.textContent : g.cont.textContent, 70)));
+        d.appendChild(s);
+        var cuerpo = E('div', 'cuerpo'), porNombre = {};
+        g.filas.forEach(function(l){ (porNombre[l.row.name] = porNombre[l.row.name] || []).push(l); });
+        Object.keys(porNombre).forEach(function(nombre){
+          var rot = humano(nombre.replace('data-', ''));
+          // La misma marca suele ir en la opción y en su retroalimentación: son
+          // dos series del mismo dato. Si dicen lo mismo, se editan como una.
+          var series = [], firmas = [];
+          porNombre[nombre].forEach(function(l){
+            var firma = l.el.tagName + '.' + String(l.el.getAttribute('class') || '').split(' ')[0];
+            var en = firmas.indexOf(firma);
+            if (en < 0) { firmas.push(firma); series.push([]); en = series.length - 1; }
+            series[en].push(l);
+          });
+          var sueltas = [];
+          series.forEach(function(serie){
+            for (var k = 0; k < sueltas.length; k++) {
+              var otra = sueltas[k].lista;
+              if (otra.length === serie.length && otra.every(function(l, n){ return l.row.now === serie[n].row.now; })) { sueltas[k].espejos.push(serie); return; }
+            }
+            sueltas.push({ lista: serie, espejos: [] });
+          });
+          function poner(l, valor){
+            if (l.row.now === valor) return;
+            l.row.now = valor; l.el.setAttribute(nombre, valor);
+            avisar({ type: 'attr', at: l.row.at, value: valor });
+          }
+          sueltas.forEach(function(serie, ns){
+            var lista = serie.lista;
+            function ponerTodos(n, valor){ poner(lista[n], valor); serie.espejos.forEach(function(e){ poner(e[n], valor); }); }
+            if (binario(lista)) {
+              // Una sola marcada: se elige una. Varias: se marcan las que valgan.
+              var una = lista.filter(function(l){ return verdad(l.row.now); }).length === 1;
+              var si = lista.some(function(l){ return l.row.now === 'true' || l.row.now === 'false'; }) ? ['true', 'false'] : ['1', '0'];
+              var gr = E('div', 'grupo'); gr.appendChild(E('span', 'g', rot + (una ? ' · elige una' : ' · marca las que valgan')));
+              var filasOp = [];
+              lista.forEach(function(l, n){
+                var fila = E('label', 'op'), inp = document.createElement('input');
+                inp.type = una ? 'radio' : 'checkbox'; inp.name = 'g' + idx + nombre + ns; inp.checked = verdad(l.row.now);
+                fila.appendChild(inp); fila.appendChild(E('span', '', corto(l.el.textContent, 150) || 'Elemento sin texto'));
+                fila.classList.toggle('si', inp.checked);
+                inp.addEventListener('change', function(){
+                  filasOp.forEach(function(f){ ponerTodos(f.n, f.inp.checked ? si[0] : si[1]); f.fila.classList.toggle('si', f.inp.checked); });
+                });
+                filasOp.push({ n: n, inp: inp, fila: fila });
+                gr.appendChild(fila); apuntar(fila, rot + ' ' + l.el.textContent);
+              });
+              cuerpo.appendChild(gr);
+            } else {
+              lista.forEach(function(l, n){
+                var it = E('label', 'f h'); it.appendChild(E('span', 'r', rot + ' · ' + (corto(l.el.textContent, 60) || 'elemento')));
+                var c = document.createElement('input'); c.type = /^[0-9]+([.][0-9]+)?$/.test(l.row.now) ? 'number' : 'text'; c.value = l.row.now;
+                c.addEventListener('change', function(){ it.classList.add('c'); ponerTodos(n, String(c.value)); });
+                it.appendChild(c); cuerpo.appendChild(it); apuntar(it, rot + ' ' + l.el.textContent);
+              });
+            }
+          });
+        });
+        d.appendChild(cuerpo); vFunc.appendChild(d);
       });
     }
-    // Fondos: las imágenes que la hoja de estilo pone detrás.
+    if (sueltos.length) {
+      seccion(vFunc, 'Mensajes y avisos', 'Lo que la pieza dice al responder o al avanzar, escrito dentro de su programa.');
+      var cajaM = E('div', 'caja'); sueltos.forEach(function(e){ cajaM.appendChild(campo(e, e.label ? humano(e.label) : 'Mensaje', null, false)); });
+      vFunc.appendChild(cajaM);
+    }
+    if (!vFunc.children.length) vFunc.appendChild(E('div', 'vacio', 'Esta pieza no guarda reglas ni datos fuera de lo que ya se ve y se edita en pantalla.'));
+
+    // ── Pestaña: Apariencia ──
+    if (estilos.length) {
+      seccion(vApar, 'Colores y medidas', 'Las variables de la hoja de estilo: cambiar una la cambia en toda la pieza, y se ve al momento.');
+      var cajaE = E('div', 'caja');
+      estilos.forEach(function(row){
+        var it = E('label', 'f h'); it.appendChild(E('span', 'r', humano(row.name.replace(/^--/, ''))));
+        var c = document.createElement('input');
+        c.type = row.color && /^#[0-9a-fA-F]{6}$/.test(row.value) ? 'color' : 'text'; c.value = row.value;
+        c.addEventListener(c.type === 'color' ? 'input' : 'change', function(){ try { document.documentElement.style.setProperty(row.name, c.value); } catch (e) {} });
+        c.addEventListener('change', function(){ it.classList.add('c'); avisar({ type: 'style', at: row.at, value: String(c.value) }); });
+        it.appendChild(c); cajaE.appendChild(it); apuntar(it, row.name + ' ' + row.value);
+      });
+      vApar.appendChild(cajaE);
+    }
     if (fondos.length) {
-      seccion('Imágenes de fondo', 'Las fotos que la hoja de estilo pone detrás de las pantallas. Pulsa una para cambiarla.');
-      var rejilla = document.createElement('div'); rejilla.className = 'fondos';
+      seccion(vApar, 'Imágenes de fondo', 'Las fotos que la hoja de estilo pone detrás de las pantallas. Pulsa una para cambiarla.');
+      var rejilla = E('div', 'fondos');
       fondos.forEach(function(row, n){
-        var boton = document.createElement('button'); boton.type = 'button'; boton.className = 'fondo';
+        var boton = E('button', 'fondo'); boton.type = 'button';
         if (row.src) { var mini = document.createElement('img'); mini.src = row.src; mini.alt = ''; boton.appendChild(mini); }
-        var pie = document.createElement('b'); pie.textContent = 'Fondo ' + (n + 1) + ' · cambiar'; boton.appendChild(pie);
+        boton.appendChild(E('b', '', 'Fondo ' + (n + 1) + ' · cambiar'));
         boton.addEventListener('click', function(){ avisar({ type: 'bg', at: row.at }); });
         rejilla.appendChild(boton);
       });
-      lista.appendChild(rejilla);
+      vApar.appendChild(rejilla);
     }
-    // Lo que es del programa y no de la pieza, aparte y con aviso.
-    reglas.filter(function(r){ return r.internal; }).forEach(function(row){
-      var control = document.createElement('input'); control.type = row.kind === 'boolean' ? 'text' : 'number'; control.value = row.value;
-      var it = linea(row.label, control, row, internos); nInternos++;
-      control.addEventListener('change', function(){ it.classList.add('c'); avisar({ type: 'rule', at: row.at, value: String(control.value) }); });
+    if (!vApar.children.length) vApar.appendChild(E('div', 'vacio', 'Esta pieza no declara colores ni fondos en su hoja de estilo. Su apariencia se cambia desde «Código».'));
+
+    // ── Pestaña: Avanzado ──
+    if (avanzados.length) {
+      vAvan.appendChild(E('div', 'aviso', 'Estos valores son del programa de la pieza —modos, contadores, identificadores—, no de su contenido. Cambiarlos puede dejarla sin funcionar; se deshace con «Deshacer esta página».'));
+      var cajaV = E('div', 'caja');
+      avanzados.forEach(function(e){
+        if (e.atributo) {
+          var l = e.atributo, it = E('label', 'f h'); it.appendChild(E('span', 'r', l.row.name + ' · ' + (corto(l.el.textContent, 40) || l.el.tagName.toLowerCase())));
+          var c = document.createElement('input'); c.type = 'text'; c.value = l.row.now;
+          c.addEventListener('change', function(){ it.classList.add('c'); l.row.now = String(c.value); l.el.setAttribute(l.row.name, l.row.now); avisar({ type: 'attr', at: l.row.at, value: l.row.now }); });
+          it.appendChild(c); cajaV.appendChild(it); apuntar(it, l.row.name + ' ' + l.row.now); return;
+        }
+        cajaV.appendChild(campo(e, e.path ? e.path.join(' › ') : (e.label || 'valor'), null, e.tipo !== 'text'));
+      });
+      vAvan.appendChild(cajaV);
+    } else vAvan.appendChild(E('div', 'vacio', 'No hay valores internos del programa que mostrar.'));
+
+    // ── El cajón ──
+    var nFunc = ajustes.length + condiciones.length + sueltos.length + utiles.length + entradas.filter(function(e){ return e.path && e.path.length > 1; }).length;
+    var abrir = E('button', 'abrir', 'Editar funcionamiento y apariencia'); abrir.type = 'button';
+    var panel = E('div', 'panel'); panel.hidden = true;
+    var cab = E('div', 'cab'), fila0 = E('div', 't');
+    fila0.appendChild(E('b', '', 'Funcionamiento y apariencia'));
+    var aplicar = E('button', 'b p', 'Aplicar y recargar'); aplicar.type = 'button';
+    var cerrar = E('button', 'b', 'Cerrar'); cerrar.type = 'button';
+    fila0.appendChild(aplicar); fila0.appendChild(cerrar);
+    cab.appendChild(fila0);
+    cab.appendChild(E('p', '', 'Lo que la pieza hace y cómo se ve. Cada cambio se guarda al salir del campo; pulsa «Aplicar y recargar» para verla funcionar con ellos.'));
+    var fila1 = E('div', 'fila'), buscar = document.createElement('input'); buscar.type = 'search'; buscar.placeholder = 'Buscar un texto, una regla, un color…';
+    fila1.appendChild(buscar); cab.appendChild(fila1);
+    var tabs = E('div', 'tabs'); tabs.setAttribute('role', 'tablist');
+    var vistas = [['Funcionamiento', vFunc, nFunc], ['Apariencia', vApar, estilos.length + fondos.length], ['Avanzado', vAvan, avanzados.length]];
+    var botones = vistas.map(function(v, n){
+      var b = E('button', '', v[0]); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', n === 0 ? 'true' : 'false');
+      b.appendChild(E('i', '', String(v[2])));
+      b.addEventListener('click', function(){ vistas.forEach(function(o, m){ o[1].hidden = m !== n; botones[m].setAttribute('aria-selected', m === n ? 'true' : 'false'); }); });
+      tabs.appendChild(b); return b;
     });
-    if (nInternos) {
-      resumen.textContent = 'Valores del programa · ' + nInternos + ' — cambiarlos puede dejar la pieza sin funcionar';
-      lista.appendChild(internos);
-    }
-    panel.appendChild(cab); panel.appendChild(lista);
+    cab.appendChild(tabs);
+    panel.appendChild(cab); vistas.forEach(function(v){ panel.appendChild(v[1]); });
     raiz.appendChild(abrir); raiz.appendChild(panel);
 
-    abrir.addEventListener('click', function(){ panel.hidden = false; abrir.hidden = true; buscar.focus(); });
+    abrir.addEventListener('click', function(){ panel.hidden = false; abrir.hidden = true; });
     cerrar.addEventListener('click', function(){ panel.hidden = true; abrir.hidden = false; });
     aplicar.addEventListener('click', function(){
       // Lo que esté a medio escribir en un campo también cuenta.
@@ -613,17 +859,20 @@ const EDITOR_BRIDGE = `
     });
     buscar.addEventListener('input', function(){
       var q = buscar.value.trim().toLowerCase();
-      if (q) internos.open = true;
-      campos.forEach(function(c){
-        c.it.hidden = !!q && (c.area.value + ' ' + (c.row.label || '')).toLowerCase().indexOf(q) === -1;
+      campos.forEach(function(c){ c.it.hidden = !!q && c.texto.indexOf(q) === -1; });
+      // Una ficha o un grupo sin nada a la vista se esconde; con búsqueda, lo que queda se abre.
+      Array.prototype.slice.call(raiz.querySelectorAll('.grupo,.caja,details.ficha')).reverse().forEach(function(c){
+        var alguno = c.querySelector('.f:not([hidden]),.op:not([hidden])');
+        c.hidden = !!q && !alguno;
+        if (q && alguno && c.tagName === 'DETAILS') c.open = true;
       });
     });
     // Un texto del documento que el programa repite: se cambia en los dos sitios.
     window.__lbGuionCambiar = function(antes, ahora){
-      campos.forEach(function(c){
-        if (c.row.original !== antes || c.area.value === ahora) return;
+      textoCampos.forEach(function(c){
+        if (c.e.original !== antes || c.area.value === ahora) return;
         c.area.value = ahora; c.it.classList.add('c');
-        avisar({ type: 'script', at: c.row.at, value: ahora });
+        avisar({ type: 'script', at: c.e.at, value: ahora });
       });
     };
   }
@@ -731,6 +980,8 @@ export function injectMirrorLayer(html: string, layer: MirrorLayer): string {
       at: row.at,
       label: row.label,
       internal: row.internal,
+      path: row.path,
+      pos: row.pos,
       original: row.value.trim(),
       value: now.get(row.at) ?? row.value,
     }))
@@ -747,13 +998,20 @@ export function injectMirrorLayer(html: string, layer: MirrorLayer): string {
       const url = bgNow.get(row.at) ?? row.url
       return { at: row.at, src: url.length <= 700_000 ? url : '' }
     })
-    if (list.length || rules.length || styles.length || fondos.length) {
-      guion = `<script>window.__lbGuion = ${jsonInScript(list)}; window.__lbReglas = ${jsonInScript(rules)}; window.__lbEstilos = ${jsonInScript(styles)}; window.__lbFondos = ${jsonInScript(fondos)};</script>`
+    // Los datos de los elementos viajan con su valor original, que es con el que
+    // el editor los reconoce en la página, y con el retocado, que es el que enseña.
+    const attrNow = of('attr')
+    const attrs = pageAttrs(html).map((row) => ({ ...row, now: attrNow.get(row.at) ?? row.value }))
+    if (list.length || rules.length || styles.length || fondos.length || attrs.length) {
+      guion = `<script>window.__lbGuion = ${jsonInScript(list)}; window.__lbReglas = ${jsonInScript(rules)}; window.__lbEstilos = ${jsonInScript(styles)}; window.__lbFondos = ${jsonInScript(fondos)}; window.__lbAtributos = ${jsonInScript(attrs)};</script>`
     }
   }
   // Y se reescriben en el propio script, antes de añadir nada: lo que se
   // añade después es de la plataforma y no entra en esa cuenta.
   html = applyStyleEdits(applyScriptEdits(html, patches), patches)
+  // En el editor los datos de los elementos se dejan como llegaron: el puente
+  // los reconoce por su valor original y les pone el retocado él mismo.
+  if (!layer.editable) html = applyAttrEdits(html, patches)
   const head = [
     guion,
     `<base href="${escapeHtml(layer.baseHref)}">`,
@@ -787,7 +1045,7 @@ export function injectMirrorLayer(html: string, layer: MirrorLayer): string {
  */
 export function injectEditsOnly(html: string, patches: LbPatch[]): string {
   if (!patches.length) return html
-  html = applyStyleEdits(applyScriptEdits(html, patches), patches)
+  html = applyAttrEdits(applyStyleEdits(applyScriptEdits(html, patches), patches), patches)
   const patch = `<style>html.lb-pending{visibility:hidden}</style>${hasKit(patches) ? kitStyle() : ''}${layerScript(patches, false)}`
   if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (match) => `${match}\n${patch}`)
   if (/<html[^>]*>/i.test(html)) return html.replace(/<html[^>]*>/i, (match) => `${match}\n<head>${patch}</head>`)

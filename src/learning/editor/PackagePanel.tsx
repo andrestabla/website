@@ -57,7 +57,7 @@ type Incoming =
   | { source: 'lb-mirror'; type: 'script'; at: number; value: string }
   | { source: 'lb-mirror'; type: 'reload' }
   /** Una regla del programa o una variable de estilo. */
-  | { source: 'lb-mirror'; type: 'rule' | 'style'; at: number; value: string }
+  | { source: 'lb-mirror'; type: 'rule' | 'style' | 'attr'; at: number; value: string }
   /** Se quiere cambiar la imagen de fondo número `at` de la hoja de estilo. */
   | { source: 'lb-mirror'; type: 'bg'; at: number }
   | { source: 'lb-mirror'; type: 'native-add'; kind: string; order: string }
@@ -89,7 +89,7 @@ function porSeccion(patches: LbPatch[], secciones: Seccion[]): number[] {
   }
   for (const row of patches) {
     // Las propiedades no cuelgan de una sección del documento.
-    if (row.op === 'prop' || row.op === 'add' || row.op === 'script' || row.op === 'rule' || row.op === 'style' || row.op === 'bg') continue
+    if (row.op === 'prop' || row.op === 'add' || row.op === 'script' || row.op === 'rule' || row.op === 'style' || row.op === 'bg' || row.op === 'attr') continue
     const starts = row.op === 'text' ? inicios.text : row.op === 'image' ? inicios.image : inicios.block
     let cual = 0
     for (let s = 0; s < starts.length; s += 1) {
@@ -299,6 +299,7 @@ export function PackagePanel({
           return
         case 'rule':
         case 'style':
+        case 'attr':
           patch({ op: data.type, at: data.at, value: data.value })
           return
         case 'bg':

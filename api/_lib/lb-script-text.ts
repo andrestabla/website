@@ -36,9 +36,19 @@ export type ScriptString = {
    * una clave): se puede cambiar, pero cambiarlo puede romper la pieza.
    */
   internal: boolean
+  /**
+   * Dónde está dentro de los datos del programa, cuando está en ellos:
+   * `['PARTES', 0, 'items', 2, 'fb']` es la retroalimentación del tercer ítem
+   * de la primera parte. Con esto el editor arma fichas —una por ítem, con sus
+   * campos— en vez de una lista suelta. null si no cuelga de ningún dato
+   * declarado (un aviso escrito dentro de una función, por ejemplo).
+   */
+  path: Array<string | number> | null
+  /** Dónde está en la página: sirve para ordenar los campos de una ficha como en el programa. */
+  pos: number
 }
 
-type Found = ScriptString & { start: number; end: number; quote: string; json: boolean }
+type Found = Omit<ScriptString, 'pos'> & { start: number; end: number; quote: string; json: boolean }
 
 /**
  * Una regla del programa: un número o un sí/no del que depende cómo se
@@ -54,8 +64,11 @@ export type ScriptRule = {
   label: string
   /** true si parece un contador o una variable de trabajo del programa, no una regla de la pieza. */
   internal: boolean
+  /** Dónde está dentro de los datos del programa; ver `ScriptString.path`. */
+  path: Array<string | number> | null
+  pos: number
 }
-type FoundRule = ScriptRule & { start: number; end: number }
+type FoundRule = Omit<ScriptRule, 'pos'> & { start: number; end: number }
 
 type Scan = { strings: Found[]; rules: FoundRule[] }
 
@@ -127,6 +140,27 @@ function scan(code: string, base: number, json: boolean): Scan | null {
   let prev2 = ''
   let prevKey = ''
   const push = (token: string) => { prev3 = prev2; prev2 = prev; prev = token }
+
+  // Además de los paréntesis, se lleva la cuenta de en qué dato se está: una
+  // lista o un objeto declarado con nombre («const PARTES = [») y todo lo que
+  // cuelga de él. Lo que no es dato —el cuerpo de una función, los argumentos
+  // de una llamada— corta la cadena.
+  type Frame = { data: boolean; root: boolean; array: boolean; label: string | number | null; i: number }
+  const frames: Frame[] = []
+  /** El camino hasta el valor que se está leyendo, o null si no cuelga de un dato con nombre. */
+  const pathHere = (): Array<string | number> | null => {
+    const top = frames[frames.length - 1]
+    if (!top) return prev === '=' && /^(const|let|var)$/.test(prev3) ? [prev2] : null
+    if (!top.data) return prev === '=' && /^(const|let|var)$/.test(prev3) ? [prev2] : null
+    let from = frames.length - 1
+    while (!frames[from].root) {
+      from -= 1
+      if (from < 0 || !frames[from].data) return null
+    }
+    const leaf = top.array ? top.i : prev === ':' ? prevKey : null
+    if (leaf === null || leaf === '') return null
+    return [...frames.slice(from).map((frame) => frame.label as string | number), leaf]
+  }
   let i = 0
   const n = code.length
 
@@ -160,7 +194,7 @@ function scan(code: string, base: number, json: boolean): Scan | null {
         const allowed = kind !== 'no' && !NOT_TEXT_CALLS.has(call) && !/^(===?|!==?|case)$/.test(prev) && (kind === 'text' ? /\s/.test(value.trim()) || data : data)
         if (allowed) {
           found.push({
-            at: 0, value, label: prev === ':' ? prevKey : '', internal: kind === 'internal',
+            at: 0, value, label: prev === ':' ? prevKey : '', internal: kind === 'internal', path: pathHere(),
             start: base + i + 1, end: base + j, quote: ch, json,
           })
         }
@@ -190,7 +224,7 @@ function scan(code: string, base: number, json: boolean): Scan | null {
         const value = unescape(code.slice(i + 1, j))
         const kind = classify(value)
         if (kind === 'text' && /\s/.test(value.trim()) && !NOT_TEXT_CALLS.has(prev === '(' ? prev2 : '')) {
-          found.push({ at: 0, value, label: prev === ':' ? prevKey : '', internal: false, start: base + i + 1, end: base + j, quote: '`', json })
+          found.push({ at: 0, value, label: prev === ':' ? prevKey : '', internal: false, path: pathHere(), start: base + i + 1, end: base + j, quote: '`', json })
         }
       }
       push('"')
@@ -238,7 +272,7 @@ function scan(code: string, base: number, json: boolean): Scan | null {
             : ''
         if (label) {
           const internal = declared && (prev3 !== 'const' || prev2.length <= 2)
-          rules.push({ at: 0, value: word, kind: isNumber ? 'number' : 'boolean', label, internal, start: base + i, end: base + j })
+          rules.push({ at: 0, value: word, kind: isNumber ? 'number' : 'boolean', label, internal, path: compared ? null : pathHere(), start: base + i, end: base + j })
         }
         if (prev === ':') prevKey = ''
         push(word)
@@ -255,8 +289,22 @@ function scan(code: string, base: number, json: boolean): Scan | null {
       continue
     }
 
-    if (ch === '(' || ch === '[' || ch === '{') stack.push(ch)
-    else if (ch === ')' || ch === ']' || ch === '}') stack.pop()
+    if (ch === '(' || ch === '[' || ch === '{') {
+      stack.push(ch)
+      const top = frames[frames.length - 1]
+      const frame: Frame = { data: false, root: false, array: ch === '[', label: null, i: 0 }
+      if (ch !== '(') {
+        if ((prev === '=' && /^(const|let|var)$/.test(prev3)) || (json && !frames.length)) {
+          frame.data = true; frame.root = true; frame.label = json && !frames.length ? 'datos' : prev2
+        } else if (top?.data && !top.array && prev === ':' && prevKey) {
+          frame.data = true; frame.label = prevKey; prevKey = ''
+        } else if (top?.data && top.array && (prev === '[' || prev === ',')) {
+          frame.data = true; frame.label = top.i
+        }
+      }
+      frames.push(frame)
+    } else if (ch === ')' || ch === ']' || ch === '}') { stack.pop(); frames.pop() }
+    else if (ch === ',') { const top = frames[frames.length - 1]; if (top?.data && top.array) top.i += 1 }
     // «===», «!==», «=>»… cuentan como un solo signo.
     let j = i + 1
     if (/[=!<>&|+\-*?]/.test(ch)) while (j < n && /[=&|>?]/.test(code[j]) && j - i < 3) j += 1
@@ -310,7 +358,7 @@ export function scriptHealth(html: string): { scripts: number; unreadable: numbe
 }
 
 export function scriptStrings(html: string): ScriptString[] {
-  return findAll(html).strings.map(({ at, value, label, internal }) => ({ at, value, label, internal }))
+  return findAll(html).strings.map(({ at, value, label, internal, path, start }) => ({ at, value, label, internal, path, pos: start }))
 }
 
 /**
@@ -347,7 +395,7 @@ export function applyScriptEdits(html: string, patches: LbPatch[]): string {
 }
 
 export function scriptRules(html: string): ScriptRule[] {
-  return findAll(html).rules.map(({ at, value, kind, label, internal }) => ({ at, value, kind, label, internal }))
+  return findAll(html).rules.map(({ at, value, kind, label, internal, path, start }) => ({ at, value, kind, label, internal, path, pos: start }))
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -421,5 +469,54 @@ export function applyStyleEdits(html: string, patches: LbPatch[]): string {
   edits.sort((a, b) => b.start - a.start)
   let out = html
   for (const edit of edits) out = out.slice(0, edit.start) + edit.text + out.slice(edit.end)
+  return out
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// LOS DATOS QUE LA PÁGINA LLEVA EN SUS ELEMENTOS
+// ═════════════════════════════════════════════════════════════════════════════
+// Una actividad hecha a mano no siempre guarda sus reglas en el script. Muchas
+// las llevan escritas en el propio HTML, como atributos `data-…`: cuál opción
+// es la correcta (`data-ok="1"`), a qué categoría va una ficha (`data-c="2"`).
+// Son funcionamiento, no texto, y tampoco son nodos: se numeran aquí, en el
+// orden del documento, y se reescriben al servir.
+
+export type PageAttr = { at: number; name: string; value: string }
+type FoundAttr = PageAttr & { start: number; end: number }
+
+const TAG = /<(script|style)\b[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->|<[a-zA-Z][^<>]*>/gi
+const DATA_ATTR = /\s(data-[a-z0-9-]+)\s*=\s*"([^"<>]{0,60})"/gi
+
+function findAttrs(html: string): FoundAttr[] {
+  const found: FoundAttr[] = []
+  for (const tag of html.matchAll(TAG)) {
+    // Lo que hay dentro de un script o un estilo, o comentado, no es un elemento.
+    if (tag[1] || tag[0].startsWith('<!--')) continue
+    for (const attr of tag[0].matchAll(DATA_ATTR)) {
+      const name = attr[1].toLowerCase()
+      if (name.startsWith('data-lb-')) continue
+      const start = (tag.index || 0) + (attr.index || 0) + attr[0].lastIndexOf('"', attr[0].length - 2) + 1
+      found.push({ at: found.length, name, value: attr[2], start, end: start + attr[2].length })
+    }
+  }
+  return found
+}
+
+export function pageAttrs(html: string): PageAttr[] {
+  return findAttrs(html).map(({ at, name, value }) => ({ at, name, value }))
+}
+
+export function applyAttrEdits(html: string, patches: LbPatch[]): string {
+  const wanted = new Map<number, string>()
+  for (const patch of patches) if (patch.op === 'attr') wanted.set(patch.at, patch.value)
+  if (!wanted.size) return html
+  const found = findAttrs(html)
+  let out = html
+  for (let index = found.length - 1; index >= 0; index -= 1) {
+    const row = found[index]
+    const value = wanted.get(row.at)
+    if (value === undefined || value === row.value || !/^[\w .,:;#%\/-]{0,60}$/.test(value)) continue
+    out = out.slice(0, row.start) + value + out.slice(row.end)
+  }
   return out
 }
