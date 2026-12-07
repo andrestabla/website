@@ -6,6 +6,7 @@
  */
 import { injectMirrorLayer } from './lb-mirror-html.js'
 import { RISE_DATA_PATH, RISE_SANDBOX_DIR, isRiseLessonPath, parseRise, riseLessonDocument, riseLessonId } from './lb-rise.js'
+import { inlineContentScripts, needsContentScripts } from './lb-inline-scripts.js'
 import { lbFiles } from './lb-store.js'
 import { readStored } from './lb-storage.js'
 import { safePath, type LbPackage } from '../../src/learning/lib/final.js'
@@ -136,6 +137,11 @@ export async function servePackage(options: {
     // resuelvan igual que resolvían dentro del paquete original.
     const dir = wanted.includes('/') ? `${wanted.slice(0, wanted.lastIndexOf('/'))}/` : ''
     baseHref = `${packageRoot}${dir}`
+    // El contenido que la pieza guarda en archivos aparte se trae a la página
+    // para poder editarlo; al público, solo si algún retoque lo toca.
+    if (editable || needsContentScripts(pkg.patches[wanted] || [])) {
+      original = await inlineContentScripts(original, dir, fetchFile)
+    }
   }
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8')

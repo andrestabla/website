@@ -46,6 +46,8 @@ export type ScriptString = {
   path: Array<string | number> | null
   /** Dónde está en la página: sirve para ordenar los campos de una ficha como en el programa. */
   pos: number
+  /** El archivo del que se trajo, si no era un script de la propia página. */
+  file?: string
 }
 
 type Found = Omit<ScriptString, 'pos'> & { start: number; end: number; quote: string; json: boolean }
@@ -67,12 +69,15 @@ export type ScriptRule = {
   /** Dónde está dentro de los datos del programa; ver `ScriptString.path`. */
   path: Array<string | number> | null
   pos: number
+  file?: string
 }
 type FoundRule = Omit<ScriptRule, 'pos'> & { start: number; end: number }
 
 type Scan = { strings: Found[]; rules: FoundRule[] }
 
 const SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi
+/** Un script traído de un archivo aparte; ver `lb-inline-scripts`. */
+const BROUGHT = /\bdata-lb-src\s*=/
 
 /** Tras estas palabras, una barra abre una expresión regular y no divide. */
 const BEFORE_REGEX = new Set(['return', 'typeof', 'case', 'in', 'of', 'do', 'else', 'void', 'delete', 'throw', 'new', 'instanceof', 'yield', 'await'])
@@ -161,6 +166,8 @@ function scan(code: string, base: number, json: boolean): Scan | null {
     if (leaf === null || leaf === '') return null
     return [...frames.slice(from).map((frame) => frame.label as string | number), leaf]
   }
+  /** La última palabra leída, entera: «window.OVA» y no solo «OVA». */
+  let fullWord = ''
   let i = 0
   const n = code.length
 
@@ -284,6 +291,7 @@ function scan(code: string, base: number, json: boolean): Scan | null {
       let k = j
       while (k < n && /\s/.test(code[k])) k += 1
       if (code[k] === ':' && stack[stack.length - 1] === '{' && (prev === '{' || prev === ',')) prevKey = word
+      fullWord = word
       push(word.split('.').pop() || word)
       i = j
       continue
@@ -294,7 +302,10 @@ function scan(code: string, base: number, json: boolean): Scan | null {
       const top = frames[frames.length - 1]
       const frame: Frame = { data: false, root: false, array: ch === '[', label: null, i: 0 }
       if (ch !== '(') {
-        if ((prev === '=' && /^(const|let|var)$/.test(prev3)) || (json && !frames.length)) {
+        // «window.OVA = {…}» o, fuera de toda función, «DATOS = […]»: también son los datos de la pieza.
+        const assigned = prev === '=' && fullWord.split('.').pop() === prev2 &&
+          (stack.length === 1 || /^(window|self|globalThis)\./.test(fullWord))
+        if ((prev === '=' && /^(const|let|var)$/.test(prev3)) || assigned || (json && !frames.length)) {
           frame.data = true; frame.root = true; frame.label = json && !frames.length ? 'datos' : prev2
         } else if (top?.data && !top.array && prev === ':' && prevKey) {
           frame.data = true; frame.label = prevKey; prevKey = ''
@@ -318,10 +329,15 @@ function scan(code: string, base: number, json: boolean): Scan | null {
 function findAll(html: string): Scan {
   const all: Found[] = []
   const rules: FoundRule[] = []
-  for (const match of html.matchAll(SCRIPT)) {
+  // Primero los scripts que la página ya traía y después los que se trajeron
+  // de archivos aparte (`data-lb-src`): así la numeración de los primeros es
+  // la misma con o sin los segundos, y un retoque guardado no cambia de sitio.
+  const matches = [...html.matchAll(SCRIPT)]
+  const ordered = [...matches.filter((m) => !BROUGHT.test(m[1] || '')), ...matches.filter((m) => BROUGHT.test(m[1] || ''))]
+  for (const match of ordered) {
     const attrs = match[1] || ''
     // Un script con `src` no trae código aquí; y los de la propia plataforma no son de la pieza.
-    if (/\bsrc\s*=/.test(attrs) || /\bdata-lb-own\b/.test(attrs)) continue
+    if (/(?<![\w-])src\s*=/.test(attrs) || /\bdata-lb-own\b/.test(attrs)) continue
     const type = /\btype\s*=\s*["']?([^"'\s>]+)/i.exec(attrs)?.[1]?.toLowerCase() || ''
     const json = /json/.test(type)
     if (type && !json && !/javascript|ecmascript|module/.test(type)) continue
@@ -329,7 +345,11 @@ function findAll(html: string): Scan {
     if (!code.trim()) continue
     const base = (match.index || 0) + match[0].indexOf('>') + 1
     const found = scan(code, base, json)
-    if (found) { all.push(...found.strings); rules.push(...found.rules) }
+    if (found) {
+      const file = /\bdata-lb-src\s*=\s*"([^"]*)"/.exec(attrs)?.[1]
+      if (file) { for (const row of found.strings) row.file = file; for (const row of found.rules) row.file = file }
+      all.push(...found.strings); rules.push(...found.rules)
+    }
   }
   all.forEach((row, index) => { row.at = index })
   rules.forEach((row, index) => { row.at = index })
@@ -346,7 +366,7 @@ export function scriptHealth(html: string): { scripts: number; unreadable: numbe
   for (const match of html.matchAll(SCRIPT)) {
     const attrs = match[1] || ''
     if (/\bdata-lb-own\b/.test(attrs)) continue
-    if (/\bsrc\s*=/.test(attrs)) { external += 1; continue }
+    if (/(?<![\w-])src\s*=/.test(attrs)) { external += 1; continue }
     const type = /\btype\s*=\s*["']?([^"'\s>]+)/i.exec(attrs)?.[1]?.toLowerCase() || ''
     const json = /json/.test(type)
     if (type && !json && !/javascript|ecmascript|module/.test(type)) continue
@@ -358,7 +378,7 @@ export function scriptHealth(html: string): { scripts: number; unreadable: numbe
 }
 
 export function scriptStrings(html: string): ScriptString[] {
-  return findAll(html).strings.map(({ at, value, label, internal, path, start }) => ({ at, value, label, internal, path, pos: start }))
+  return findAll(html).strings.map(({ at, value, label, internal, path, start, file }) => ({ at, value, label, internal, path, pos: start, file }))
 }
 
 /**
@@ -395,7 +415,7 @@ export function applyScriptEdits(html: string, patches: LbPatch[]): string {
 }
 
 export function scriptRules(html: string): ScriptRule[] {
-  return findAll(html).rules.map(({ at, value, kind, label, internal, path, start }) => ({ at, value, kind, label, internal, path, pos: start }))
+  return findAll(html).rules.map(({ at, value, kind, label, internal, path, start, file }) => ({ at, value, kind, label, internal, path, pos: start, file }))
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -420,7 +440,11 @@ type FoundImage = StyleImage & { start: number; end: number }
 function findStyles(html: string): { vars: FoundVar[]; images: FoundImage[] } {
   const vars: FoundVar[] = []
   const images: FoundImage[] = []
+  // Un «<style>» escrito dentro del código de un script traído no es la hoja de estilo de la página.
+  const brought = [...html.matchAll(SCRIPT)].filter((m) => BROUGHT.test(m[1] || '')).map((m) => [m.index || 0, (m.index || 0) + m[0].length])
   for (const match of html.matchAll(STYLE)) {
+    const where = match.index || 0
+    if (brought.some(([from, to]) => where >= from && where < to)) continue
     const css = match[1]
     const base = (match.index || 0) + match[0].indexOf('>') + 1
     for (const found of css.matchAll(CSS_VAR)) {

@@ -544,6 +544,7 @@ const EDITOR_BRIDGE = `
     function humano(k){
       var s = String(k), d = DIC[s.toLowerCase()];
       if (d) return d;
+      if (s.length <= 4 && s === s.toUpperCase() && /^[A-Z]+$/.test(s)) return s;
       s = s.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
       return s.charAt(0).toUpperCase() + s.slice(1);
     }
@@ -563,12 +564,18 @@ const EDITOR_BRIDGE = `
 
     // ── El árbol de los datos del programa ──
     function nodo(clave){ return { clave: clave, campos: [], hijos: {}, orden: [], pos: 1e15 }; }
-    var arbol = nodo(''), ajustes = [], condiciones = [], sueltos = [], avanzados = [];
-    var entradas = guion.map(function(r){ return { tipo: 'text', at: r.at, value: r.value, label: r.label, internal: r.internal, path: r.path, pos: r.pos, original: r.original }; })
-      .concat(reglas.map(function(r){ return { tipo: r.kind, at: r.at, value: r.value, label: r.label, internal: r.internal, path: r.path, pos: r.pos }; }));
+    var arbol = nodo(''), ajustes = [], condiciones = [], sueltos = [], avanzados = [], delMotor = {}, motores = [];
+    var entradas = guion.map(function(r){ return { tipo: 'text', at: r.at, value: r.value, label: r.label, internal: r.internal, path: r.path, pos: r.pos, motor: r.motor, original: r.original }; })
+      .concat(reglas.map(function(r){ return { tipo: r.kind, at: r.at, value: r.value, label: r.label, internal: r.internal, path: r.path, pos: r.pos, motor: r.motor }; }));
     entradas.sort(function(a, b){ return a.pos - b.pos; });
     entradas.forEach(function(e){
       var p = e.path;
+      // Lo del motor de la pieza va aparte: sus textos sí, sus números y su marcado a «Avanzado».
+      if (e.motor) {
+        if (e.internal || e.tipo !== 'text') { avanzados.push(e); return; }
+        if (!delMotor[e.motor]) { delMotor[e.motor] = []; motores.push(e.motor); }
+        delMotor[e.motor].push(e); return;
+      }
       // Una posición dentro de una lista («banda[0]») es del programa, no una regla que se ajuste.
       if (!p) { (e.internal || (e.tipo !== 'text' && / · lista$/.test(String(e.label))) ? avanzados : e.tipo === 'text' ? sueltos : condiciones).push(e); return; }
       if (p.length === 1) { (e.internal ? avanzados : ajustes).push(e); return; }
@@ -668,13 +675,31 @@ const EDITOR_BRIDGE = `
       });
       vFunc.appendChild(cajaC);
     }
-    arbol.orden.forEach(function(k){
-      var h = arbol.hijos[k], titulo = humano(h.clave);
+    // Cada dato con nombre del programa es una sección. Si es un objeto que a su
+    // vez guarda partes («OVA» con sus «pantallas»), cada parte es la sección.
+    function bloque(h, cadena){
+      var titulo = humano(h.clave);
+      if (esColeccion(h)) { seccion(vFunc, titulo, ''); coleccion(h, titulo, cadena, vFunc, false); return; }
+      if (esLista(h)) {
+        seccion(vFunc, titulo, '');
+        var cl = E('div', 'caja'); h.campos.forEach(function(e, n){ cl.appendChild(campo(e, (n + 1) + '.', cadena.concat([h]), true)); }); vFunc.appendChild(cl); return;
+      }
+      if (cadena.length === 1 && h.orden.length) {
+        if (h.campos.length) {
+          seccion(vFunc, titulo, '');
+          var propio = E('div', 'caja');
+          h.campos.forEach(function(e){ propio.appendChild(campo(e, rotuloDe(e), cadena.concat([h]), e.tipo !== 'text')); });
+          vFunc.appendChild(propio);
+        }
+        var partes = h.orden.map(function(k){ return h.hijos[k]; });
+        partes.sort(function(x, y){ return x.pos - y.pos; });
+        partes.forEach(function(hijo){ bloque(hijo, cadena.concat([h])); });
+        return;
+      }
       seccion(vFunc, titulo, '');
-      if (esColeccion(h)) coleccion(h, titulo, [arbol], vFunc, false);
-      else if (esLista(h)) { var cl = E('div', 'caja'); h.campos.forEach(function(e, n){ cl.appendChild(campo(e, (n + 1) + '.', [arbol, h], true)); }); vFunc.appendChild(cl); }
-      else { var co = E('div', 'caja'); pintar(h, [arbol], co); vFunc.appendChild(co); }
-    });
+      var co = E('div', 'caja'); pintar(h, cadena, co); vFunc.appendChild(co);
+    }
+    arbol.orden.forEach(function(k){ bloque(arbol.hijos[k], [arbol]); });
 
     // Los datos que la página lleva en sus elementos: cuál opción es la correcta, a qué categoría va cada ficha.
     var utiles = ligados.filter(function(l){ return !ligados.some(function(o){ return o !== l && l.el.contains(o.el); }); });
@@ -778,6 +803,19 @@ const EDITOR_BRIDGE = `
       var cajaM = E('div', 'caja'); sueltos.forEach(function(e){ cajaM.appendChild(campo(e, e.label ? humano(e.label) : 'Mensaje', null, false)); });
       vFunc.appendChild(cajaM);
     }
+    motores.forEach(function(archivo, n){
+      if (!n) seccion(vFunc, 'Textos del programa', 'Rótulos, botones y avisos que escribe el motor de la pieza, no su contenido.');
+      var d = E('details', 'ficha'), s = E('summary');
+      s.appendChild(E('em', '', String(archivo).split('/').pop()));
+      s.appendChild(E('span', '', delMotor[archivo].length + ' textos'));
+      d.appendChild(s);
+      var cuerpo = E('div', 'cuerpo');
+      delMotor[archivo].forEach(function(e){
+        var rot = e.path ? e.path.map(function(k){ return esNum(k) ? String(k + 1) : humano(k); }).join(' › ') : (e.label ? humano(e.label) : 'Texto');
+        cuerpo.appendChild(campo(e, rot, null, false));
+      });
+      d.appendChild(cuerpo); vFunc.appendChild(d);
+    });
     if (!vFunc.children.length) vFunc.appendChild(E('div', 'vacio', 'Esta pieza no guarda reglas ni datos fuera de lo que ya se ve y se edita en pantalla.'));
 
     // ── Pestaña: Apariencia ──
@@ -825,7 +863,8 @@ const EDITOR_BRIDGE = `
     } else vAvan.appendChild(E('div', 'vacio', 'No hay valores internos del programa que mostrar.'));
 
     // ── El cajón ──
-    var nFunc = ajustes.length + condiciones.length + sueltos.length + utiles.length + entradas.filter(function(e){ return e.path && e.path.length > 1; }).length;
+    var nFunc = ajustes.length + condiciones.length + sueltos.length + utiles.length + entradas.filter(function(e){ return !e.motor && e.path && e.path.length > 1; }).length;
+    motores.forEach(function(m){ nFunc += delMotor[m].length; });
     var abrir = E('button', 'abrir', 'Editar funcionamiento y apariencia'); abrir.type = 'button';
     var panel = E('div', 'panel'); panel.hidden = true;
     var cab = E('div', 'cab'), fila0 = E('div', 't');
@@ -937,6 +976,18 @@ export type MirrorLayer = {
   editable?: boolean
 }
 
+/**
+ * ¿Es un trozo de marcado o de código, y no un texto para leer? Un texto puede
+ * llevar etiquetas completas («<b>así</b>»); un trozo suelto de una etiqueta
+ * («<img src=») o una cadena que es solo etiquetas, no.
+ */
+function looksLikeCode(value: string): boolean {
+  if (!/[<>]|="/.test(value)) return false
+  const bare = value.replace(/<[^<>]*>/g, '')
+  if (/[<>]|="/.test(bare)) return true
+  return bare.replace(/[^\p{L}]/gu, '').length < 3
+}
+
 /** El script que aplica los retoques, con o sin puente de edición. */
 function layerScript(patches: LbPatch[], editable: boolean): string {
   // Los componentes de la biblioteca traen su comportamiento: se enciende
@@ -976,12 +1027,29 @@ export function injectMirrorLayer(html: string, layer: MirrorLayer): string {
   if (layer.editable) {
     const now = new Map<number, string>()
     for (const patch of patches) if (patch.op === 'script') now.set(patch.at, patch.value)
-    const list = scriptStrings(html).map((row) => ({
+    const strings = scriptStrings(html)
+    const allRules = scriptRules(html)
+    // Un archivo traído que casi no guarda datos con nombre es el motor de la
+    // pieza, no su contenido: lo suyo se ofrece aparte, para no mezclarlo.
+    const perFile = new Map<string, { total: number; deep: number }>()
+    for (const row of [...strings, ...allRules]) {
+      if (!row.file) continue
+      const count = perFile.get(row.file) || { total: 0, deep: 0 }
+      count.total += 1
+      if (row.path && row.path.length > 1) count.deep += 1
+      perFile.set(row.file, count)
+    }
+    const engine = (file?: string) => {
+      const count = file ? perFile.get(file) : null
+      return count && count.deep < count.total / 2 ? file : undefined
+    }
+    const list = strings.map((row) => ({
       at: row.at,
       label: row.label,
-      internal: row.internal,
+      internal: row.internal || looksLikeCode(row.value),
       path: row.path,
       pos: row.pos,
+      motor: engine(row.file),
       original: row.value.trim(),
       value: now.get(row.at) ?? row.value,
     }))
@@ -991,7 +1059,7 @@ export function injectMirrorLayer(html: string, layer: MirrorLayer): string {
       return map
     }
     const ruleNow = of('rule'), styleNow = of('style'), bgNow = of('bg')
-    const rules = scriptRules(html).map((row) => ({ ...row, value: ruleNow.get(row.at) ?? row.value }))
+    const rules = allRules.map((row) => ({ ...row, file: undefined, motor: engine(row.file), value: ruleNow.get(row.at) ?? row.value }))
     const styles = styleVars(html).map((row) => ({ ...row, value: styleNow.get(row.at) ?? row.value }))
     // Las imágenes de fondo viajan con su propia imagen para la miniatura, salvo las muy pesadas.
     const fondos = styleImages(html).filter((row) => row.image).map((row) => {

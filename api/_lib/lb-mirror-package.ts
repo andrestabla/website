@@ -12,6 +12,7 @@
  * cuando el paquete no traía ninguno.
  */
 import { injectEditsOnly, injectMirrorLayer, isHtmlPath } from './lb-mirror-html.js'
+import { inlineContentScripts, needsContentScripts } from './lb-inline-scripts.js'
 import { RISE_DATA_PATH, encodeRise, isRiseLessonPath, parseRise, riseWithEdits } from './lb-rise.js'
 import { nativeReplacedAssets } from './lb-rise-native.js'
 import { createZip, type ZipEntry } from './lb-zip.js'
@@ -91,9 +92,17 @@ export async function buildMirrorPackage(options: {
     // <base> es la propia carpeta de la página: «./». Y no hay visor al que
     // desviar los enlaces, porque todas las páginas viajan dentro.
     const depth = file.path.split('/').length - 1
+    // Si un retoque toca el contenido que la pieza guarda en un archivo aparte,
+    // la página lo lleva dentro ya corregido, igual que se sirve en línea.
+    let page = bytes.toString('utf8')
+    if (needsContentScripts(pkg.patches[file.path] || [])) {
+      const dir = file.path.includes('/') ? `${file.path.slice(0, file.path.lastIndexOf('/'))}/` : ''
+      const known = new Set(files.map((row) => row.path))
+      page = await inlineContentScripts(page, dir, async (path) => (known.has(path) ? (await bucket.get(`${prefix}/${path}`)).toString('utf8') : null))
+    }
     entries.push({
       path: file.path,
-      data: injectMirrorLayer(bytes.toString('utf8'), {
+      data: injectMirrorLayer(page, {
         baseHref: './',
         packageRoot: depth ? '../'.repeat(depth) : './',
         patches: pkg.patches[file.path] || [],
