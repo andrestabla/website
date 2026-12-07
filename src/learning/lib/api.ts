@@ -539,6 +539,21 @@ export const learningApi = {
       post('/api/learning/media', { op: 'image', resourceId, dataUrl, fileName, stage }),
   },
   /** Subida por trozos del paquete original de una pieza importada. */
+  /**
+   * El código de la pieza producida: los archivos de texto del paquete vigente,
+   * para editarlos en línea. Lo incrustado (imágenes y tipografías en base64)
+   * llega como marcas cortas y vuelve a su sitio al guardar.
+   */
+  source: {
+    list: (resourceId: string): Promise<{ version: number; files: Array<{ path: string; bytes: number; edits: number }> }> =>
+      post('/api/learning/import', { op: 'source-list', resourceId }),
+    get: (resourceId: string, path: string): Promise<{ path: string; text: string; hash: string; inline: number; bytes: number; edits: number }> =>
+      post('/api/learning/import', { op: 'source-get', resourceId, path }),
+    save: (resourceId: string, path: string, text: string, hash: string): Promise<{ hash: string; edits: number; unchanged?: boolean }> =>
+      post('/api/learning/import', { op: 'source-save', resourceId, path, text, hash }),
+    undo: (resourceId: string, path: string): Promise<{ hash: string; edits: number }> =>
+      post('/api/learning/import', { op: 'source-undo', resourceId, path }),
+  },
   importPkg: {
     begin: (resourceId: string, bytes: number): Promise<{ uploadId: string; maxPartBytes: number }> =>
       post('/api/learning/import', { op: 'begin', resourceId, bytes }),

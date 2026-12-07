@@ -28,6 +28,10 @@
 import crypto from 'node:crypto'
 import { denied, guard, requireModule } from '../_lib/lb-auth.js'
 import { canEditStage } from '../../src/learning/lib/roles.js'
+import { MAX_SOURCE_BYTES, collapseInline, expandInline, isEditableSource, sourceEditsOf, sourceHash, type SourceEdit } from '../_lib/lb-source.js'
+import { contentTypeFor } from '../_lib/lb-mirror-html.js'
+import { liveVersion } from '../_lib/lb-delivery.js'
+import { safePath } from '../../src/learning/lib/final.js'
 import { LbZipError, ingestMedia, ingestPackage } from '../_lib/lb-import.js'
 import { lbFiles, lbResources, loadResource, snapshot } from '../_lib/lb-store.js'
 import { resourceFolder, uploadPartKey, workspaceBucket } from '../_lib/lb-storage.js'
@@ -66,12 +70,94 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // Subir trozos lo hace también quien sube un guion; abrir, reemplazar o
     // borrar la pieza producida es de quien la produce.
-    if ((op === 'ingest' || op === 'clear') && !canEditStage(check.role, 'producido')) {
+    if ((op === 'ingest' || op === 'clear' || op.startsWith('source-')) && !canEditStage(check.role, 'producido')) {
       return res.status(403).json({ ok: false, error: 'La pieza producida la cambian el gestor y el diseñador gráfico' })
     }
 
     const bucket = await workspaceBucket(workspace)
     const folder = resourceFolder(workspace.code, resource.code)
+
+    // ── El código de la pieza: listar, abrir, guardar y deshacer ──
+    // Solo los archivos de texto del paquete vigente; ver api/_lib/lb-source.ts.
+    if (op.startsWith('source-')) {
+      const version = liveVersion(resource)
+      const keyOf = (path: string) => `${pkgPrefix(folder, version)}/${path}`
+      const history = sourceEditsOf(resource.importMeta)
+
+      if (op === 'source-list') {
+        const rows = await lbFiles().findMany({ where: { resourceId: resource.id, version }, select: { path: true, bytes: true }, orderBy: { path: 'asc' } })
+        return res.status(200).json({
+          ok: true,
+          version,
+          files: rows.filter((row: any) => isEditableSource(row.path)).map((row: any) => ({
+            path: row.path,
+            bytes: row.bytes,
+            edits: history.filter((edit) => edit.path === row.path).length,
+          })),
+        })
+      }
+
+      const path = safePath(body.path)
+      const file = path ? await lbFiles().findUnique({ where: { resourceId_version_path: { resourceId: resource.id, version, path } } }) : null
+      if (!file || !isEditableSource(path)) return res.status(404).json({ ok: false, error: 'Ese archivo no es código editable de esta pieza' })
+      const raw = await bucket.get(keyOf(path))
+
+      if (op === 'source-get') {
+        const { text, inline } = collapseInline(raw.toString('utf8'))
+        return res.status(200).json({
+          ok: true, path, version, text, hash: sourceHash(raw), inline: inline.length, bytes: raw.length,
+          edits: history.filter((edit) => edit.path === path).length,
+        })
+      }
+
+      const remember = async (edits: SourceEdit[]) => {
+        const meta = resource.importMeta && typeof resource.importMeta === 'object' ? resource.importMeta : {}
+        await lbResources().update({ where: { id: resource.id }, data: { importMeta: { ...meta, sourceEdits: edits } as any } })
+      }
+      const store = async (data: Buffer) => {
+        await bucket.put(keyOf(path), data, contentTypeFor(path))
+        await lbFiles().update({ where: { id: file.id }, data: { bytes: data.length } })
+      }
+
+      if (op === 'source-save') {
+        if (typeof body.text !== 'string') return res.status(400).json({ ok: false, error: 'Falta el código' })
+        // Si alguien lo guardó entretanto, lo que se editó ya no es lo que hay.
+        if (String(body.hash || '') !== sourceHash(raw)) {
+          return res.status(409).json({ ok: false, error: 'El archivo cambió desde que lo abriste. Vuelve a abrirlo para no pisar ese cambio.' })
+        }
+        let next: Buffer
+        try {
+          next = Buffer.from(expandInline(body.text, collapseInline(raw.toString('utf8')).inline), 'utf8')
+        } catch (error: any) {
+          return res.status(400).json({ ok: false, error: error.message })
+        }
+        if (next.length > MAX_SOURCE_BYTES) return res.status(400).json({ ok: false, error: 'El archivo quedaría demasiado pesado' })
+        if (next.equals(raw)) return res.status(200).json({ ok: true, path, unchanged: true, hash: sourceHash(raw), edits: history.filter((edit) => edit.path === path).length })
+
+        // Copia del anterior, para deshacer; se guardan los quince últimos guardados de la pieza.
+        const backup = `${folder}/.codigo/${Date.now()}/${path}`
+        await bucket.put(backup, raw, 'application/octet-stream')
+        const edits = [...history, { path, key: backup, at: new Date().toISOString(), by: check.session.userId, bytes: raw.length }]
+        const dropped = edits.splice(0, Math.max(0, edits.length - 15))
+        if (dropped.length) void bucket.remove(dropped.map((edit) => edit.key)).catch(() => undefined)
+        await store(next)
+        await remember(edits)
+        console.info(`[lb] ${resource.code}: código de «${path}» guardado en línea (${raw.length} → ${next.length} bytes)`)
+        return res.status(200).json({ ok: true, path, hash: sourceHash(next), bytes: next.length, edits: edits.filter((edit) => edit.path === path).length })
+      }
+
+      if (op === 'source-undo') {
+        const last = [...history].reverse().find((edit) => edit.path === path)
+        if (!last) return res.status(400).json({ ok: false, error: 'No hay ningún guardado que deshacer en este archivo' })
+        const previous = await bucket.get(last.key)
+        await store(previous)
+        await remember(history.filter((edit) => edit !== last))
+        void bucket.remove([last.key]).catch(() => undefined)
+        return res.status(200).json({ ok: true, path, hash: sourceHash(previous), bytes: previous.length, edits: history.filter((edit) => edit.path === path).length - 1 })
+      }
+
+      return res.status(400).json({ ok: false, error: `Operación desconocida: ${op}` })
+    }
 
     // ── Abrir la subida ──
     if (op === 'begin') {

@@ -40,6 +40,25 @@ export type ScriptString = {
 
 type Found = ScriptString & { start: number; end: number; quote: string; json: boolean }
 
+/**
+ * Una regla del programa: un número o un sí/no del que depende cómo se
+ * comporta la pieza —el umbral para aprobar, los intentos, cuántos aciertos
+ * abren cada banda de resultados—. No son textos, así que llevan su propia
+ * numeración y su propio retoque (`rule`).
+ */
+export type ScriptRule = {
+  at: number
+  value: string
+  kind: 'number' | 'boolean'
+  /** De dónde es: el nombre de la constante, la clave, o la comparación en que aparece. */
+  label: string
+  /** true si parece un contador o una variable de trabajo del programa, no una regla de la pieza. */
+  internal: boolean
+}
+type FoundRule = ScriptRule & { start: number; end: number }
+
+type Scan = { strings: Found[]; rules: FoundRule[] }
+
 const SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi
 
 /** Tras estas palabras, una barra abre una expresión regular y no divide. */
@@ -95,14 +114,19 @@ function classify(value: string): 'text' | 'internal' | 'no' {
  * Las cadenas de un script, o null si no se puede leer con seguridad.
  * `base` es dónde empieza el script dentro de la página.
  */
-function scan(code: string, base: number, json: boolean): Found[] | null {
+function scan(code: string, base: number, json: boolean): Scan | null {
   const found: Found[] = []
+  const rules: FoundRule[] = []
   const stack: string[] = []
+  /** El tercero hacia atrás, para reconocer «const NOMBRE = 10». */
+  let prev3 = ''
+  /** La última constante o variable declarada: da nombre a los números de su lista. */
+  let lastDecl = ''
   /** Los dos últimos elementos significativos: una palabra, una cadena ('"') o un signo. */
   let prev = ''
   let prev2 = ''
   let prevKey = ''
-  const push = (token: string) => { prev2 = prev; prev = token }
+  const push = (token: string) => { prev3 = prev2; prev2 = prev; prev = token }
   let i = 0
   const n = code.length
 
@@ -200,6 +224,28 @@ function scan(code: string, base: number, json: boolean): Found[] | null {
       let j = i + 1
       while (j < n && /[\p{L}_$\d.]/u.test(code[j])) j += 1
       const word = code.slice(i, j)
+      // Un número o un sí/no en sitio de dato es una regla del programa.
+      const isNumber = /^\d+(\.\d+)?$/.test(word)
+      if (isNumber || word === 'true' || word === 'false') {
+        const top = stack[stack.length - 1]
+        const declared = prev === '=' && /^(const|let|var)$/.test(prev3)
+        const compared = isNumber && /^(>=|<=|>|<|===|!==|==|!=)$/.test(prev) && Number(word) >= 2
+        const label =
+          declared ? prev2
+            : prev === ':' && top === '{' ? prevKey
+            : (prev === '[' || prev === ',') && top === '[' ? (lastDecl ? `${lastDecl} · lista` : 'lista')
+            : compared ? `${/^[\p{L}_$][\w$.]*$/u.test(prev2) ? prev2 : 'valor'} ${prev} … (comparación)`
+            : ''
+        if (label) {
+          const internal = declared && (prev3 !== 'const' || prev2.length <= 2)
+          rules.push({ at: 0, value: word, kind: isNumber ? 'number' : 'boolean', label, internal, start: base + i, end: base + j })
+        }
+        if (prev === ':') prevKey = ''
+        push(word)
+        i = j
+        continue
+      }
+      if (/^(const|let|var)$/.test(prev)) lastDecl = word
       // Una clave sin comillas: palabra seguida de «:» donde va una clave.
       let k = j
       while (k < n && /\s/.test(code[k])) k += 1
@@ -217,12 +263,13 @@ function scan(code: string, base: number, json: boolean): Found[] | null {
     push(code.slice(i, j))
     i = j
   }
-  return found
+  return { strings: found, rules }
 }
 
-/** Todas las cadenas de texto de los scripts incrustados de una página, en orden. */
-function findAll(html: string): Found[] {
+/** Todas las cadenas de texto y las reglas de los scripts incrustados de una página, en orden. */
+function findAll(html: string): Scan {
   const all: Found[] = []
+  const rules: FoundRule[] = []
   for (const match of html.matchAll(SCRIPT)) {
     const attrs = match[1] || ''
     // Un script con `src` no trae código aquí; y los de la propia plataforma no son de la pieza.
@@ -234,14 +281,15 @@ function findAll(html: string): Found[] {
     if (!code.trim()) continue
     const base = (match.index || 0) + match[0].indexOf('>') + 1
     const found = scan(code, base, json)
-    if (found) all.push(...found)
+    if (found) { all.push(...found.strings); rules.push(...found.rules) }
   }
   all.forEach((row, index) => { row.at = index })
-  return all
+  rules.forEach((row, index) => { row.at = index })
+  return { strings: all, rules }
 }
 
 export function scriptStrings(html: string): ScriptString[] {
-  return findAll(html).map(({ at, value, label, internal }) => ({ at, value, label, internal }))
+  return findAll(html).strings.map(({ at, value, label, internal }) => ({ at, value, label, internal }))
 }
 
 /**
@@ -249,16 +297,108 @@ export function scriptStrings(html: string): ScriptString[] {
  * para que cada posición siga siendo la del original mientras se trabaja.
  */
 export function applyScriptEdits(html: string, patches: LbPatch[]): string {
-  const wanted = new Map<number, string>()
-  for (const patch of patches) if (patch.op === 'script') wanted.set(patch.at, patch.value)
-  if (!wanted.size) return html
-  const found = findAll(html)
-  let out = html
-  for (let index = found.length - 1; index >= 0; index -= 1) {
-    const row = found[index]
-    const value = wanted.get(row.at)
-    if (value === undefined || value === row.value) continue
-    out = out.slice(0, row.start) + escapeFor(value, row.quote, row.json) + out.slice(row.end)
+  const texts = new Map<number, string>()
+  const rules = new Map<number, string>()
+  for (const patch of patches) {
+    if (patch.op === 'script') texts.set(patch.at, patch.value)
+    if (patch.op === 'rule') rules.set(patch.at, patch.value)
   }
+  if (!texts.size && !rules.size) return html
+  const found = findAll(html)
+  // Textos y reglas juntos, de atrás hacia delante: así cada posición sigue
+  // siendo la del original mientras se reescribe.
+  const edits: Array<{ start: number; end: number; text: string }> = []
+  for (const row of found.strings) {
+    const value = texts.get(row.at)
+    if (value !== undefined && value !== row.value) edits.push({ start: row.start, end: row.end, text: escapeFor(value, row.quote, row.json) })
+  }
+  for (const row of found.rules) {
+    const value = rules.get(row.at)
+    if (value === undefined || value === row.value) continue
+    // Una regla solo admite lo que es: un número por un número, un sí/no por un sí/no.
+    const valid = row.kind === 'number' ? /^\d{1,9}(\.\d{1,6})?$/.test(value) : value === 'true' || value === 'false'
+    if (valid) edits.push({ start: row.start, end: row.end, text: value })
+  }
+  edits.sort((a, b) => b.start - a.start)
+  let out = html
+  for (const edit of edits) out = out.slice(0, edit.start) + edit.text + out.slice(edit.end)
+  return out
+}
+
+export function scriptRules(html: string): ScriptRule[] {
+  return findAll(html).rules.map(({ at, value, kind, label, internal }) => ({ at, value, kind, label, internal }))
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// EL ESTILO
+// ═════════════════════════════════════════════════════════════════════════════
+// Lo mismo que con el programa, con la hoja de estilo: los colores y medidas
+// que la pieza declara como variables, y las imágenes que pone de fondo, están
+// en su CSS y no en ningún nodo. Se numeran aquí y se reescriben al servir.
+
+export type StyleVar = { at: number; name: string; value: string; color: boolean }
+/** `image` es false en lo que la hoja trae con url() y no es una imagen: una tipografía, una marca del constructor. */
+export type StyleImage = { at: number; url: string; image: boolean }
+
+const STYLE = /<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi
+const CSS_VAR = /(--[a-zA-Z0-9_-]+)(\s*:\s*)([^;{}]+?)(?=\s*[;}])/g
+const CSS_URL = /url\(\s*(["']?)([^"')]+)\1\s*\)/g
+const COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/
+
+type FoundVar = StyleVar & { start: number; end: number }
+type FoundImage = StyleImage & { start: number; end: number }
+
+function findStyles(html: string): { vars: FoundVar[]; images: FoundImage[] } {
+  const vars: FoundVar[] = []
+  const images: FoundImage[] = []
+  for (const match of html.matchAll(STYLE)) {
+    const css = match[1]
+    const base = (match.index || 0) + match[0].indexOf('>') + 1
+    for (const found of css.matchAll(CSS_VAR)) {
+      const value = found[3].trim()
+      // Solo valores sencillos: una variable que guarda una imagen o un cálculo no es para un campo.
+      if (!value || value.length > 60 || /url\(|var\(|calc\(/.test(value)) continue
+      const start = base + (found.index || 0) + found[1].length + found[2].length
+      vars.push({ at: 0, name: found[1], value, color: COLOR.test(value), start, end: start + found[3].length })
+    }
+    for (const found of css.matchAll(CSS_URL)) {
+      const start = base + (found.index || 0)
+      images.push({ at: 0, url: found[2], image: /^data:image\/|\.(png|jpe?g|gif|webp|svg|avif)(\?|#|$)/i.test(found[2]), start, end: start + found[0].length })
+    }
+  }
+  vars.forEach((row, index) => { row.at = index })
+  images.forEach((row, index) => { row.at = index })
+  return { vars, images }
+}
+
+export function styleVars(html: string): StyleVar[] {
+  return findStyles(html).vars.map(({ at, name, value, color }) => ({ at, name, value, color }))
+}
+
+export function styleImages(html: string): StyleImage[] {
+  return findStyles(html).images.map(({ at, url, image }) => ({ at, url, image }))
+}
+
+export function applyStyleEdits(html: string, patches: LbPatch[]): string {
+  const vars = new Map<number, string>()
+  const images = new Map<number, string>()
+  for (const patch of patches) {
+    if (patch.op === 'style') vars.set(patch.at, patch.value)
+    if (patch.op === 'bg') images.set(patch.at, patch.url)
+  }
+  if (!vars.size && !images.size) return html
+  const found = findStyles(html)
+  const edits: Array<{ start: number; end: number; text: string }> = []
+  for (const row of found.vars) {
+    const value = vars.get(row.at)
+    if (value !== undefined && value !== row.value && /^[#\w\s.,%()'"\/-]{1,80}$/.test(value)) edits.push({ start: row.start, end: row.end, text: value })
+  }
+  for (const row of found.images) {
+    const url = images.get(row.at)
+    if (url && /^https:\/\/[^\s"'()<>]+$/.test(url)) edits.push({ start: row.start, end: row.end, text: `url("${url}")` })
+  }
+  edits.sort((a, b) => b.start - a.start)
+  let out = html
+  for (const edit of edits) out = out.slice(0, edit.start) + edit.text + out.slice(edit.end)
   return out
 }

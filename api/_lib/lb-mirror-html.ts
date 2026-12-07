@@ -25,7 +25,7 @@
 import { blocksCss, escapeHtml, widgetsScript } from '../../src/learning/lib/render-ova.js'
 import { KIT_MARK, kitHostCss } from '../../src/learning/lib/render-ova-kit.js'
 import type { LbPatch } from '../../src/learning/lib/final.js'
-import { applyScriptEdits, scriptStrings } from './lb-script-text.js'
+import { applyScriptEdits, applyStyleEdits, scriptRules, scriptStrings, styleImages, styleVars } from './lb-script-text.js'
 
 /**
  * JSON seguro dentro de un <script>: un texto retocado que contenga
@@ -452,7 +452,8 @@ const EDITOR_BRIDGE = `
   // de una raíz propia para que ni sus estilos ni sus textos se mezclen con
   // los de la pieza (ni entren en sus cuentas).
   var guion = window.__lbGuion || [];
-  if (guion.length) {
+  var reglas = window.__lbReglas || [], estilos = window.__lbEstilos || [], fondos = window.__lbFondos || [];
+  if (guion.length || reglas.length || estilos.length || fondos.length) {
     var casa = document.createElement('div');
     casa.setAttribute('data-lb-guion', '');
     document.documentElement.appendChild(casa);
@@ -478,18 +479,29 @@ const EDITOR_BRIDGE = `
       '.it textarea:focus{outline:0;border-color:#4f46e5;box-shadow:0 0 0 2px rgba(79,70,229,.2)}' +
       '.it.c textarea{border-color:#10b981;background:#ecfdf5}' +
       'details{margin-top:14px;border-top:1px dashed #cbd5e1;padding-top:10px}' +
-      'summary{cursor:pointer;font-size:12px;font-weight:700;color:#b45309;margin-bottom:8px}';
+      'summary{cursor:pointer;font-size:12px;font-weight:700;color:#b45309;margin-bottom:8px}' +
+      '.sec{margin:16px 0 8px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:12px;font-weight:800;color:#0f172a}' +
+      '.sec:first-child{margin-top:0;padding-top:0;border-top:0}' +
+      '.sec small{display:block;margin-top:2px;font-size:11px;font-weight:500;color:#64748b;line-height:1.35}' +
+      '.it.l{display:flex;align-items:center;gap:8px;margin:0 0 6px}.it.l span{flex:1;min-width:0;margin:0;text-transform:none;letter-spacing:0;font-size:12px;font-weight:600;color:#334155;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+      '.it.l input,.it.l select{border:1px solid #cbd5e1;border-radius:7px;padding:5px 7px;font-size:12.5px;color:#0f172a;background:#fff}' +
+      '.it.l input[type=number]{width:104px}.it.l input[type=text]{width:150px}.it.l input[type=color]{width:38px;height:28px;padding:1px}' +
+      '.it.l.c input,.it.l.c select{border-color:#10b981;background:#ecfdf5}.it.l[hidden]{display:none}' +
+      '.fondos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}' +
+      '.fondo{position:relative;border:1px solid #cbd5e1;border-radius:8px;overflow:hidden;background:#f1f5f9;aspect-ratio:4/3;cursor:pointer;padding:0}' +
+      '.fondo img{width:100%;height:100%;object-fit:cover;display:block}' +
+      '.fondo b{position:absolute;inset:auto 0 0 0;background:rgba(15,23,42,.72);color:#fff;font-size:10.5px;font-weight:700;padding:3px 0;text-align:center}';
     raiz.appendChild(estilo);
 
     var abrir = document.createElement('button');
     abrir.className = 'abrir'; abrir.type = 'button';
-    abrir.textContent = 'Textos del programa · ' + guion.length;
+    abrir.textContent = 'Programa y estilo · ' + (guion.length + reglas.length + estilos.length + fondos.length);
     var panel = document.createElement('div');
     panel.className = 'panel'; panel.hidden = true;
     var cab = document.createElement('div'); cab.className = 'cab';
-    var tit = document.createElement('b'); tit.textContent = 'Textos del programa';
+    var tit = document.createElement('b'); tit.textContent = 'Programa y estilo de la pieza';
     var exp = document.createElement('p');
-    exp.textContent = 'Lo que la pieza muestra al responder: retroalimentaciones, avisos, resultados. Se guardan al salir de cada campo y se ven en la pieza al recargarla.';
+    exp.textContent = 'Lo que no está a la vista en el documento: los textos que la pieza muestra al responder, sus reglas (umbrales, intentos), sus colores y sus imágenes de fondo. Se guarda al salir de cada campo y se ve al recargar.';
     var fila = document.createElement('div'); fila.className = 'fila';
     var buscar = document.createElement('input'); buscar.type = 'search'; buscar.placeholder = 'Buscar un texto…';
     var aplicar = document.createElement('button'); aplicar.className = 'b p'; aplicar.type = 'button'; aplicar.textContent = 'Aplicar y recargar';
@@ -516,6 +528,74 @@ const EDITOR_BRIDGE = `
       if (row.internal) { internos.appendChild(it); nInternos++; } else lista.appendChild(it);
       campos.push({ row: row, it: it, area: area });
     });
+    function seccion(titulo, nota){
+      var h = document.createElement('div'); h.className = 'sec'; h.textContent = titulo;
+      var n = document.createElement('small'); n.textContent = nota; h.appendChild(n);
+      lista.appendChild(h);
+    }
+    function linea(rotulo, control, row, destino){
+      var it = document.createElement('label'); it.className = 'it l';
+      var rot = document.createElement('span'); rot.textContent = rotulo; rot.title = rotulo;
+      it.appendChild(rot); it.appendChild(control);
+      (destino || lista).appendChild(it);
+      campos.push({ row: { label: rotulo, original: null }, it: it, area: control });
+      return it;
+    }
+    if (guion.length && (reglas.length || estilos.length || fondos.length)) {
+      var primera = document.createElement('div'); primera.className = 'sec'; primera.textContent = 'Textos';
+      lista.insertBefore(primera, lista.firstChild);
+    }
+    // Reglas: los números y los sí/no de los que depende el comportamiento.
+    var reglasVista = reglas.filter(function(r){ return !r.internal; });
+    if (reglasVista.length) {
+      seccion('Reglas y números', 'Umbrales, intentos, puntajes: lo que decide cómo califica y avanza la pieza.');
+      reglasVista.forEach(function(row){
+        var control;
+        if (row.kind === 'boolean') {
+          control = document.createElement('select');
+          [['true', 'Sí'], ['false', 'No']].forEach(function(o){ var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; control.appendChild(op); });
+          control.value = row.value;
+        } else {
+          control = document.createElement('input'); control.type = 'number'; control.min = '0'; control.step = 'any'; control.value = row.value;
+        }
+        var it = linea(row.label, control, row);
+        control.addEventListener('change', function(){ it.classList.add('c'); avisar({ type: 'rule', at: row.at, value: String(control.value) }); });
+      });
+    }
+    // Estilo: las variables que la hoja de la pieza declara.
+    if (estilos.length) {
+      seccion('Colores y medidas', 'Las variables de la hoja de estilo: cambiar una la cambia en toda la pieza.');
+      estilos.forEach(function(row){
+        var control = document.createElement('input');
+        control.type = row.color && /^#[0-9a-fA-F]{6}$/.test(row.value) ? 'color' : 'text';
+        control.value = row.value;
+        var it = linea(row.name.replace(/^--/, ''), control, row);
+        control.addEventListener(control.type === 'color' ? 'input' : 'change', function(){
+          // Se ve al momento si la variable es de la raíz; en todo caso, al recargar.
+          try { document.documentElement.style.setProperty(row.name, control.value); } catch (e) {}
+        });
+        control.addEventListener('change', function(){ it.classList.add('c'); avisar({ type: 'style', at: row.at, value: String(control.value) }); });
+      });
+    }
+    // Fondos: las imágenes que la hoja de estilo pone detrás.
+    if (fondos.length) {
+      seccion('Imágenes de fondo', 'Las fotos que la hoja de estilo pone detrás de las pantallas. Pulsa una para cambiarla.');
+      var rejilla = document.createElement('div'); rejilla.className = 'fondos';
+      fondos.forEach(function(row, n){
+        var boton = document.createElement('button'); boton.type = 'button'; boton.className = 'fondo';
+        if (row.src) { var mini = document.createElement('img'); mini.src = row.src; mini.alt = ''; boton.appendChild(mini); }
+        var pie = document.createElement('b'); pie.textContent = 'Fondo ' + (n + 1) + ' · cambiar'; boton.appendChild(pie);
+        boton.addEventListener('click', function(){ avisar({ type: 'bg', at: row.at }); });
+        rejilla.appendChild(boton);
+      });
+      lista.appendChild(rejilla);
+    }
+    // Lo que es del programa y no de la pieza, aparte y con aviso.
+    reglas.filter(function(r){ return r.internal; }).forEach(function(row){
+      var control = document.createElement('input'); control.type = row.kind === 'boolean' ? 'text' : 'number'; control.value = row.value;
+      var it = linea(row.label, control, row, internos); nInternos++;
+      control.addEventListener('change', function(){ it.classList.add('c'); avisar({ type: 'rule', at: row.at, value: String(control.value) }); });
+    });
     if (nInternos) {
       resumen.textContent = 'Valores del programa · ' + nInternos + ' — cambiarlos puede dejar la pieza sin funcionar';
       lista.appendChild(internos);
@@ -528,7 +608,7 @@ const EDITOR_BRIDGE = `
     aplicar.addEventListener('click', function(){
       // Lo que esté a medio escribir en un campo también cuenta.
       var activo = raiz.activeElement;
-      if (activo && activo.tagName === 'TEXTAREA') activo.dispatchEvent(new Event('change'));
+      if (activo && /^(TEXTAREA|INPUT|SELECT)$/.test(activo.tagName)) activo.dispatchEvent(new Event('change'));
       setTimeout(function(){ avisar({ type: 'reload' }); }, 400);
     });
     buscar.addEventListener('input', function(){
@@ -654,11 +734,26 @@ export function injectMirrorLayer(html: string, layer: MirrorLayer): string {
       original: row.value.trim(),
       value: now.get(row.at) ?? row.value,
     }))
-    if (list.length) guion = `<script>window.__lbGuion = ${jsonInScript(list)};</script>`
+    const of = (op: string) => {
+      const map = new Map<number, string>()
+      for (const patch of patches) if (patch.op === op) map.set(patch.at, (patch as { value?: string; url?: string }).value ?? (patch as { url?: string }).url ?? '')
+      return map
+    }
+    const ruleNow = of('rule'), styleNow = of('style'), bgNow = of('bg')
+    const rules = scriptRules(html).map((row) => ({ ...row, value: ruleNow.get(row.at) ?? row.value }))
+    const styles = styleVars(html).map((row) => ({ ...row, value: styleNow.get(row.at) ?? row.value }))
+    // Las imágenes de fondo viajan con su propia imagen para la miniatura, salvo las muy pesadas.
+    const fondos = styleImages(html).filter((row) => row.image).map((row) => {
+      const url = bgNow.get(row.at) ?? row.url
+      return { at: row.at, src: url.length <= 700_000 ? url : '' }
+    })
+    if (list.length || rules.length || styles.length || fondos.length) {
+      guion = `<script>window.__lbGuion = ${jsonInScript(list)}; window.__lbReglas = ${jsonInScript(rules)}; window.__lbEstilos = ${jsonInScript(styles)}; window.__lbFondos = ${jsonInScript(fondos)};</script>`
+    }
   }
   // Y se reescriben en el propio script, antes de añadir nada: lo que se
   // añade después es de la plataforma y no entra en esa cuenta.
-  html = applyScriptEdits(html, patches)
+  html = applyStyleEdits(applyScriptEdits(html, patches), patches)
   const head = [
     guion,
     `<base href="${escapeHtml(layer.baseHref)}">`,
@@ -692,7 +787,7 @@ export function injectMirrorLayer(html: string, layer: MirrorLayer): string {
  */
 export function injectEditsOnly(html: string, patches: LbPatch[]): string {
   if (!patches.length) return html
-  html = applyScriptEdits(html, patches)
+  html = applyStyleEdits(applyScriptEdits(html, patches), patches)
   const patch = `<style>html.lb-pending{visibility:hidden}</style>${hasKit(patches) ? kitStyle() : ''}${layerScript(patches, false)}`
   if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (match) => `${match}\n${patch}`)
   if (/<html[^>]*>/i.test(html)) return html.replace(/<html[^>]*>/i, (match) => `${match}\n<head>${patch}</head>`)

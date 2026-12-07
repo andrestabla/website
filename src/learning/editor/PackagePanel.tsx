@@ -23,7 +23,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { useDialogs } from '../../cotizador/ui/dialogs'
 import {
   Check, ExternalLink, Image as ImageIcon, Loader2, Plus, RotateCcw, Trash2, Upload, X,
-  History,
+  History, Code2,
 } from 'lucide-react'
 import { packageEditCount, type LbPackage, type LbPatch } from '../lib/final'
 import { LB_BLOCK_SPECS, newId, type LbBlock, type LbBlockType } from '../lib/blocks'
@@ -31,6 +31,7 @@ import type { LbDirectives } from '../lib/directives'
 import { escapeHtml, renderBlock } from '../lib/render-ova'
 import { KIT_MARK } from '../lib/render-ova-kit'
 import { BlockCard, GROUP_LABEL, emptyBlock } from './GuionEditor'
+import { SourceDialog } from './SourceDialog'
 import { learningApi, readAsDataUrl, toBase64 } from '../lib/api'
 import { DeliveriesList } from './Deliveries'
 import { useDeliveries } from '../lib/deliveries'
@@ -55,6 +56,10 @@ type Incoming =
   /** Un texto de los que la pieza guarda dentro de su programa. */
   | { source: 'lb-mirror'; type: 'script'; at: number; value: string }
   | { source: 'lb-mirror'; type: 'reload' }
+  /** Una regla del programa o una variable de estilo. */
+  | { source: 'lb-mirror'; type: 'rule' | 'style'; at: number; value: string }
+  /** Se quiere cambiar la imagen de fondo número `at` de la hoja de estilo. */
+  | { source: 'lb-mirror'; type: 'bg'; at: number }
   | { source: 'lb-mirror'; type: 'native-add'; kind: string; order: string }
   | { source: 'lb-mirror'; type: 'text'; at: number; value: string }
   | { source: 'lb-mirror'; type: 'image'; at: number; src: string; alt: string }
@@ -84,7 +89,7 @@ function porSeccion(patches: LbPatch[], secciones: Seccion[]): number[] {
   }
   for (const row of patches) {
     // Las propiedades no cuelgan de una sección del documento.
-    if (row.op === 'prop' || row.op === 'add' || row.op === 'script') continue
+    if (row.op === 'prop' || row.op === 'add' || row.op === 'script' || row.op === 'rule' || row.op === 'style' || row.op === 'bg') continue
     const starts = row.op === 'text' ? inicios.text : row.op === 'image' ? inicios.image : inicios.block
     let cual = 0
     for (let s = 0; s < starts.length; s += 1) {
@@ -171,6 +176,7 @@ export function PackagePanel({
   /** Lo que el marco acaba de señalar y espera respuesta. */
   const [asking, setAsking] = useState<
     | { kind: 'image'; at: number; src: string; alt: string }
+    | { kind: 'bg'; at: number }
     | { kind: 'add'; at: number; where: 'before' | 'after' }
     | { kind: 'kit'; id: string; block: LbBlock }
     | null
@@ -179,6 +185,8 @@ export function PackagePanel({
   const [newVersion, setNewVersion] = useState(false)
   const { deliveries, live, reload: loadDeliveries } = useDeliveries(resourceId)
 
+  /** El editor del código de la pieza, abierto o no. */
+  const [coding, setCoding] = useState(false)
   const frame = useRef<HTMLIFrameElement>(null)
   const [frameKey, setFrameKey] = useState(0)
   const reload = () => setFrameKey((value) => value + 1)
@@ -288,6 +296,13 @@ export function PackagePanel({
           return
         case 'reload':
           reload()
+          return
+        case 'rule':
+        case 'style':
+          patch({ op: data.type, at: data.at, value: data.value })
+          return
+        case 'bg':
+          setAsking({ kind: 'bg', at: data.at })
           return
         case 'kit-edit':
           try { setAsking({ kind: 'kit', id: data.id, block: JSON.parse(data.src) as LbBlock }) } catch { /* sin fuente no hay qué editar */ }
@@ -547,6 +562,13 @@ export function PackagePanel({
               <RotateCcw size={12} /> Deshacer esta página ({pagePatches.length})
             </button>
           )}
+          <button
+            onClick={() => setCoding(true)}
+            title="Editar el HTML, el CSS y el JavaScript de la pieza"
+            className="inline-flex items-center gap-1 font-semibold text-lb-accent-600 hover:underline"
+          >
+            <Code2 size={12} /> Código
+          </button>
           <a
             href={`${previewBase}&path=${encodeURIComponent(page)}`}
             target="_blank"
@@ -594,6 +616,27 @@ export function PackagePanel({
               setAsking(null)
               reload()
             }}
+          />
+        )}
+        {asking?.kind === 'bg' && (
+          <ImageDialog
+            resourceId={resourceId}
+            current={{ src: '', alt: '' }}
+            onClose={() => setAsking(null)}
+            onPick={(url) => {
+              patch({ op: 'bg', at: asking.at, url })
+              setAsking(null)
+              reload()
+            }}
+          />
+        )}
+        {coding && (
+          <SourceDialog
+            resourceId={resourceId}
+            initialPath={page}
+            patchCount={pagePatches.length}
+            onClose={() => setCoding(false)}
+            onSaved={reload}
           />
         )}
         {asking?.kind === 'kit' && directives && (
