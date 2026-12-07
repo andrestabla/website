@@ -288,6 +288,27 @@ function findAll(html: string): Scan {
   return { strings: all, rules }
 }
 
+/**
+ * Cuántos scripts incrustados tiene la página y cuántos no se dejaron leer con
+ * seguridad. De los que no, no se ofrece ningún texto ni regla: quedan para
+ * el editor de código.
+ */
+export function scriptHealth(html: string): { scripts: number; unreadable: number; external: number } {
+  let scripts = 0, unreadable = 0, external = 0
+  for (const match of html.matchAll(SCRIPT)) {
+    const attrs = match[1] || ''
+    if (/\bdata-lb-own\b/.test(attrs)) continue
+    if (/\bsrc\s*=/.test(attrs)) { external += 1; continue }
+    const type = /\btype\s*=\s*["']?([^"'\s>]+)/i.exec(attrs)?.[1]?.toLowerCase() || ''
+    const json = /json/.test(type)
+    if (type && !json && !/javascript|ecmascript|module/.test(type)) continue
+    if (!match[2].trim()) continue
+    scripts += 1
+    if (!scan(match[2], 0, json)) unreadable += 1
+  }
+  return { scripts, unreadable, external }
+}
+
 export function scriptStrings(html: string): ScriptString[] {
   return findAll(html).strings.map(({ at, value, label, internal }) => ({ at, value, label, internal }))
 }

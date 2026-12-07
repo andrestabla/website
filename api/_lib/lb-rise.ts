@@ -84,6 +84,44 @@ function htmlHolder(lesson: any): { holder: any; index: number } | null {
 }
 
 /**
+ * Las lecciones cuyo documento HTML se puede abrir como código: las que son
+ * un bloque HTML y nada más. Las hechas con bloques de Rise no tienen código
+ * que editar; se trabajan con sus propios mandos.
+ */
+export function riseCodeLessons(data: RiseData): Array<{ id: string; title: string; bytes: number }> {
+  return (data.course?.lessons || [])
+    .filter((lesson: any) => !isNativeLesson(lesson) && htmlHolder(lesson))
+    .map((lesson: any) => ({
+      id: String(lesson.id || ''),
+      title: String(lesson.title || 'Lección sin título'),
+      bytes: Buffer.byteLength(htmlHolder(lesson)!.holder.srcdoc, 'utf8'),
+    }))
+    .filter((lesson: { id: string }) => lesson.id)
+}
+
+/** El HTML de una lección, tal como está guardado; null si no es de las que se abren como código. */
+export function riseLessonSource(data: RiseData, lessonId: string): string | null {
+  const lesson = (data.course?.lessons || []).find((row: any) => String(row?.id || '') === lessonId)
+  if (!lesson || isNativeLesson(lesson)) return null
+  return htmlHolder(lesson)?.holder?.srcdoc ?? null
+}
+
+/** Los datos del curso con el HTML de esa lección cambiado; el original no se toca. */
+export function riseWithLessonSource(data: RiseData, lessonId: string, html: string): RiseData {
+  const lessons = (data.course?.lessons || []).map((lesson: any) => {
+    if (String(lesson?.id || '') !== lessonId) return lesson
+    const found = htmlHolder(lesson)
+    if (!found) return lesson
+    const items = lesson.items.map((block: any) => {
+      if (block?.type !== 'html') return block
+      return { ...block, items: (block.items || []).map((row: any) => (row === found.holder ? { ...row, srcdoc: html } : row)) }
+    })
+    return { ...lesson, items }
+  })
+  return { ...data, course: { ...data.course, lessons } }
+}
+
+/**
  * El documento que se abre para retocar una lección: el suyo, si la lección es
  * un bloque HTML; o la página de trabajo con sus textos, si está hecha con los
  * bloques del propio Rise (lb-rise-native.ts). null si la lección no existe.

@@ -30,6 +30,7 @@ import { denied, guard, requireModule } from '../_lib/lb-auth.js'
 import { canEditStage } from '../../src/learning/lib/roles.js'
 import { MAX_SOURCE_BYTES, collapseInline, expandInline, isEditableSource, sourceEditsOf, sourceHash, type SourceEdit } from '../_lib/lb-source.js'
 import { contentTypeFor } from '../_lib/lb-mirror-html.js'
+import { RISE_DATA_PATH, encodeRise, isRiseLessonPath, parseRise, riseCodeLessons, riseLessonId, riseLessonPath, riseLessonSource, riseWithLessonSource } from '../_lib/lb-rise.js'
 import { liveVersion } from '../_lib/lb-delivery.js'
 import { safePath } from '../../src/learning/lib/final.js'
 import { LbZipError, ingestMedia, ingestPackage } from '../_lib/lb-import.js'
@@ -84,23 +85,34 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const keyOf = (path: string) => `${pkgPrefix(folder, version)}/${path}`
       const history = sourceEditsOf(resource.importMeta)
 
+      // En un Rise las lecciones no son archivos: su HTML vive dentro de los
+      // datos del curso. Se abren y se guardan como si lo fueran, y lo que se
+      // reescribe por debajo es ese archivo de datos.
+      const riseRow = await lbFiles().findUnique({ where: { resourceId_version_path: { resourceId: resource.id, version, path: RISE_DATA_PATH } } })
+      const readRise = async () => (riseRow ? parseRise((await bucket.get(keyOf(RISE_DATA_PATH))).toString('utf8')) : null)
+
       if (op === 'source-list') {
         const rows = await lbFiles().findMany({ where: { resourceId: resource.id, version }, select: { path: true, bytes: true }, orderBy: { path: 'asc' } })
+        const rise = await readRise()
+        const lessons = rise ? riseCodeLessons(rise).map((lesson) => ({ path: riseLessonPath(lesson.id), label: `Lección · ${lesson.title}`, bytes: lesson.bytes })) : []
         return res.status(200).json({
           ok: true,
           version,
-          files: rows.filter((row: any) => isEditableSource(row.path)).map((row: any) => ({
-            path: row.path,
-            bytes: row.bytes,
-            edits: history.filter((edit) => edit.path === row.path).length,
-          })),
+          files: [
+            ...lessons,
+            ...rows.filter((row: any) => isEditableSource(row.path)).map((row: any) => ({ path: row.path, label: row.path, bytes: row.bytes })),
+          ].map((row) => ({ ...row, edits: history.filter((edit) => edit.path === row.path).length })),
         })
       }
 
       const path = safePath(body.path)
-      const file = path ? await lbFiles().findUnique({ where: { resourceId_version_path: { resourceId: resource.id, version, path } } }) : null
-      if (!file || !isEditableSource(path)) return res.status(404).json({ ok: false, error: 'Ese archivo no es código editable de esta pieza' })
-      const raw = await bucket.get(keyOf(path))
+      const lessonId = isRiseLessonPath(path) ? riseLessonId(path) : ''
+      const file = lessonId ? riseRow : path ? await lbFiles().findUnique({ where: { resourceId_version_path: { resourceId: resource.id, version, path } } }) : null
+      const lessonHtml = lessonId ? riseLessonSource((await readRise())!, lessonId) : null
+      if (!file || (lessonId ? lessonHtml === null : !isEditableSource(path))) {
+        return res.status(404).json({ ok: false, error: 'Ese archivo no es código editable de esta pieza' })
+      }
+      const raw = lessonId ? Buffer.from(lessonHtml!, 'utf8') : await bucket.get(keyOf(path))
 
       if (op === 'source-get') {
         const { text, inline } = collapseInline(raw.toString('utf8'))
@@ -115,6 +127,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         await lbResources().update({ where: { id: resource.id }, data: { importMeta: { ...meta, sourceEdits: edits } as any } })
       }
       const store = async (data: Buffer) => {
+        if (lessonId) {
+          // Se vuelve a leer el curso al guardar: otra lección pudo cambiar entretanto.
+          const rise = await readRise()
+          if (!rise) throw new Error('Los datos del curso ya no se pueden leer')
+          const packed = Buffer.from(encodeRise(riseWithLessonSource(rise, lessonId, data.toString('utf8'))), 'utf8')
+          await bucket.put(keyOf(RISE_DATA_PATH), packed, contentTypeFor(RISE_DATA_PATH))
+          await lbFiles().update({ where: { id: file.id }, data: { bytes: packed.length } })
+          return
+        }
         await bucket.put(keyOf(path), data, contentTypeFor(path))
         await lbFiles().update({ where: { id: file.id }, data: { bytes: data.length } })
       }
@@ -135,7 +156,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (next.equals(raw)) return res.status(200).json({ ok: true, path, unchanged: true, hash: sourceHash(raw), edits: history.filter((edit) => edit.path === path).length })
 
         // Copia del anterior, para deshacer; se guardan los quince últimos guardados de la pieza.
-        const backup = `${folder}/.codigo/${Date.now()}/${path}`
+        const backup = `${folder}/.codigo/${Date.now()}/${path.replace(/^~/, '')}`
         await bucket.put(backup, raw, 'application/octet-stream')
         const edits = [...history, { path, key: backup, at: new Date().toISOString(), by: check.session.userId, bytes: raw.length }]
         const dropped = edits.splice(0, Math.max(0, edits.length - 15))

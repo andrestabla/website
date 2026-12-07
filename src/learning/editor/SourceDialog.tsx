@@ -15,7 +15,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Code2, Loader2, RotateCcw, Save, X } from 'lucide-react'
 import { learningApi } from '../lib/api'
 
-type FileRow = { path: string; bytes: number; edits: number }
+type FileRow = { path: string; label: string; bytes: number; edits: number }
 
 export function SourceDialog({ resourceId, initialPath, patchCount, onClose, onSaved }: {
   resourceId: string
@@ -104,10 +104,10 @@ export function SourceDialog({ resourceId, initialPath, patchCount, onClose, onS
             onChange={(event) => change(event.target.value)}
             disabled={!!busy || files.length < 2}
             aria-label="Archivo"
-            className="max-w-[18rem] rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono text-lb-xs"
+            className="max-w-[22rem] rounded-lg border border-slate-300 px-2.5 py-1.5 text-lb-xs"
           >
             {files.map((row) => (
-              <option key={row.path} value={row.path}>{row.path}{row.edits ? ` · ${row.edits} guardado${row.edits === 1 ? '' : 's'}` : ''}</option>
+              <option key={row.path} value={row.path}>{row.label || row.path}{row.edits ? ` · ${row.edits} guardado${row.edits === 1 ? '' : 's'}` : ''}</option>
             ))}
           </select>
           <button onClick={close} className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100" aria-label="Cerrar"><X size={16} /></button>

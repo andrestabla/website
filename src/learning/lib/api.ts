@@ -545,7 +545,7 @@ export const learningApi = {
    * llega como marcas cortas y vuelve a su sitio al guardar.
    */
   source: {
-    list: (resourceId: string): Promise<{ version: number; files: Array<{ path: string; bytes: number; edits: number }> }> =>
+    list: (resourceId: string): Promise<{ version: number; files: Array<{ path: string; label: string; bytes: number; edits: number }> }> =>
       post('/api/learning/import', { op: 'source-list', resourceId }),
     get: (resourceId: string, path: string): Promise<{ path: string; text: string; hash: string; inline: number; bytes: number; edits: number }> =>
       post('/api/learning/import', { op: 'source-get', resourceId, path }),
