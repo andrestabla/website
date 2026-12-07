@@ -96,5 +96,5 @@ export async function inlineContentScripts(
  * retoque los toca: una pieza sin retoques de programa se sirve tal cual es.
  */
 export function needsContentScripts(patches: Array<{ op: string }>): boolean {
-  return patches.some((patch) => patch.op === 'script' || patch.op === 'rule')
+  return patches.some((patch) => patch.op === 'script' || patch.op === 'rule' || patch.op === 'list')
 }

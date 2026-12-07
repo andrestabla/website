@@ -81,8 +81,20 @@ export type LbPatch =
    * (atributos `data-…`): cuál opción es la correcta, a qué categoría va una ficha.
    */
   | { op: 'attr'; at: number; value: string }
+  /**
+   * Rehacer la lista número `at` de los datos del programa: qué elementos
+   * quedan y en qué orden. Así se añaden, se quitan y se mueven ítems.
+   */
+  | { op: 'list'; at: number; items: LbListItem[] }
 
-export const LB_PATCH_OPS = ['text', 'image', 'insert', 'remove', 'prop', 'add', 'script', 'rule', 'style', 'bg', 'attr'] as const
+/**
+ * Un elemento de una lista rehecha: un número es el elemento original de esa
+ * posición; un objeto es una copia nueva del elemento `from`, con los textos y
+ * los valores que cambia respecto de él (por su orden dentro del elemento).
+ */
+export type LbListItem = number | { from: number; texts?: Record<string, string>; rules?: Record<string, string> }
+
+export const LB_PATCH_OPS = ['text', 'image', 'insert', 'remove', 'prop', 'add', 'script', 'rule', 'style', 'bg', 'attr', 'list'] as const
 
 /**
  * Lo que hace falta para servir un paquete: por dónde se entra, qué páginas
@@ -181,6 +193,31 @@ function sanitizePatch(value: unknown): LbPatch | null {
       const value = str(raw.value, 80).trim()
       // Un valor de CSS a secas: nada que pueda cerrar la regla o abrir otra.
       return /^[#\w\s.,%()'"\/-]{1,80}$/.test(value) ? { op: 'style', at, value } : null
+    }
+    case 'list': {
+      if (!Array.isArray(raw.items) || raw.items.length > 200) return null
+      const items: LbListItem[] = []
+      const index = (value: unknown) => (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < 2000 ? value : null)
+      const record = (value: unknown, max: number, valid: (text: string) => boolean) => {
+        const out: Record<string, string> = {}
+        if (!value || typeof value !== 'object') return out
+        for (const [key, text] of Object.entries(value as Record<string, unknown>).slice(0, 400)) {
+          if (/^\d{1,4}$/.test(key) && typeof text === 'string' && text.length <= max && valid(text)) out[key] = text
+        }
+        return out
+      }
+      for (const item of raw.items as unknown[]) {
+        if (typeof item === 'number') { const at = index(item); if (at === null) return null; items.push(at); continue }
+        if (!item || typeof item !== 'object') return null
+        const from = index((item as { from?: unknown }).from)
+        if (from === null) return null
+        items.push({
+          from,
+          texts: record((item as { texts?: unknown }).texts, 8000, () => true),
+          rules: record((item as { rules?: unknown }).rules, 20, (text) => /^(\d{1,9}(\.\d{1,6})?|true|false)$/.test(text)),
+        })
+      }
+      return { op: 'list', at, items }
     }
     case 'attr': {
       const value = str(raw.value, 60).trim()

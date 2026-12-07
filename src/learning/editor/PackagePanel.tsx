@@ -25,7 +25,7 @@ import {
   Check, ExternalLink, Image as ImageIcon, Loader2, Plus, RotateCcw, Trash2, Upload, X,
   History, Code2,
 } from 'lucide-react'
-import { packageEditCount, type LbPackage, type LbPatch } from '../lib/final'
+import { packageEditCount, type LbListItem, type LbPackage, type LbPatch } from '../lib/final'
 import { LB_BLOCK_SPECS, newId, type LbBlock, type LbBlockType } from '../lib/blocks'
 import type { LbDirectives } from '../lib/directives'
 import { escapeHtml, renderBlock } from '../lib/render-ova'
@@ -60,6 +60,8 @@ type Incoming =
   | { source: 'lb-mirror'; type: 'rule' | 'style' | 'attr'; at: number; value: string }
   /** Se quiere cambiar la imagen de fondo número `at` de la hoja de estilo. */
   | { source: 'lb-mirror'; type: 'bg'; at: number }
+  /** Una lista de los datos de la pieza, rehecha: ítems añadidos, quitados o movidos. */
+  | { source: 'lb-mirror'; type: 'list'; at: number; items: LbListItem[] }
   | { source: 'lb-mirror'; type: 'native-add'; kind: string; order: string }
   | { source: 'lb-mirror'; type: 'text'; at: number; value: string }
   | { source: 'lb-mirror'; type: 'image'; at: number; src: string; alt: string }
@@ -89,7 +91,7 @@ function porSeccion(patches: LbPatch[], secciones: Seccion[]): number[] {
   }
   for (const row of patches) {
     // Las propiedades no cuelgan de una sección del documento.
-    if (row.op === 'prop' || row.op === 'add' || row.op === 'script' || row.op === 'rule' || row.op === 'style' || row.op === 'bg' || row.op === 'attr') continue
+    if (row.op === 'prop' || row.op === 'add' || row.op === 'script' || row.op === 'rule' || row.op === 'style' || row.op === 'bg' || row.op === 'attr' || row.op === 'list') continue
     const starts = row.op === 'text' ? inicios.text : row.op === 'image' ? inicios.image : inicios.block
     let cual = 0
     for (let s = 0; s < starts.length; s += 1) {
@@ -301,6 +303,9 @@ export function PackagePanel({
         case 'style':
         case 'attr':
           patch({ op: data.type, at: data.at, value: data.value })
+          return
+        case 'list':
+          patch({ op: 'list', at: data.at, items: data.items })
           return
         case 'bg':
           setAsking({ kind: 'bg', at: data.at })

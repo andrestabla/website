@@ -22,7 +22,7 @@
  * deja leer con seguridad (termina a media cadena, por ejemplo), no se ofrece
  * ninguna de sus cadenas.
  */
-import type { LbPatch } from '../../src/learning/lib/final.js'
+import type { LbListItem, LbPatch } from '../../src/learning/lib/final.js'
 
 export type ScriptString = {
   /** Posición en la numeración de la página. */
@@ -73,7 +73,24 @@ export type ScriptRule = {
 }
 type FoundRule = Omit<ScriptRule, 'pos'> & { start: number; end: number }
 
-type Scan = { strings: Found[]; rules: FoundRule[] }
+/**
+ * Una lista de los datos del programa —las partes, los ítems de una parte,
+ * las opciones de una pregunta—. Se numeran como los textos, y con su número
+ * un retoque `list` dice qué elementos quedan, en qué orden, y cuáles son
+ * copias nuevas: así se añaden y se quitan ítems sin tocar el código.
+ */
+export type ScriptList = {
+  at: number
+  /** Dónde está dentro de los datos: `['PARTES', 0, 'items']`. */
+  path: Array<string | number>
+  /** Dónde abre y cierra en la página, y dónde está cada elemento. */
+  open: number
+  close: number
+  elems: Array<[number, number]>
+  file?: string
+}
+
+type Scan = { strings: Found[]; rules: FoundRule[]; lists: ScriptList[] }
 
 const SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi
 /** Un script traído de un archivo aparte; ver `lb-inline-scripts`. */
@@ -135,6 +152,7 @@ function classify(value: string): 'text' | 'internal' | 'no' {
 function scan(code: string, base: number, json: boolean): Scan | null {
   const found: Found[] = []
   const rules: FoundRule[] = []
+  const lists: ScriptList[] = []
   const stack: string[] = []
   /** El tercero hacia atrás, para reconocer «const NOMBRE = 10». */
   let prev3 = ''
@@ -150,7 +168,11 @@ function scan(code: string, base: number, json: boolean): Scan | null {
   // lista o un objeto declarado con nombre («const PARTES = [») y todo lo que
   // cuelga de él. Lo que no es dato —el cuerpo de una función, los argumentos
   // de una llamada— corta la cadena.
-  type Frame = { data: boolean; root: boolean; array: boolean; label: string | number | null; i: number }
+  type Frame = {
+  data: boolean; root: boolean; array: boolean; label: string | number | null; i: number
+  /** Para las listas: dónde abre, dónde empieza el elemento en curso, dónde acabó lo último leído. */
+  open: number; cur: number; last: number; elems: Array<[number, number]>
+}
   const frames: Frame[] = []
   /** El camino hasta el valor que se está leyendo, o null si no cuelga de un dato con nombre. */
   const pathHere = (): Array<string | number> | null => {
@@ -171,12 +193,42 @@ function scan(code: string, base: number, json: boolean): Scan | null {
   let i = 0
   const n = code.length
 
+  // Dónde empieza y acaba cada elemento de una lista de datos. Cada vuelta del
+  // bucle que no es espacio ni comentario lee una pieza entera del código; al
+  // empezar la siguiente se sabe dónde acabó.
+  let wasToken = false
+  let tokenFrame: Frame | null = null
+  const tokenEnd = (end: number) => {
+    const frame = tokenFrame ?? frames[frames.length - 1]
+    if (frame?.array) frame.last = end
+  }
+  const tokenStart = (at: number, ch: string) => {
+    const top = frames[frames.length - 1]
+    wasToken = true
+    // Lo que cierra pertenece a quien queda debajo; se resuelve al acabar.
+    tokenFrame = ch === ')' || ch === ']' || ch === '}' ? null : top ?? null
+    if (!top?.array || !top.data) return
+    if (ch === ',' || ch === ']') {
+      if (top.cur >= 0) top.elems.push([base + top.cur, base + top.last])
+      top.cur = -1
+      if (ch === ']') {
+        let from = frames.length - 1
+        while (from >= 0 && !frames[from].root) from -= 1
+        if (from >= 0 && top.elems.length) {
+          lists.push({ at: 0, path: frames.slice(from).map((frame) => frame.label as string | number), open: base + top.open, close: base + at, elems: top.elems })
+        }
+      }
+    } else if (top.cur < 0) top.cur = at
+  }
+
   while (i < n) {
+    if (wasToken) { tokenEnd(i); wasToken = false }
     const ch = code[i]
     if (/\s/.test(ch)) { i += 1; continue }
     if (ch === '/' && code[i + 1] === '/') { const end = code.indexOf('\n', i); i = end < 0 ? n : end; continue }
     if (ch === '/' && code[i + 1] === '*') { const end = code.indexOf('*/', i + 2); if (end < 0) return null; i = end + 2; continue }
     if (ch === '<' && code.startsWith('<!--', i)) { const end = code.indexOf('\n', i); i = end < 0 ? n : end; continue }
+    tokenStart(i, ch)
 
     if (ch === '"' || ch === "'") {
       let j = i + 1
@@ -300,7 +352,7 @@ function scan(code: string, base: number, json: boolean): Scan | null {
     if (ch === '(' || ch === '[' || ch === '{') {
       stack.push(ch)
       const top = frames[frames.length - 1]
-      const frame: Frame = { data: false, root: false, array: ch === '[', label: null, i: 0 }
+      const frame: Frame = { data: false, root: false, array: ch === '[', label: null, i: 0, open: i, cur: -1, last: i, elems: [] }
       if (ch !== '(') {
         // «window.OVA = {…}» o, fuera de toda función, «DATOS = […]»: también son los datos de la pieza.
         const assigned = prev === '=' && fullWord.split('.').pop() === prev2 &&
@@ -322,13 +374,15 @@ function scan(code: string, base: number, json: boolean): Scan | null {
     push(code.slice(i, j))
     i = j
   }
-  return { strings: found, rules }
+  if (wasToken) tokenEnd(n)
+  return { strings: found, rules, lists }
 }
 
 /** Todas las cadenas de texto y las reglas de los scripts incrustados de una página, en orden. */
 function findAll(html: string): Scan {
   const all: Found[] = []
   const rules: FoundRule[] = []
+  const lists: ScriptList[] = []
   // Primero los scripts que la página ya traía y después los que se trajeron
   // de archivos aparte (`data-lb-src`): así la numeración de los primeros es
   // la misma con o sin los segundos, y un retoque guardado no cambia de sitio.
@@ -347,13 +401,14 @@ function findAll(html: string): Scan {
     const found = scan(code, base, json)
     if (found) {
       const file = /\bdata-lb-src\s*=\s*"([^"]*)"/.exec(attrs)?.[1]
-      if (file) { for (const row of found.strings) row.file = file; for (const row of found.rules) row.file = file }
-      all.push(...found.strings); rules.push(...found.rules)
+      if (file) { for (const row of [...found.strings, ...found.rules, ...found.lists]) row.file = file }
+      all.push(...found.strings); rules.push(...found.rules); lists.push(...found.lists)
     }
   }
   all.forEach((row, index) => { row.at = index })
   rules.forEach((row, index) => { row.at = index })
-  return { strings: all, rules }
+  lists.forEach((row, index) => { row.at = index })
+  return { strings: all, rules, lists }
 }
 
 /**
@@ -388,30 +443,93 @@ export function scriptStrings(html: string): ScriptString[] {
 export function applyScriptEdits(html: string, patches: LbPatch[]): string {
   const texts = new Map<number, string>()
   const rules = new Map<number, string>()
+  const lists = new Map<number, LbListItem[]>()
   for (const patch of patches) {
     if (patch.op === 'script') texts.set(patch.at, patch.value)
     if (patch.op === 'rule') rules.set(patch.at, patch.value)
+    if (patch.op === 'list') lists.set(patch.at, patch.items)
   }
-  if (!texts.size && !rules.size) return html
+  if (!texts.size && !rules.size && !lists.size) return html
   const found = findAll(html)
-  // Textos y reglas juntos, de atrás hacia delante: así cada posición sigue
-  // siendo la del original mientras se reescribe.
-  const edits: Array<{ start: number; end: number; text: string }> = []
+  // Una regla solo admite lo que es: un número por un número, un sí/no por un sí/no.
+  const validRule = (row: FoundRule, value: string) =>
+    row.kind === 'number' ? /^\d{1,9}(\.\d{1,6})?$/.test(value) : value === 'true' || value === 'false'
+
+  type Edit = { start: number; end: number; text?: string; list?: ScriptList; items?: LbListItem[] }
+  const edits: Edit[] = []
   for (const row of found.strings) {
     const value = texts.get(row.at)
     if (value !== undefined && value !== row.value) edits.push({ start: row.start, end: row.end, text: escapeFor(value, row.quote, row.json) })
   }
   for (const row of found.rules) {
     const value = rules.get(row.at)
-    if (value === undefined || value === row.value) continue
-    // Una regla solo admite lo que es: un número por un número, un sí/no por un sí/no.
-    const valid = row.kind === 'number' ? /^\d{1,9}(\.\d{1,6})?$/.test(value) : value === 'true' || value === 'false'
-    if (valid) edits.push({ start: row.start, end: row.end, text: value })
+    if (value !== undefined && value !== row.value && validRule(row, value)) edits.push({ start: row.start, end: row.end, text: value })
   }
-  edits.sort((a, b) => b.start - a.start)
-  let out = html
-  for (const edit of edits) out = out.slice(0, edit.start) + edit.text + out.slice(edit.end)
-  return out
+  for (const row of found.lists) {
+    const items = lists.get(row.at)
+    if (!items) continue
+    const from = (item: LbListItem) => (typeof item === 'number' ? item : item.from)
+    // Un elemento que la lista no tiene deja el retoque sin efecto: la pieza cambió por debajo.
+    if (items.some((item) => from(item) >= row.elems.length)) continue
+    if (items.length === row.elems.length && items.every((item, index) => item === index)) continue
+    edits.push({ start: row.open + 1, end: row.close, list: row, items })
+  }
+  if (!edits.length) return html
+  // Los cambios se anidan —un texto dentro de un ítem, un ítem dentro de una
+  // parte que también se reordena—, así que cada tramo se escribe con lo que
+  // lleva dentro ya resuelto.
+  edits.sort((a, b) => a.start - b.start || b.end - a.end)
+
+  const render = (from: number, to: number): string => {
+    let out = ''
+    let pos = from
+    for (const edit of edits) {
+      if (edit.start < pos || edit.start < from || edit.end > to) continue
+      // El propio tramo no es un cambio dentro de sí mismo.
+      if (edit.list && edit.start === from && edit.end === to) continue
+      out += html.slice(pos, edit.start) + (edit.list ? renderList(edit.list, edit.items || []) : edit.text || '')
+      pos = edit.end
+    }
+    return out + html.slice(pos, to)
+  }
+
+  /** Una copia nueva de un elemento: el original tal cual, con los textos y valores que la copia cambia. */
+  const renderCopy = (range: [number, number], item: Exclude<LbListItem, number>): string => {
+    const own: Array<{ start: number; end: number; text: string }> = []
+    const inside = <T extends { start: number; end: number }>(rows: T[]) => rows.filter((row) => row.start >= range[0] && row.end <= range[1]).sort((a, b) => a.start - b.start)
+    inside(found.strings).forEach((row, index) => {
+      const value = item.texts?.[String(index)]
+      if (value !== undefined && value !== row.value) own.push({ start: row.start, end: row.end, text: escapeFor(value, row.quote, row.json) })
+    })
+    inside(found.rules).forEach((row, index) => {
+      const value = item.rules?.[String(index)]
+      if (value !== undefined && value !== row.value && validRule(row, value)) own.push({ start: row.start, end: row.end, text: value })
+    })
+    own.sort((a, b) => b.start - a.start)
+    let out = html.slice(range[0], range[1])
+    for (const edit of own) out = out.slice(0, edit.start - range[0]) + edit.text + out.slice(edit.end - range[0])
+    return out
+  }
+
+  const renderList = (list: ScriptList, items: LbListItem[]): string => {
+    // Vacía del todo: ni la coma final, que dejaría un hueco.
+    if (!items.length) return ''
+    const first = list.elems[0]
+    const last = list.elems[list.elems.length - 1]
+    const lead = html.slice(list.open + 1, first[0])
+    // Entre elementos, lo mismo que la pieza ya usa: su coma, su salto y su sangría.
+    const gap = list.elems.length > 1 ? html.slice(first[1], list.elems[1][0]) : `,${/\n/.test(lead) ? lead.slice(lead.lastIndexOf('\n')) : ' '}`
+    const tail = html.slice(last[1], list.close)
+    const parts = items.map((item) => (typeof item === 'number' ? render(list.elems[item][0], list.elems[item][1]) : renderCopy(list.elems[item.from], item)))
+    return lead + parts.join(gap) + tail
+  }
+
+  return render(0, html.length)
+}
+
+/** Las listas de los datos del programa, en orden. */
+export function scriptLists(html: string): ScriptList[] {
+  return findAll(html).lists
 }
 
 export function scriptRules(html: string): ScriptRule[] {

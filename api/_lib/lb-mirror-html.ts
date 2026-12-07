@@ -25,7 +25,7 @@
 import { blocksCss, escapeHtml, widgetsScript } from '../../src/learning/lib/render-ova.js'
 import { KIT_MARK, kitHostCss } from '../../src/learning/lib/render-ova-kit.js'
 import type { LbPatch } from '../../src/learning/lib/final.js'
-import { applyAttrEdits, applyScriptEdits, applyStyleEdits, pageAttrs, scriptRules, scriptStrings, styleImages, styleVars } from './lb-script-text.js'
+import { applyAttrEdits, applyScriptEdits, applyStyleEdits, pageAttrs, scriptLists, scriptRules, scriptStrings, styleImages, styleVars } from './lb-script-text.js'
 
 /**
  * JSON seguro dentro de un <script>: un texto retocado que contenga
@@ -454,7 +454,7 @@ const EDITOR_BRIDGE = `
   // dentro de una raíz propia para que ni sus estilos ni sus textos se mezclen
   // con los de la pieza (ni entren en sus cuentas).
   var guion = window.__lbGuion || [], reglas = window.__lbReglas || [], estilos = window.__lbEstilos || [];
-  var fondos = window.__lbFondos || [], atributos = window.__lbAtributos || [];
+  var fondos = window.__lbFondos || [], atributos = window.__lbAtributos || [], listas = window.__lbListas || [];
 
   // Los datos que la página lleva en sus elementos se reconocen en orden, por
   // su nombre: así un atributo que el propio programa añadió no descuadra nada.
@@ -530,7 +530,15 @@ const EDITOR_BRIDGE = `
       '.fondo{position:relative;border:1px solid #cbd5e1;border-radius:8px;overflow:hidden;background:#f1f5f9;aspect-ratio:4/3;cursor:pointer;padding:0}' +
       '.fondo img{width:100%;height:100%;object-fit:cover;display:block}' +
       '.fondo b{position:absolute;inset:auto 0 0 0;background:rgba(15,23,42,.72);color:#fff;font-size:10.5px;font-weight:700;padding:3px 0;text-align:center}' +
+      '.mandos{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}' +
+      'button.mini{border:1px solid #cbd5e1;background:#fff;border-radius:7px;padding:4px 9px;font-size:11.5px;font-weight:700;color:#475569;cursor:pointer;flex:none}' +
+      'button.mini:hover{border-color:#94a3b8;background:#f1f5f9}button.mini.ojo{border-color:#e11d48;background:#fff1f2;color:#be123c}' +
+      '.f.h button.mini{padding:4px 8px}' +
+      'button.mas{display:block;width:100%;margin:8px 0 2px;border:1px dashed #a5b4fc;background:#eef2ff;border-radius:9px;padding:8px 10px;font-size:12.5px;font-weight:700;color:#4338ca;cursor:pointer}' +
+      'button.mas:hover{background:#e0e7ff}' +
       '.aviso{margin:0 0 10px;padding:9px 11px;border-radius:8px;background:#fffbeb;color:#92400e;font-size:12px;line-height:1.4}' +
+      '.nota{margin:8px 0 2px;font-size:11.5px;line-height:1.4;color:#64748b}' +
+      '.aviso.rojo{background:#fff1f2;color:#9f1239;border:1px solid #fecdd3}' +
       '.vacio{padding:26px 8px;text-align:center;font-size:12.5px;color:#64748b}';
     raiz.appendChild(estilo);
 
@@ -563,11 +571,112 @@ const EDITOR_BRIDGE = `
     }
 
     // ── El árbol de los datos del programa ──
-    function nodo(clave){ return { clave: clave, campos: [], hijos: {}, orden: [], pos: 1e15 }; }
+    function nodo(clave){ return { clave: clave, campos: [], hijos: {}, orden: [], pos: 1e15, orig: null, enCopia: false, posOrig: 0 }; }
     var arbol = nodo(''), ajustes = [], condiciones = [], sueltos = [], avanzados = [], delMotor = {}, motores = [];
-    var entradas = guion.map(function(r){ return { tipo: 'text', at: r.at, value: r.value, label: r.label, internal: r.internal, path: r.path, pos: r.pos, motor: r.motor, original: r.original }; })
-      .concat(reglas.map(function(r){ return { tipo: r.kind, at: r.at, value: r.value, label: r.label, internal: r.internal, path: r.path, pos: r.pos, motor: r.motor }; }));
+    var entradas = guion.map(function(r){ return { tipo: 'text', at: r.at, value: r.value, label: r.label, internal: r.internal, path: r.path, pos: r.pos, motor: r.motor, original: r.original, base: r.base }; })
+      .concat(reglas.map(function(r){ return { tipo: r.kind, at: r.at, value: r.value, label: r.label, internal: r.internal, path: r.path, pos: r.pos, motor: r.motor, base: r.base }; }));
     entradas.sort(function(a, b){ return a.pos - b.pos; });
+
+    // ── Las listas rehechas ──
+    // Un retoque «list» dice qué elementos quedan, en qué orden y cuáles son
+    // copias nuevas. Los campos se recolocan aquí igual que el servidor
+    // reescribe el programa: los que siguen, con su número de siempre; los de
+    // una copia, con el número de orden que tienen dentro de su elemento.
+    entradas.forEach(function(e){ e.orig = e.path ? e.path.slice() : null; });
+    var pristinas = entradas.map(function(e){ return { vivo: e, tipo: e.tipo, pos: e.pos, path: e.orig, label: e.label, internal: e.internal, motor: e.motor, base: e.base }; });
+    function enTramo(pos, tramo){ return pos >= tramo[0] && pos < tramo[1]; }
+    listas.forEach(function(L){
+      L.actual = L.items ? L.items.slice() : L.elems.map(function(_, n){ return n; });
+      if (!L.items) return;
+      var hondo = L.path.length;
+      var mias = entradas.filter(function(e){ return !e.copia && e.pos > L.open && e.pos < L.close; });
+      var resto = entradas.filter(function(e){ return mias.indexOf(e) < 0; });
+      var nuevas = [];
+      L.items.forEach(function(it, k){
+        if (typeof it === 'number') {
+          mias.forEach(function(e){
+            if (!enTramo(e.pos, L.elems[it])) return;
+            if (e.path && e.path.length > hondo) { e.path = e.path.slice(); e.path[hondo] = k; }
+            nuevas.push(e);
+          });
+          return;
+        }
+        var nt = 0, nr = 0;
+        pristinas.forEach(function(o){
+          if (!enTramo(o.pos, L.elems[it.from])) return;
+          var rel = o.tipo === 'text' ? nt++ : nr++;
+          var propios = (o.tipo === 'text' ? it.texts : it.rules) || {};
+          var ruta = o.path ? o.path.slice() : null;
+          if (ruta && ruta.length > hondo) ruta[hondo] = k;
+          nuevas.push({ tipo: o.tipo, at: -1, value: propios[rel] !== undefined ? propios[rel] : o.base, label: o.label, internal: o.internal, motor: o.motor,
+            path: ruta, orig: o.path, pos: o.pos, base: o.base, copia: { L: L, k: k, rel: rel, hondo: hondo } });
+        });
+      });
+      entradas = resto.concat(nuevas);
+    });
+    // Cada cosa sigue saliendo donde está en el programa, se haya rehecho o no su lista.
+    entradas.sort(function(a, b){ return a.pos - b.pos; });
+    function listaDe(h){
+      if (!h || h.enCopia || !h.orig) return null;
+      for (var n = 0; n < listas.length; n++) {
+        var L = listas[n];
+        if (L.path.length !== h.orig.length || !(h.posOrig > L.open && h.posOrig < L.close)) continue;
+        if (L.path.every(function(v, k){ return String(v) === String(h.orig[k]); })) return L;
+      }
+      return null;
+    }
+    // Lo que una copia nueva de un elemento lleva al nacer: lo que el original dice ahora.
+    function copiaDe(L, k){
+      var it = L.actual[k];
+      if (typeof it !== 'number') return JSON.parse(JSON.stringify(it));
+      var copia = { from: it, texts: {}, rules: {} }, nt = 0, nr = 0;
+      pristinas.forEach(function(o){
+        if (!enTramo(o.pos, L.elems[it])) return;
+        var rel = o.tipo === 'text' ? nt++ : nr++;
+        if (o.vivo.value !== o.base) (o.tipo === 'text' ? copia.texts : copia.rules)[rel] = o.vivo.value;
+      });
+      return copia;
+    }
+    function rehacer(L, items){
+      // Por si la pieza no arranca con la lista nueva: se recuerda cómo estaba.
+      try { sessionStorage.setItem('lb-lista-ultima', JSON.stringify({ t: Date.now(), at: L.at, antes: L.actual })); } catch (err) {}
+      L.actual = items;
+      avisar({ type: 'list', at: L.at, items: items });
+      // La pieza se vuelve a servir con la lista nueva, y el cajón vuelve a abrirse donde estaba.
+      try { sessionStorage.setItem('lb-cajon', JSON.stringify({ t: Date.now(), y: vFunc.scrollTop, abiertas: Array.prototype.map.call(vFunc.querySelectorAll('details.ficha'), function(d){ return d.open ? 1 : 0; }) })); } catch (err) {}
+      setTimeout(function(){ avisar({ type: 'reload' }); }, 450);
+    }
+    function boton(texto, titulo, alPulsar){
+      var b = E('button', 'mini', texto); b.type = 'button'; b.title = titulo;
+      b.addEventListener('click', function(ev){ ev.preventDefault(); ev.stopPropagation(); alPulsar(b); });
+      return b;
+    }
+    // Los mandos de un elemento: subir, bajar, duplicar, quitar.
+    function mandos(L, k, nombre){
+      var caja = E('div', 'mandos'), n = L.actual.length;
+      function mover(a, b){ var items = L.actual.slice(), t = items[a]; items[a] = items[b]; items[b] = t; rehacer(L, items); }
+      if (k > 0) caja.appendChild(boton('Subir', 'Mover antes', function(){ mover(k, k - 1); }));
+      if (k < n - 1) caja.appendChild(boton('Bajar', 'Mover después', function(){ mover(k, k + 1); }));
+      caja.appendChild(boton('Duplicar', 'Añadir una copia de ' + nombre + ' justo después', function(){
+        var items = L.actual.slice(); items.splice(k + 1, 0, copiaDe(L, k)); rehacer(L, items);
+      }));
+      caja.appendChild(boton('Quitar', 'Quitar ' + nombre, function(b){
+        if (!b.classList.contains('ojo')) { b.classList.add('ojo'); b.textContent = '¿Quitar? Confirmar'; setTimeout(function(){ b.classList.remove('ojo'); b.textContent = 'Quitar'; }, 3500); return; }
+        var items = L.actual.slice(); items.splice(k, 1); rehacer(L, items);
+      }));
+      return caja;
+    }
+    function anadir(L, nombre){
+      var b = E('button', 'mas', '+ Añadir ' + nombre.toLowerCase()); b.type = 'button';
+      b.title = 'Añade una copia del último, para reescribirla';
+      b.addEventListener('click', function(){
+        var items = L.actual.slice();
+        items.push(items.length ? copiaDe(L, items.length - 1) : { from: 0 });
+        rehacer(L, items);
+      });
+      return b;
+    }
+    function porClave(a, b){ return Number(a.clave) - Number(b.clave); }
     entradas.forEach(function(e){
       var p = e.path;
       // Lo del motor de la pieza va aparte: sus textos sí, sus números y su marcado a «Avanzado».
@@ -582,7 +691,11 @@ const EDITOR_BRIDGE = `
       var n = arbol;
       for (var k = 0; k < p.length - 1; k++) {
         var key = String(p[k]);
-        if (!n.hijos[key]) { n.hijos[key] = nodo(p[k]); n.orden.push(key); }
+        if (!n.hijos[key]) {
+          n.hijos[key] = nodo(p[k]); n.orden.push(key);
+          n.hijos[key].orig = e.orig ? e.orig.slice(0, k + 1) : null; n.hijos[key].posOrig = e.pos;
+          n.hijos[key].enCopia = !!(e.copia && k >= e.copia.hondo);
+        }
         n = n.hijos[key]; if (e.pos < n.pos) n.pos = e.pos;
       }
       e.clave = p[p.length - 1]; n.campos.push(e);
@@ -616,7 +729,15 @@ const EDITOR_BRIDGE = `
       else if (e.tipo === 'boolean') c = selector([['true', 'Sí'], ['false', 'No']], e.value);
       else if (ops) c = selector(ops.map(function(t, n){ return [String(n), (n + 1) + '. ' + corto(t, 44)]; }), e.value);
       else { c = document.createElement('input'); c.type = 'number'; c.step = 'any'; c.min = '0'; c.value = e.value; }
-      c.addEventListener('change', function(){ it.classList.add('c'); avisar({ type: e.tipo === 'text' ? 'script' : 'rule', at: e.at, value: String(c.value) }); });
+      c.addEventListener('change', function(){
+        it.classList.add('c'); e.value = String(c.value);
+        if (!e.copia) { avisar({ type: e.tipo === 'text' ? 'script' : 'rule', at: e.at, value: e.value }); return; }
+        // Un campo de una copia nueva se guarda dentro de su lista.
+        var L = e.copia.L, item = L.actual[e.copia.k], donde = e.tipo === 'text' ? 'texts' : 'rules';
+        if (!item || typeof item === 'number') return;
+        item[donde] = item[donde] || {}; item[donde][e.copia.rel] = e.value;
+        avisar({ type: 'list', at: L.at, items: L.actual });
+      });
       it.appendChild(c);
       apuntar(it, rotulo + ' ' + e.value);
       if (e.tipo === 'text') textoCampos.push({ e: e, it: it, area: c });
@@ -633,7 +754,7 @@ const EDITOR_BRIDGE = `
         var h = x.h, titulo = humano(h.clave);
         if (esLista(h)) {
           var g = E('div', 'grupo'); g.appendChild(E('span', 'g', titulo));
-          h.campos.forEach(function(e, k){ g.appendChild(campo(e, (k + 1) + '.', sub.concat([h]), true)); });
+          listaSimple(h, sub, g);
           destino.appendChild(g); return;
         }
         if (esColeccion(h)) { coleccion(h, titulo, sub, destino, true); return; }
@@ -642,14 +763,34 @@ const EDITOR_BRIDGE = `
     }
     function coleccion(h, titulo, cadena, destino, conRotulo){
       if (conRotulo) { var r = E('div', 'grupo'); r.appendChild(E('span', 'g', titulo)); destino.appendChild(r); destino = r; }
-      h.orden.forEach(function(k, idx){
-        var hijo = h.hijos[k], d = E('details', 'ficha'), s = E('summary');
-        s.appendChild(E('em', '', singular(titulo) + ' ' + (idx + 1)));
+      var L = listaDe(h), uno = singular(titulo);
+      var hijos = h.orden.map(function(k){ return h.hijos[k]; }); hijos.sort(porClave);
+      hijos.forEach(function(hijo, idx){
+        var d = E('details', 'ficha'), s = E('summary');
+        s.appendChild(E('em', '', uno + ' ' + (idx + 1)));
         s.appendChild(E('span', '', corto(vistazo(hijo), 70)));
         d.appendChild(s);
-        var cuerpo = E('div', 'cuerpo'); pintar(hijo, cadena.concat([h]), cuerpo); d.appendChild(cuerpo);
+        var cuerpo = E('div', 'cuerpo');
+        if (L && !L.dibujada && L.actual.length === hijos.length) cuerpo.appendChild(mandos(L, idx, uno.toLowerCase() + ' ' + (idx + 1)));
+        pintar(hijo, cadena.concat([h]), cuerpo); d.appendChild(cuerpo);
         destino.appendChild(d);
       });
+      if (L && !L.dibujada && L.actual.length === hijos.length) destino.appendChild(anadir(L, uno));
+      else if (L && L.dibujada) destino.appendChild(E('div', 'nota', 'Estos elementos también están dibujados en la página: para añadir o quitar aquí hay que usar «Código».'));
+    }
+    // Una lista de valores sueltos (las categorías, las opciones): cada uno con su «quitar».
+    function listaSimple(h, cadena, destino){
+      var L = listaDe(h), campos = h.campos.slice().sort(porClave);
+      var cabal = L && !L.dibujada && L.actual.length === campos.length;
+      campos.forEach(function(e, k){
+        var fila = campo(e, (k + 1) + '.', cadena.concat([h]), true);
+        if (cabal) fila.appendChild(boton('×', 'Quitar', function(b){
+          if (!b.classList.contains('ojo')) { b.classList.add('ojo'); b.textContent = '¿Quitar?'; setTimeout(function(){ b.classList.remove('ojo'); b.textContent = '×'; }, 3500); return; }
+          var items = L.actual.slice(); items.splice(k, 1); rehacer(L, items);
+        }));
+        destino.appendChild(fila);
+      });
+      if (cabal) destino.appendChild(anadir(L, singular(humano(h.clave))));
     }
     function seccion(destino, titulo, nota){
       var h = E('div', 'sec', titulo);
@@ -682,7 +823,7 @@ const EDITOR_BRIDGE = `
       if (esColeccion(h)) { seccion(vFunc, titulo, ''); coleccion(h, titulo, cadena, vFunc, false); return; }
       if (esLista(h)) {
         seccion(vFunc, titulo, '');
-        var cl = E('div', 'caja'); h.campos.forEach(function(e, n){ cl.appendChild(campo(e, (n + 1) + '.', cadena.concat([h]), true)); }); vFunc.appendChild(cl); return;
+        var cl = E('div', 'caja'); listaSimple(h, cadena, cl); vFunc.appendChild(cl); return;
       }
       if (cadena.length === 1 && h.orden.length) {
         if (h.campos.length) {
@@ -699,7 +840,7 @@ const EDITOR_BRIDGE = `
       seccion(vFunc, titulo, '');
       var co = E('div', 'caja'); pintar(h, cadena, co); vFunc.appendChild(co);
     }
-    arbol.orden.forEach(function(k){ bloque(arbol.hijos[k], [arbol]); });
+    arbol.orden.map(function(k){ return arbol.hijos[k]; }).sort(function(x, y){ return x.pos - y.pos; }).forEach(function(h){ bloque(h, [arbol]); });
 
     // Los datos que la página lleva en sus elementos: cuál opción es la correcta, a qué categoría va cada ficha.
     var utiles = ligados.filter(function(l){ return !ligados.some(function(o){ return o !== l && l.el.contains(o.el); }); });
@@ -889,6 +1030,50 @@ const EDITOR_BRIDGE = `
     raiz.appendChild(abrir); raiz.appendChild(panel);
 
     abrir.addEventListener('click', function(){ panel.hidden = false; abrir.hidden = true; });
+    // Una pieza que también lleva sus ítems dibujados en la página no arranca si
+    // solo se le cambia la lista: se nota porque da un error. El último cambio
+    // se deshace solo; si ya no se sabe cuál fue, se ofrece deshacerlos todos.
+    function cartel(texto, accion, alPulsar){
+      var c = E('div', 'aviso rojo', texto);
+      if (accion) { var b = boton(accion, accion, alPulsar); b.style.marginLeft = '8px'; c.appendChild(b); }
+      vFunc.insertBefore(c, vFunc.firstChild); panel.hidden = false; abrir.hidden = true; vFunc.scrollTop = 0;
+    }
+    var avisado = false;
+    function alError(){
+      if (avisado || !listas.some(function(L){ return !!L.items; })) return;
+      avisado = true;
+      var ultima = null;
+      try { ultima = JSON.parse(sessionStorage.getItem('lb-lista-ultima') || 'null'); sessionStorage.removeItem('lb-lista-ultima'); } catch (err) {}
+      if (ultima && Date.now() - ultima.t < 30000) {
+        try { sessionStorage.setItem('lb-lista-deshecha', '1'); } catch (err) {}
+        avisar({ type: 'list', at: ultima.at, items: ultima.antes });
+        setTimeout(function(){ avisar({ type: 'reload' }); }, 450);
+        return;
+      }
+      cartel('La pieza dio un error con sus listas cambiadas.', 'Deshacer los cambios de listas', function(){
+        listas.forEach(function(L){ if (L.items) avisar({ type: 'list', at: L.at, items: L.elems.map(function(_, n){ return n; }) }); });
+        setTimeout(function(){ avisar({ type: 'reload' }); }, 450);
+      });
+    }
+    try {
+      if (sessionStorage.getItem('lb-lista-deshecha')) {
+        sessionStorage.removeItem('lb-lista-deshecha');
+        cartel('Ese cambio dejó la pieza sin funcionar y se deshizo. Esta pieza lleva sus ítems también dibujados en la página, así que no basta con cambiar su lista: para añadir o quitar aquí hay que usar «Código».');
+      }
+    } catch (err) {}
+    window.__lbAlError = alError;
+    if (window.__lbErrores && window.__lbErrores.length) alError();
+    // Tras rehacer una lista la pieza se recarga: el cajón vuelve abierto y donde estaba.
+    try {
+      var antes = JSON.parse(sessionStorage.getItem('lb-cajon') || 'null');
+      sessionStorage.removeItem('lb-cajon');
+      if (antes && Date.now() - antes.t < 20000) {
+        panel.hidden = false; abrir.hidden = true;
+        var fichas = vFunc.querySelectorAll('details.ficha');
+        (antes.abiertas || []).forEach(function(v, n){ if (v && fichas[n]) fichas[n].open = true; });
+        if (!vFunc.querySelector('.aviso.rojo')) vFunc.scrollTop = antes.y || 0;
+      }
+    } catch (err) {}
     cerrar.addEventListener('click', function(){ panel.hidden = true; abrir.hidden = false; });
     aplicar.addEventListener('click', function(){
       // Lo que esté a medio escribir en un campo también cuenta.
@@ -976,6 +1161,21 @@ export type MirrorLayer = {
   editable?: boolean
 }
 
+/** Lo que un HTML dice, sin scripts, estilos, etiquetas ni entidades: para comparar textos. */
+function plainText(html: string): string {
+  const named: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', laquo: '«', raquo: '»', iquest: '¿', iexcl: '¡', hellip: '…', mdash: '—', ndash: '–' }
+  return html
+    .replace(/<(script|style)\b[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/gi, ' ')
+    .replace(/<[^<>]*>/g, ' ')
+    .replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (all, code: string) => {
+      if (code[0] !== '#') return named[code.toLowerCase()] ?? all
+      const point = code[1].toLowerCase() === 'x' ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10)
+      return point > 0 && point < 0x110000 ? String.fromCodePoint(point) : all
+    })
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 /**
  * ¿Es un trozo de marcado o de código, y no un texto para leer? Un texto puede
  * llevar etiquetas completas («<b>así</b>»); un trozo suelto de una etiqueta
@@ -995,6 +1195,7 @@ function layerScript(patches: LbPatch[], editable: boolean): string {
   const kit = hasKit(patches) ? `try { ${widgetsScript()} } catch (e) {}` : ''
   return `<script>
 ${WALKERS}${APPLY}${REVEAL}
+${editable ? "window.__lbErrores = []; window.addEventListener('error', function(e){ window.__lbErrores.push(String((e && e.message) || 'error')); if (window.__lbAlError) window.__lbAlError(); });" : ''}
 (function(){
   var patches = ${jsonInScript(patches)};
   if (patches.length) {
@@ -1051,6 +1252,7 @@ export function injectMirrorLayer(html: string, layer: MirrorLayer): string {
       pos: row.pos,
       motor: engine(row.file),
       original: row.value.trim(),
+      base: row.value,
       value: now.get(row.at) ?? row.value,
     }))
     const of = (op: string) => {
@@ -1059,7 +1261,7 @@ export function injectMirrorLayer(html: string, layer: MirrorLayer): string {
       return map
     }
     const ruleNow = of('rule'), styleNow = of('style'), bgNow = of('bg')
-    const rules = allRules.map((row) => ({ ...row, file: undefined, motor: engine(row.file), value: ruleNow.get(row.at) ?? row.value }))
+    const rules = allRules.map((row) => ({ ...row, file: undefined, motor: engine(row.file), base: row.value, value: ruleNow.get(row.at) ?? row.value }))
     const styles = styleVars(html).map((row) => ({ ...row, value: styleNow.get(row.at) ?? row.value }))
     // Las imágenes de fondo viajan con su propia imagen para la miniatura, salvo las muy pesadas.
     const fondos = styleImages(html).filter((row) => row.image).map((row) => {
@@ -1071,7 +1273,23 @@ export function injectMirrorLayer(html: string, layer: MirrorLayer): string {
     const attrNow = of('attr')
     const attrs = pageAttrs(html).map((row) => ({ ...row, now: attrNow.get(row.at) ?? row.value }))
     if (list.length || rules.length || styles.length || fondos.length || attrs.length) {
-      guion = `<script>window.__lbGuion = ${jsonInScript(list)}; window.__lbReglas = ${jsonInScript(rules)}; window.__lbEstilos = ${jsonInScript(styles)}; window.__lbFondos = ${jsonInScript(fondos)}; window.__lbAtributos = ${jsonInScript(attrs)};</script>`
+// Las listas de los datos, con lo que cada una lleva ahora si se rehízo.
+      const listNow = new Map<number, unknown>()
+      for (const patch of patches) if (patch.op === 'list') listNow.set(patch.at, patch.items)
+      // Una pieza hecha a mano suele llevar sus ítems dos veces: en los datos del
+      // programa y dibujados en la página. Cambiar solo la lista la dejaría
+      // descuadrada, así que esas listas se marcan y el editor no ofrece rehacerlas.
+      const drawn = plainText(html)
+      const listas = scriptLists(html).map((row) => {
+        const own = strings.filter((text) => text.pos > row.open && text.pos < row.close).map((text) => plainText(text.value)).filter((text) => text.length >= 12)
+        const hits = own.filter((text) => drawn.includes(text)).length
+        return { at: row.at, path: row.path, open: row.open, close: row.close, elems: row.elems, items: listNow.get(row.at) ?? null, dibujada: hits > 0 && hits >= own.length / 2 }
+      })
+      // Lo que cuelga de una lista dibujada también lo está, aunque sus textos sean cortos.
+      for (const inner of listas) {
+        if (!inner.dibujada && listas.some((outer) => outer.dibujada && outer.open < inner.open && outer.close > inner.close)) inner.dibujada = true
+      }
+      guion = `<script>window.__lbGuion = ${jsonInScript(list)}; window.__lbReglas = ${jsonInScript(rules)}; window.__lbEstilos = ${jsonInScript(styles)}; window.__lbFondos = ${jsonInScript(fondos)}; window.__lbAtributos = ${jsonInScript(attrs)}; window.__lbListas = ${jsonInScript(listas)};</script>`
     }
   }
   // Y se reescriben en el propio script, antes de añadir nada: lo que se
