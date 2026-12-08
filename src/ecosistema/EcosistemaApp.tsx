@@ -8,6 +8,7 @@ import { CotizadorList } from '../cotizador/CotizadorList'
 import { QuoteBuilder } from '../cotizador/QuoteBuilder'
 import { ClaudiaRemote } from './ClaudiaRemote'
 import { LicenciasPage } from './LicenciasPage'
+import { SetupPasswordPage } from '../admin/pages/SetupPasswordPage'
 // Learning Builder tiene su propia puerta, así que se carga aparte.
 const LearningApp = lazy(() => import('../learning/LearningApp'))
 
@@ -34,6 +35,12 @@ export default function EcosistemaApp() {
         </Routes>
       </Suspense>
     )
+  }
+
+  // Activación y restablecimiento de contraseña desde el enlace del correo:
+  // es pública (se entra con el token) y al terminar lleva al login del Ecosistema.
+  if (pathname.startsWith('/ecosistema/activar')) {
+    return <SetupPasswordPage loginPath="/ecosistema" />
   }
 
   if (status === 'checking') {

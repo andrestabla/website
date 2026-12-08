@@ -162,7 +162,7 @@ function getPublicOrigin(req: VercelRequest) {
   return `${proto}://${host}`
 }
 
-function buildAccessBlock(role: AdminRoleKey, modules: AdminModuleKey[]) {
+function buildAccessBlock(origin: string, role: AdminRoleKey, modules: AdminModuleKey[]) {
   const roleLabel = ROLE_LABELS[role] || role
   if (!modules.length) {
     return `
@@ -173,8 +173,10 @@ function buildAccessBlock(role: AdminRoleKey, modules: AdminModuleKey[]) {
   const rows = modules
     .map((m) => {
       const info = ADMIN_MODULE_INFO[m]
-      const name = info.url
-        ? `<a href="${info.url}" style="color:#4f46e5;text-decoration:none;font-weight:600;">${info.label}</a>`
+      // En un correo los enlaces relativos no abren: se completan con el dominio.
+      const href = info.url && info.url.startsWith('/') ? `${origin}${info.url}` : info.url
+      const name = href
+        ? `<a href="${href}" style="color:#4f46e5;text-decoration:none;font-weight:600;">${info.label}</a>`
         : `<strong>${info.label}</strong>`
       return `<tr><td class="label" style="white-space:nowrap;vertical-align:top;">${name}</td><td>${info.description}</td></tr>`
     })
@@ -182,7 +184,7 @@ function buildAccessBlock(role: AdminRoleKey, modules: AdminModuleKey[]) {
   return `
     <p style="margin-top:24px;"><strong>Tu rol:</strong> ${roleLabel}. Tienes acceso a los siguientes módulos y esto es lo que puedes hacer en cada uno:</p>
     <table class="data-table">${rows}</table>
-    <p style="margin-top:12px;color:#64748b;font-size:13px;">El panel administrativo está en <a href="https://www.algoritmot.com/admin" style="color:#4f46e5;">www.algoritmot.com/admin</a>.</p>
+    <p style="margin-top:12px;color:#64748b;font-size:13px;">Ingresas a todos tus módulos desde el Ecosistema digital Algoritmo T: <a href="${origin}/ecosistema" style="color:#4f46e5;">${origin.replace(/^https?:\/\//, '')}/ecosistema</a>.</p>
   `
 }
 
@@ -213,21 +215,24 @@ async function sendSetupEmail(input: {
   })
 
   const fromName = smtp.fromName || 'Algoritmo T'
+  const origin = getPublicOrigin(input.req)
+  // El invitado entra siempre por el Ecosistema (o por BI si solo tiene BI);
+  // nunca se le envía el enlace del panel de administración.
   const setupUrl = input.biOnly
     ? `https://bi.algoritmot.com/setup?token=${encodeURIComponent(input.token)}`
-    : `${getPublicOrigin(input.req)}/admin/setup?token=${encodeURIComponent(input.token)}`
+    : `${origin}/ecosistema/activar?token=${encodeURIComponent(input.token)}`
   const html = generateStyledEmail({
-    title: 'Acceso seguro al panel de administración',
+    title: 'Tu acceso al Ecosistema digital Algoritmo T',
     preheader: 'Configura tus credenciales de acceso en un enlace seguro de un solo uso.',
     contentHtml: `
       <p>Hola <strong>${input.displayName}</strong>,</p>
-      <p>Se creó tu usuario en el panel administrativo de AlgoritmoT.</p>
+      <p>Se creó tu usuario en el Ecosistema digital Algoritmo T.</p>
       <table class="data-table">
         <tr><td class="label">Usuario</td><td>${input.username}</td></tr>
         <tr><td class="label">Email</td><td>${input.email}</td></tr>
         <tr><td class="label">Expira</td><td>${new Date(input.expiresAt).toLocaleString('es-CO')}</td></tr>
       </table>
-      ${buildAccessBlock(input.role, input.modules)}
+      ${buildAccessBlock(origin, input.role, input.modules)}
       <p>Para activar tu acceso, define tu contraseña desde el siguiente enlace seguro:</p>
       <p><a href="${setupUrl}" class="button">Configurar credenciales</a></p>
       <p style="margin-top:24px;color:#64748b;font-size:13px;">Este enlace se invalida automáticamente después de su uso o cuando vence.</p>
@@ -237,7 +242,7 @@ async function sendSetupEmail(input: {
   await transporter.sendMail({
     from: `${fromName} <${smtp.fromEmail}>`,
     to: input.email,
-    subject: 'Configura tu acceso al panel de AlgoritmoT',
+    subject: 'Configura tu acceso al Ecosistema digital Algoritmo T',
     html,
   })
 

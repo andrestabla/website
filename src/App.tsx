@@ -59,7 +59,11 @@ const Analytics = lazyWithRetry(() => import('./admin/pages/Analytics').then((mo
 const ManageUsers = lazyWithRetry(() => import('./admin/pages/ManageUsers').then((module) => ({ default: module.ManageUsers })))
 const ManageBookings = lazyWithRetry(() => import('./admin/pages/ManageBookings').then((module) => ({ default: module.ManageBookings })))
 const ManageDocuments = lazyWithRetry(() => import('./admin/pages/ManageDocuments').then((module) => ({ default: module.ManageDocuments })))
-const SetupPasswordPage = lazyWithRetry(() => import('./admin/pages/SetupPasswordPage').then((module) => ({ default: module.SetupPasswordPage })))
+// /admin/setup?token=… → /ecosistema/activar?token=… (conserva token y modo).
+function LegacySetupRedirect() {
+  const { search } = useLocation()
+  return <Navigate to={`/ecosistema/activar${search}`} replace />
+}
 const AdminLayout = lazyWithRetry(() => import('./admin/components/AdminLayout').then((module) => ({ default: module.AdminLayout })))
 
 function ScrollToTopOnRouteChange() {
@@ -376,7 +380,8 @@ function App() {
               {/* Admin Routes */}
               <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
               <Route path="/admin/login" element={<LoginPage />} />
-              <Route path="/admin/setup" element={<SetupPasswordPage />} />
+              {/* Enlaces de activación ya enviados: la activación vive ahora en el Ecosistema. */}
+              <Route path="/admin/setup" element={<LegacySetupRedirect />} />
               <Route path="/admin/dashboard" element={<ProtectedRoute requiredModule="DASHBOARD"><Dashboard /></ProtectedRoute>} />
               <Route path="/admin/home" element={<Navigate to="/admin/site-builder" replace />} />
               <Route path="/admin/site-builder" element={<ProtectedRoute requiredModule="SITE_BUILDER"><ManageContentBuilder /></ProtectedRoute>} />
