@@ -54,6 +54,7 @@ import { StageStatusBar } from './builder/StageStatusBar'
 import { stageRow, type ReadinessRow } from './lib/readiness'
 import { BuilderHeader, type BuilderLayout } from './builder/BuilderHeader'
 import { StageBar, type StageStatus } from './builder/StageBar'
+import { flowState } from './lib/flow'
 import { AssistantColumn, type AiEntry } from './builder/AssistantColumn'
 import { ReviewView } from './builder/ReviewView'
 import { DeliveryView } from './builder/DeliveryView'
@@ -732,10 +733,12 @@ export function ResourceBuilder() {
   /** En qué va cada etapa: lo que dice su documento o su pieza, y su estado en el flujo. */
   const stageStatus = (key: LbStageKey): StageStatus => {
     const base = baseStageStatus(key)
-    const flow = stages?.progress?.[key]?.status
-    if (flow === 'APROBADA') return { ...base, text: `Aprobada · ${base.text}`, tone: 'live' }
-    if (flow === 'EN_REVISION') return { ...base, text: `En revisión · ${base.text}` }
-    return base
+    const row = stages?.progress?.[key]
+    const flow = row?.status
+    const mark = { flow, at: row?.statusAt, by: row?.statusByName }
+    if (flow === 'APROBADA') return { ...base, ...mark, text: `Aprobada · ${base.text}`, tone: 'live' }
+    if (flow === 'EN_REVISION') return { ...base, ...mark, text: `En revisión · ${base.text}` }
+    return { ...base, ...mark }
   }
   const baseStageStatus = (key: LbStageKey): StageStatus => {
     const spec = LB_STAGE_SPECS[key]
@@ -815,6 +818,13 @@ export function ResourceBuilder() {
       format: doc.format === 'online' ? stageFormatOf(doc.fileName) || 'docx' : doc.format }))
 
   const visibleStages = LB_STAGE_KEYS.filter((key) => stageTabs[key].length > 0)
+  // En qué va el recurso entero, para que la barra lo señale aunque se mire otra etapa.
+  const flowNow = flowState(role, Object.fromEntries(
+    Object.entries(stages?.progress || {}).map(([key, row]) => [key, row?.status])
+  ) as Partial<Record<LbStageKey, LbStageStatus>>)
+  const stageRoute = flowNow.inFlow && visibleStages.includes(flowNow.stage)
+    ? { stage: flowNow.stage, done: flowNow.done, turn: flowNow.turn }
+    : null
   const tabItems: TabItem<Tab>[] = tabs.map(([key, label, icon]) => ({
     key,
     label,
@@ -885,7 +895,7 @@ export function ResourceBuilder() {
         </Notice>
       )}
 
-      <StageBar stages={visibleStages} current={currentStage} statusOf={stageStatus} onOpen={openStage} />
+      <StageBar stages={visibleStages} current={currentStage} statusOf={stageStatus} onOpen={openStage} route={stageRoute} />
 
       {/* El conmutador del teléfono solo tiene sentido donde está el asistente del recurso. */}
       {!desktop && editProduced && kindReady && onEditorStage && aiWritesFor(resource.kind) && (
