@@ -3,8 +3,10 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowRight, KeyRound, Loader2, ShieldCheck } from 'lucide-react'
 import { BI_HOST_MODE, BI_HOME } from '../../bi/lib/base'
 
-// En el subdominio BI la activación y el login viven en la raíz; en el panel, en /admin/login.
-const LOGIN_PATH = BI_HOST_MODE ? BI_HOME : '/admin/login'
+// En el subdominio BI la activación y el login viven en la raíz. En el sitio
+// principal la activación vive en /ecosistema/activar y lleva al login del
+// Ecosistema: el usuario invitado nunca recibe el enlace del panel de administración.
+const DEFAULT_LOGIN_PATH = BI_HOST_MODE ? BI_HOME : '/ecosistema'
 
 type SetupUser = {
   displayName: string
@@ -13,7 +15,8 @@ type SetupUser = {
   expiresAt: string
 }
 
-export function SetupPasswordPage() {
+export function SetupPasswordPage({ loginPath = DEFAULT_LOGIN_PATH }: { loginPath?: string } = {}) {
+  const LOGIN_PATH = loginPath
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const token = useMemo(() => params.get('token') || '', [params])

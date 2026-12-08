@@ -17,10 +17,10 @@ function parseBody(req: VercelRequest) {
   return typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body
 }
 
-// El enlace de restablecimiento apunta SIEMPRE al sitio canónico: /admin/setup solo
-// existe en el host principal (en bi.algoritmot.com las rutas /admin/* no se montan),
-// y el setup solo escribe en la base de datos, así que funciona sin importar desde
-// qué login se solicitó (Ecosistema, BI o Project Control).
+// El enlace de restablecimiento apunta SIEMPRE al sitio canónico y al Ecosistema
+// (/ecosistema/activar), nunca al panel de administración. El setup solo escribe
+// en la base de datos, así que funciona sin importar desde qué login se solicitó
+// (Ecosistema, BI o Project Control).
 function getCanonicalOrigin() {
   const configured =
     process.env.SITE_URL ||
@@ -97,7 +97,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         purpose: TOKEN_PURPOSE,
         metadata: { via: 'ecosistema-forgot-password' },
       })
-      const resetUrl = `${getCanonicalOrigin()}/admin/setup?token=${encodeURIComponent(rawToken)}&mode=reset`
+      const resetUrl = `${getCanonicalOrigin()}/ecosistema/activar?token=${encodeURIComponent(rawToken)}&mode=reset`
       try {
         await sendResetEmail(user.email, user.displayName, resetUrl, expiresAt)
       } catch (mailError) {
