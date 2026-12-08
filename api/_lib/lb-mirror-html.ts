@@ -524,6 +524,11 @@ const EDITOR_BRIDGE = `
       '.fila .solo{flex:none;border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:0 10px;font:600 12px system-ui,sans-serif;color:#475569;cursor:pointer;white-space:nowrap}' +
       '.fila .solo[aria-pressed="true"]{background:#4f46e5;border-color:#4f46e5;color:#fff}.fila .solo:disabled{opacity:.5;cursor:default}' +
       '.fila input{flex:1;min-width:0}' +
+      '.f .color{display:flex;gap:6px;align-items:center}' +
+      '.f .color input[type=color]{flex:none;width:36px;height:32px;padding:2px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;cursor:pointer}' +
+      '.f .color .hex{flex:1;min-width:0;font-family:ui-monospace,Menlo,monospace;text-transform:lowercase}' +
+      '.fondo-c{margin:0}.fondo-c.m .fondo{outline:2px solid #6366f1;outline-offset:1px}' +
+      '.f.h{flex-wrap:wrap}.f.h .rest{flex-basis:100%;text-align:right;margin-top:0}.f.h .color{width:160px}.f.h .color .hex{width:auto}.fondo-c .fondo{width:100%;display:block}' +
       '.vacio{margin:14px 0;padding:14px;border:1px dashed #cbd5e1;border-radius:10px;text-align:center;font:500 12px system-ui,sans-serif;color:#64748b}' +
       '.f.h{display:flex;align-items:center;gap:10px}.f.h .r{flex:1;margin:0;font-size:12.5px;font-weight:600;color:#334155}' +
       '.f.h input[type=number]{width:110px}.f.h input[type=text]{width:160px}.f.h select{width:auto;max-width:210px}.f.h input[type=color]{width:42px;height:30px;padding:1px}' +
@@ -981,13 +986,62 @@ const EDITOR_BRIDGE = `
     if (estilos.length) {
       seccion(vApar, 'Colores y medidas', 'Las variables de la hoja de estilo: cambiar una la cambia en toda la pieza, y se ve al momento.');
       var cajaE = E('div', 'caja');
+      // Los colores que la pieza ya usa, a mano en cada selector: su paleta.
+      var hex6 = function(v){
+        v = String(v).trim();
+        if (/^#[0-9a-fA-F]{6}$/.test(v)) return v.toLowerCase();
+        if (/^#[0-9a-fA-F]{3}$/.test(v)) return ('#' + v.charAt(1) + v.charAt(1) + v.charAt(2) + v.charAt(2) + v.charAt(3) + v.charAt(3)).toLowerCase();
+        return '';
+      };
+      var paleta = document.createElement('datalist'); paleta.id = 'lb-paleta';
+      var vistos = {};
+      estilos.forEach(function(row){
+        [row.base, row.value].forEach(function(v){
+          var h = row.color ? hex6(v) : '';
+          if (!h || vistos[h]) return;
+          vistos[h] = 1; var o = document.createElement('option'); o.value = h; paleta.appendChild(o);
+        });
+      });
+      cajaE.appendChild(paleta);
       estilos.forEach(function(row){
         var it = E('label', 'f h'); it.appendChild(E('span', 'r', humano(row.name.replace(/^--/, ''))));
-        var c = document.createElement('input');
-        c.type = row.color && /^#[0-9a-fA-F]{6}$/.test(row.value) ? 'color' : 'text'; c.value = row.value;
-        c.addEventListener(c.type === 'color' ? 'input' : 'change', function(){ try { document.documentElement.style.setProperty(row.name, c.value); } catch (e) {} });
-        c.addEventListener('change', function(){ it.classList.add('c'); avisar({ type: 'style', at: row.at, value: String(c.value) }); });
-        it.appendChild(c); cajaE.appendChild(it); apuntar(it, row.name + ' ' + row.value);
+        var esColor = !!row.color && !!hex6(row.value) && !!hex6(row.base === undefined ? row.value : row.base);
+        var c = document.createElement('input'); c.type = 'text'; c.value = row.value; c.spellcheck = false;
+        var muestra = null;
+        var ver = function(v){ try { document.documentElement.style.setProperty(row.name, v); } catch (e) {} };
+        var marcar = function(){ it.classList.toggle('m', row.base !== undefined && String(row.value).trim() !== String(row.base).trim()); if (window.__lbContar) window.__lbContar(); };
+        var guardar = function(v){
+          row.value = String(v); it.classList.add('c'); marcar();
+          avisar({ type: 'style', at: row.at, value: row.value });
+        };
+        if (esColor) {
+          // Como en un editor visual: la muestra abre el selector y el código se puede escribir.
+          muestra = document.createElement('input'); muestra.type = 'color'; muestra.value = hex6(row.value);
+          muestra.setAttribute('list', 'lb-paleta'); muestra.setAttribute('aria-label', 'Elegir el color');
+          muestra.addEventListener('input', function(){ c.value = muestra.value; ver(muestra.value); });
+          muestra.addEventListener('change', function(){ c.value = muestra.value; guardar(muestra.value); });
+          c.className = 'hex'; c.maxLength = 7;
+          c.addEventListener('input', function(){ var h = hex6(c.value); if (h) { muestra.value = h; ver(h); } });
+          c.addEventListener('change', function(){
+            var h = hex6(c.value);
+            if (!h) { c.value = row.value; return; }
+            c.value = h; muestra.value = h; ver(h); guardar(h);
+          });
+          var par = E('span', 'color'); par.appendChild(muestra); par.appendChild(c); it.appendChild(par);
+        } else {
+          c.addEventListener('change', function(){ ver(c.value); guardar(c.value); });
+          it.appendChild(c);
+        }
+        if (row.base !== undefined) {
+          var rest = E('button', 'rest', 'Restaurar el original'); rest.type = 'button'; rest.title = 'Original: ' + row.base;
+          rest.addEventListener('click', function(ev){
+            ev.preventDefault(); c.value = row.base; if (muestra) muestra.value = hex6(row.base);
+            ver(row.base); row.value = String(row.base); it.classList.add('c'); marcar();
+            avisar({ type: 'unpatch', op: 'style', at: row.at });
+          });
+          it.appendChild(rest); marcar();
+        }
+        cajaE.appendChild(it); apuntar(it, row.name + ' ' + row.value);
       });
       vApar.appendChild(cajaE);
     }
@@ -995,11 +1049,22 @@ const EDITOR_BRIDGE = `
       seccion(vApar, 'Imágenes de fondo', 'Las fotos que la hoja de estilo pone detrás de las pantallas. Pulsa una para cambiarla.');
       var rejilla = E('div', 'fondos');
       fondos.forEach(function(row, n){
+        var celda = E('div', 'f fondo-c' + (row.cambiado ? ' m' : ''));
         var boton = E('button', 'fondo'); boton.type = 'button';
-        if (row.src) { var mini = document.createElement('img'); mini.src = row.src; mini.alt = ''; boton.appendChild(mini); }
+        var mini = null;
+        if (row.src) { mini = document.createElement('img'); mini.src = row.src; mini.alt = ''; boton.appendChild(mini); }
         boton.appendChild(E('b', '', 'Fondo ' + (n + 1) + ' · cambiar'));
         boton.addEventListener('click', function(){ avisar({ type: 'bg', at: row.at }); });
-        rejilla.appendChild(boton);
+        celda.appendChild(boton);
+        var rest = E('button', 'rest', 'Restaurar el original'); rest.type = 'button';
+        rest.addEventListener('click', function(){
+          celda.classList.remove('m'); celda.classList.add('c');
+          if (mini && row.base) mini.src = row.base;
+          avisar({ type: 'unpatch', op: 'bg', at: row.at });
+          if (window.__lbContar) window.__lbContar();
+        });
+        celda.appendChild(rest);
+        rejilla.appendChild(celda); apuntar(celda, 'fondo ' + (n + 1) + ' imagen');
       });
       vApar.appendChild(rejilla);
     }
@@ -1304,11 +1369,12 @@ export function injectMirrorLayer(html: string, layer: MirrorLayer): string {
     }
     const ruleNow = of('rule'), styleNow = of('style'), bgNow = of('bg')
     const rules = allRules.map((row) => ({ ...row, file: undefined, motor: engine(row.file), base: row.value, value: ruleNow.get(row.at) ?? row.value }))
-    const styles = styleVars(html).map((row) => ({ ...row, value: styleNow.get(row.at) ?? row.value }))
+    const styles = styleVars(html).map((row) => ({ ...row, base: row.value, value: styleNow.get(row.at) ?? row.value }))
     // Las imágenes de fondo viajan con su propia imagen para la miniatura, salvo las muy pesadas.
     const fondos = styleImages(html).filter((row) => row.image).map((row) => {
       const url = bgNow.get(row.at) ?? row.url
-      return { at: row.at, src: url.length <= 700_000 ? url : '' }
+      const changed = bgNow.has(row.at) && url !== row.url
+      return { at: row.at, src: url.length <= 700_000 ? url : '', cambiado: changed, base: changed && row.url.length <= 700_000 ? row.url : '' }
     })
     // Los datos de los elementos viajan con su valor original, que es con el que
     // el editor los reconoce en la página, y con el retocado, que es el que enseña.

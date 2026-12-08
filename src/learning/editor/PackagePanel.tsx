@@ -60,6 +60,7 @@ type Incoming =
   | { source: 'lb-mirror'; type: 'rule' | 'style' | 'attr'; at: number; value: string }
   /** Se quiere cambiar la imagen de fondo número `at` de la hoja de estilo. */
   | { source: 'lb-mirror'; type: 'bg'; at: number }
+  | { source: 'lb-mirror'; type: 'unpatch'; op: 'style' | 'bg'; at: number }
   /** Una lista de los datos de la pieza, rehecha: ítems añadidos, quitados o movidos. */
   | { source: 'lb-mirror'; type: 'list'; at: number; items: LbListItem[] }
   | { source: 'lb-mirror'; type: 'native-add'; kind: string; order: string }
@@ -310,6 +311,15 @@ export function PackagePanel({
         case 'bg':
           setAsking({ kind: 'bg', at: data.at })
           return
+        case 'unpatch': {
+          // Volver al original es quitar el retoque, no guardar otro encima.
+          const current = latest.current
+          if (!current || (data.op !== 'style' && data.op !== 'bg')) return
+          const path = pageRef.current
+          const kept = (current.patches[path] || []).filter((row) => !(row.op === data.op && (row as { at?: number }).at === data.at))
+          onChange({ ...current, patches: { ...current.patches, [path]: kept } })
+          return
+        }
         case 'kit-edit':
           try { setAsking({ kind: 'kit', id: data.id, block: JSON.parse(data.src) as LbBlock }) } catch { /* sin fuente no hay qué editar */ }
           return
