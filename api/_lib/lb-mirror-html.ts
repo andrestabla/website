@@ -518,6 +518,13 @@ const EDITOR_BRIDGE = `
       '.f textarea{resize:vertical}' +
       '.f textarea:focus,.f input:focus,.f select:focus{outline:0;border-color:#4f46e5;box-shadow:0 0 0 2px rgba(79,70,229,.2)}' +
       '.f.c textarea,.f.c input,.f.c select{border-color:#10b981;background:#ecfdf5}' +
+      '.f.m>.r::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#6366f1;margin-right:5px;vertical-align:middle}' +
+      '.f .rest{display:none;margin-top:4px;border:0;background:none;padding:0;font:600 11px system-ui,sans-serif;color:#4f46e5;cursor:pointer;text-decoration:underline}' +
+      '.f.m .rest{display:inline-block}.f .rest:hover{color:#312e81}' +
+      '.fila .solo{flex:none;border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:0 10px;font:600 12px system-ui,sans-serif;color:#475569;cursor:pointer;white-space:nowrap}' +
+      '.fila .solo[aria-pressed="true"]{background:#4f46e5;border-color:#4f46e5;color:#fff}.fila .solo:disabled{opacity:.5;cursor:default}' +
+      '.fila input{flex:1;min-width:0}' +
+      '.vacio{margin:14px 0;padding:14px;border:1px dashed #cbd5e1;border-radius:10px;text-align:center;font:500 12px system-ui,sans-serif;color:#64748b}' +
       '.f.h{display:flex;align-items:center;gap:10px}.f.h .r{flex:1;margin:0;font-size:12.5px;font-weight:600;color:#334155}' +
       '.f.h input[type=number]{width:110px}.f.h input[type=text]{width:160px}.f.h select{width:auto;max-width:210px}.f.h input[type=color]{width:42px;height:30px;padding:1px}' +
       '.f.int .r{color:#b45309}.f.int .r::after{content:" · valor del programa"}' +
@@ -729,8 +736,9 @@ const EDITOR_BRIDGE = `
       else if (e.tipo === 'boolean') c = selector([['true', 'Sí'], ['false', 'No']], e.value);
       else if (ops) c = selector(ops.map(function(t, n){ return [String(n), (n + 1) + '. ' + corto(t, 44)]; }), e.value);
       else { c = document.createElement('input'); c.type = 'number'; c.step = 'any'; c.min = '0'; c.value = e.value; }
+      var marcar = function(){ it.classList.toggle('m', e.base !== undefined && String(e.value) !== String(e.base)); if (window.__lbContar) window.__lbContar(); };
       c.addEventListener('change', function(){
-        it.classList.add('c'); e.value = String(c.value);
+        it.classList.add('c'); e.value = String(c.value); marcar();
         if (!e.copia) { avisar({ type: e.tipo === 'text' ? 'script' : 'rule', at: e.at, value: e.value }); return; }
         // Un campo de una copia nueva se guarda dentro de su lista.
         var L = e.copia.L, item = L.actual[e.copia.k], donde = e.tipo === 'text' ? 'texts' : 'rules';
@@ -739,6 +747,16 @@ const EDITOR_BRIDGE = `
         avisar({ type: 'list', at: L.at, items: L.actual });
       });
       it.appendChild(c);
+      if (e.base !== undefined) {
+        // Volver al valor con el que llegó la pieza, campo por campo.
+        var rest = E('button', 'rest', 'Restaurar el original'); rest.type = 'button';
+        rest.title = 'Original: ' + corto(String(e.base), 160);
+        rest.addEventListener('click', function(ev){
+          ev.preventDefault(); c.value = String(e.base);
+          c.dispatchEvent(new Event('change'));
+        });
+        it.appendChild(rest); marcar();
+      }
       apuntar(it, rotulo + ' ' + e.value);
       if (e.tipo === 'text') textoCampos.push({ e: e, it: it, area: c });
       return it;
@@ -1016,7 +1034,10 @@ const EDITOR_BRIDGE = `
     cab.appendChild(fila0);
     cab.appendChild(E('p', '', 'Lo que la pieza hace y cómo se ve. Cada cambio se guarda al salir del campo; pulsa «Aplicar y recargar» para verla funcionar con ellos.'));
     var fila1 = E('div', 'fila'), buscar = document.createElement('input'); buscar.type = 'search'; buscar.placeholder = 'Buscar un texto, una regla, un color…';
-    fila1.appendChild(buscar); cab.appendChild(fila1);
+    var solo = E('button', 'solo', 'Cambios'); solo.type = 'button'; solo.setAttribute('aria-pressed', 'false');
+    solo.title = 'Ver solo lo que ya no es como llegó la pieza';
+    fila1.appendChild(buscar); fila1.appendChild(solo); cab.appendChild(fila1);
+    var vacio = E('p', 'vacio', 'Nada coincide. Borra la búsqueda o quita el filtro de cambios.'); vacio.hidden = true;
     var tabs = E('div', 'tabs'); tabs.setAttribute('role', 'tablist');
     var vistas = [['Funcionamiento', vFunc, nFunc], ['Apariencia', vApar, estilos.length + fondos.length], ['Avanzado', vAvan, avanzados.length]];
     var botones = vistas.map(function(v, n){
@@ -1026,7 +1047,7 @@ const EDITOR_BRIDGE = `
       tabs.appendChild(b); return b;
     });
     cab.appendChild(tabs);
-    panel.appendChild(cab); vistas.forEach(function(v){ panel.appendChild(v[1]); });
+    panel.appendChild(cab); panel.appendChild(vacio); vistas.forEach(function(v){ panel.appendChild(v[1]); });
     raiz.appendChild(abrir); raiz.appendChild(panel);
 
     abrir.addEventListener('click', function(){ panel.hidden = false; abrir.hidden = true; });
@@ -1081,16 +1102,37 @@ const EDITOR_BRIDGE = `
       if (activo && /^(TEXTAREA|INPUT|SELECT)$/.test(activo.tagName)) activo.dispatchEvent(new Event('change'));
       setTimeout(function(){ avisar({ type: 'reload' }); }, 400);
     });
-    buscar.addEventListener('input', function(){
-      var q = buscar.value.trim().toLowerCase();
-      campos.forEach(function(c){ c.it.hidden = !!q && c.texto.indexOf(q) === -1; });
-      // Una ficha o un grupo sin nada a la vista se esconde; con búsqueda, lo que queda se abre.
+    var filtrar = function(){
+      var q = buscar.value.trim().toLowerCase(), cambios = solo.getAttribute('aria-pressed') === 'true', activo = !!q || cambios;
+      campos.forEach(function(c){
+        var fuera = (!!q && c.texto.indexOf(q) === -1) || (cambios && !c.it.classList.contains('m') && !c.it.classList.contains('c'));
+        c.it.hidden = fuera;
+      });
+      // Una ficha o un grupo sin nada a la vista se esconde; con filtro, lo que queda se abre.
       Array.prototype.slice.call(raiz.querySelectorAll('.grupo,.caja,details.ficha')).reverse().forEach(function(c){
         var alguno = c.querySelector('.f:not([hidden]),.op:not([hidden])');
-        c.hidden = !!q && !alguno;
-        if (q && alguno && c.tagName === 'DETAILS') c.open = true;
+        c.hidden = activo && !alguno;
+        if (activo && alguno && c.tagName === 'DETAILS') c.open = true;
       });
-    });
+      // El título de un apartado se va con él: se queda solo si algo de lo suyo sigue a la vista.
+      Array.prototype.slice.call(raiz.querySelectorAll('.sec')).forEach(function(t){
+        var queda = false, sel = '.f:not([hidden]),.op:not([hidden])';
+        for (var x = t.nextElementSibling; x && !x.classList.contains('sec'); x = x.nextElementSibling) {
+          if (!x.hidden && (x.matches(sel) || x.querySelector(sel))) { queda = true; break; }
+        }
+        t.hidden = activo && !queda;
+      });
+      vacio.hidden = !activo || campos.some(function(c){ return !c.it.hidden; });
+    };
+    window.__lbContar = function(){
+      var n = campos.filter(function(c){ return c.it.classList.contains('m'); }).length;
+      solo.textContent = n ? 'Cambios · ' + n : 'Cambios';
+      if (!n && solo.getAttribute('aria-pressed') === 'true') { solo.setAttribute('aria-pressed', 'false'); filtrar(); }
+      solo.disabled = !n;
+    };
+    window.__lbContar();
+    buscar.addEventListener('input', filtrar);
+    solo.addEventListener('click', function(){ solo.setAttribute('aria-pressed', solo.getAttribute('aria-pressed') === 'true' ? 'false' : 'true'); filtrar(); });
     // Un texto del documento que el programa repite: se cambia en los dos sitios.
     window.__lbGuionCambiar = function(antes, ahora){
       textoCampos.forEach(function(c){
