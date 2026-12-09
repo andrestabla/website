@@ -1489,6 +1489,9 @@ const EDITOR_BRIDGE = `
         ft.appendChild(st); gt.appendChild(ft);
         var a = cs.textAlign; a = a === 'center' ? 'center' : (a === 'right' || a === 'end') ? 'right' : a === 'justify' ? 'justify' : 'left';
         opciones(gt, 'Alineación', [['Izquierda', 'left'], ['Centro', 'center'], ['Derecha', 'right'], ['Justificado', 'justify']], a, function(v){ formatear(el, { 'text-align': v }); });
+        opciones(gt, 'Interlineado', [['Original', ''], ['Compacto', '1.2'], ['Normal', '1.5'], ['Amplio', '1.8']], f['line-height'] || '', function(v){ formatear(el, { 'line-height': v || null }); });
+        opciones(gt, 'Espacio entre letras', [['Original', ''], ['Normal', '0'], ['Abierto', '0.04em'], ['Muy abierto', '0.1em']], f['letter-spacing'] || '', function(v){ formatear(el, { 'letter-spacing': v || null }); });
+        opciones(gt, 'Mayúsculas', [['Original', ''], ['Como está escrito', 'none'], ['Todo en mayúsculas', 'uppercase']], f['text-transform'] || '', function(v){ formatear(el, { 'text-transform': v || null }); });
       }
       var gf = grupo('Fondo y forma');
       var tonos = [['Claro', '#ffffff'], ['Gris', '#f1f5f9'], ['Oscuro', '#1e293b'], ['Negro', '#000000']];
@@ -1551,7 +1554,7 @@ const EDITOR_BRIDGE = `
         });
       }
       // Llevar el aspecto de un bloque a otro: se copia lo que da el aspecto, no el tamaño ni el sitio.
-      var ASPECTO = ['color', 'background-color', 'font-size', 'font-weight', 'font-style', 'text-decoration', 'text-align', 'padding-top', 'padding-bottom', 'border-radius', 'border', 'box-shadow'];
+      var ASPECTO = ['color', 'background-color', 'font-size', 'font-weight', 'font-style', 'text-decoration', 'text-align', 'line-height', 'letter-spacing', 'text-transform', 'padding-top', 'padding-bottom', 'border-radius', 'border', 'box-shadow'];
       var guardado = null;
       try { guardado = JSON.parse(sessionStorage.getItem('lbEstiloCopiado') || 'null'); } catch (e) {}
       var ge = grupo('Llevar el estilo a otro bloque'), fe = nodo('div', 'sw');
