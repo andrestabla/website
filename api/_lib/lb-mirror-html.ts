@@ -601,6 +601,9 @@ const EDITOR_BRIDGE = `
       '.panel input[type=text]{white-space:nowrap;overflow:hidden}.panel textarea{min-height:34px;resize:none;overflow:hidden}' +
       '.panel textarea:focus,.panel input[type=text]:focus{border-color:#4f46e5;box-shadow:0 0 0 3px rgba(79,70,229,.18)}' +
       '.mal{color:#be123c;font-size:11.5px;margin:-4px 0 8px}.nota{color:#64748b;font-size:12.5px;margin:0}' +
+      'details.atajos{margin:14px 0 4px;border-top:1px solid #e2e8f0;padding-top:10px;font-size:12px;color:#475569}' +
+      'details.atajos summary{cursor:pointer;font-weight:600;color:#64748b}' +
+      'details.atajos dl{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;margin:9px 0 0}details.atajos dt{font:600 11.5px/1.5 ui-monospace,Menlo,monospace;color:#0f172a;white-space:nowrap}details.atajos dd{margin:0}' +
       '.fila{display:flex;align-items:center;gap:8px;margin:0 0 9px;font-size:12.5px;color:#334155}.fila>span{flex:1}' +
       '.mini{width:60px;height:44px;object-fit:cover;border-radius:6px;border:1px solid #e2e8f0;background:#f8fafc}' +
       '.panel button.b{color:#3730a3;background:#eef2ff;height:28px;font-weight:600;font-size:12px}.panel button.b:hover{background:#e0e7ff}' +
@@ -1145,6 +1148,7 @@ const EDITOR_BRIDGE = `
       panel.classList.toggle('izq', innerWidth >= 900 || !((r.left + r.right) / 2 < pw && innerWidth > pw * 1.6));
       encajar(); pintarPanel(); recordar();
     }
+    var atajosAbiertos = false;
     function pintarPanel(){
       if (!abierto) return;
       var el = fijo;
@@ -1158,6 +1162,19 @@ const EDITOR_BRIDGE = `
       var alto = cuerpo.scrollTop;
       cuerpo.textContent = ''; pares = [];
       if (pestana === 'contenido') pintarContenido(el, libre); else pintarEstilo(el);
+      // Los atajos del bloque elegido, a mano y plegados: quien los busca los encuentra aquí.
+      if (!libre) {
+        var mac = /Mac|iPhone|iPad/.test(navigator.platform || ''), mando = mac ? '⌘' : 'Ctrl', alt = mac ? '⌥' : 'Alt';
+        var ay = nodo('details', 'atajos'), lista = nodo('dl');
+        ay.open = atajosAbiertos;
+        ay.addEventListener('toggle', function(){ atajosAbiertos = ay.open; });
+        ay.appendChild(nodo('summary', '', 'Atajos de teclado'));
+        [[alt + ' + ↑ / ↓', 'Subir o bajar el bloque'], [mando + ' + D', 'Duplicarlo'], ['Supr', 'Quitarlo'],
+         [mando + ' + Z', 'Deshacer'], [mando + ' + ' + (mac ? '⇧ + Z' : 'Y'), 'Rehacer'], ['Esc', 'Soltar el bloque']].forEach(function(x){
+          lista.appendChild(nodo('dt', '', x[0])); lista.appendChild(nodo('dd', '', x[1]));
+        });
+        ay.appendChild(lista); cuerpo.appendChild(ay);
+      }
       cuerpo.scrollTop = alto;
       requestAnimationFrame(function(){ pares.forEach(function(p){ crecer(p.campo); }); });
     }
