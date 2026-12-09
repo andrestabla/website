@@ -1257,6 +1257,32 @@ const EDITOR_BRIDGE = `
           asentar(el); pintarPanel();
         }));
         slots = slots.filter(function(s){ return !unidades.some(function(u){ return u.contains(s); }); });
+
+        // Una tabla también crece a lo ancho. Con celdas combinadas no se
+        // sabe qué es «una columna», así que ahí no se ofrece.
+        if (unidad === 'Fila' && seToca && !el.querySelector('[colspan],[rowspan]')) {
+          var ancho = unidades[0].children.length, gc = grupo('Columnas');
+          for (var c = 0; c < ancho; c++) (function(c){
+            var it = nodo('div', 'item'), cab = nodo('div', 'cab'), cabeza = unidades[0].children[c];
+            var dice = cabeza ? (cabeza.textContent || '').replace(/\\s+/g, ' ').trim() : '';
+            cab.appendChild(nodo('span', '', 'Columna ' + (c + 1) + (dice ? ' · ' + (dice.length > 28 ? dice.slice(0, 27) + '…' : dice) : '')));
+            if (ancho > 1) cab.appendChild(accion('b r', 'Quitar', 'Quitar esta columna de todas las filas', function(){
+              unidades.forEach(function(f){ var celda = f.children[c]; if (celda) f.removeChild(celda); });
+              asentar(el); pintarPanel();
+            }));
+            it.appendChild(cab); gc.appendChild(it);
+          })(c);
+          gc.appendChild(accion('b', '+ Añadir columna', '', function(){
+            unidades.forEach(function(f){
+              var ultima = f.children[f.children.length - 1]; if (!ultima) return;
+              var nueva = ultima.cloneNode(true), huecos = nueva.querySelectorAll('[data-lb-t],[data-lb-ct]');
+              if (huecos.length) Array.prototype.forEach.call(huecos, function(s, k){ s.textContent = k ? '' : 'Texto'; });
+              else nueva.textContent = 'Texto';
+              f.appendChild(nueva);
+            });
+            asentar(el); pintarPanel();
+          }));
+        }
       }
 
       if (slots.length) {

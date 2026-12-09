@@ -18,7 +18,7 @@ import type { LbIssue } from './lib/blocks'
 import {
   LB_STAT_LABELS, aiWritesFor, contentStats, deliveryIssues, familyOf, servesOriginal, validateResourceContent, type LbResourceContent,
 } from './lib/content'
-import type { LbFinal } from './lib/final'
+import { pendingPages, type LbFinal } from './lib/final'
 import type { LbInteractiveContent } from './lib/interactive'
 import type { LbMirrorContent } from './lib/mirror'
 import type { LbPodcastContent } from './lib/podcast'
@@ -1108,7 +1108,12 @@ export function ResourceBuilder() {
                 onSet={(status) => void setStageStatus(currentStage, status)}
                 onOpenNext={openStage}
                 // Aprobar un guion que no existe daría paso a producir sin nada de qué partir.
-                approveBlocked={currentStage === 'guion' && !stageState('GUION')?.docs.length ? 'Sube o escribe el guion antes de aprobarlo' : undefined}
+                approveBlocked={
+                  currentStage === 'guion' && !stageState('GUION')?.docs.length ? 'Sube o escribe el guion antes de aprobarlo'
+                  // Aprobar lo producido con retoques sin confirmar aprobaría una pieza que nadie más ha visto.
+                  : currentStage === 'producido' && pendingPages(final) > 0 ? 'Confirma o descarta los cambios de la pieza antes de aprobarla'
+                  : undefined
+                }
                 review={currentStage === 'producido' && producible ? {
                   url: resource.reviewEnabled ? reviewUrl || null : null,
                   canOpen: can(role, 'resource.share') && resource.status !== 'ARCHIVED',
