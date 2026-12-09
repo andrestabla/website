@@ -448,7 +448,7 @@ export const learningApi = {
     update: (resourceId: string, data: Record<string, unknown>): Promise<{ resource: ResourceRow; issues: LbIssue[]; contentRev?: string; pendingPublish?: boolean }> =>
       post('/api/learning/resources', { op: 'update', resourceId, ...data }),
     /** Lo mínimo para saber si el contenido cambió por debajo, sin traerlo. */
-    rev: (resourceId: string): Promise<{ contentRev: string; status: LbStatus }> =>
+    rev: (resourceId: string): Promise<{ contentRev: string; status: LbStatus; pendingPublish?: boolean }> =>
       post('/api/learning/resources', { op: 'rev', resourceId }),
     /** El historial del recurso, de lo más reciente a lo primero. */
     activity: (resourceId: string): Promise<{ events: LbEvent[] }> =>

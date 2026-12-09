@@ -362,6 +362,8 @@ export function ResourceBuilder() {
       const [fresh, head] = await Promise.all([learningApi.stages.list(resourceId), learningApi.resources.rev(resourceId)])
       setStages((prev) => (JSON.stringify(prev) === JSON.stringify(fresh) ? prev : fresh))
       setResource((prev) => (prev && prev.status !== head.status ? { ...prev, status: head.status } : prev))
+      // Otra persona, u otra pestaña, dejó cambios sin publicar o actualizó la publicación.
+      if (head.pendingPublish !== undefined && !dirty.current) setPendingPublish(head.pendingPublish)
       if (rev.current && head.contentRev !== rev.current && !dirty.current && saving !== 'saving') setStale(true)
     } catch {
       // Sin red un momento: se vuelve a intentar en el siguiente turno.

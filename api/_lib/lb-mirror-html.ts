@@ -1241,9 +1241,22 @@ const EDITOR_BRIDGE = `
         unidades.forEach(function(u, k){
           var it = nodo('div', 'item'), cab = nodo('div', 'cab');
           cab.appendChild(nodo('span', '', unidad + ' ' + (k + 1)));
-          if (seToca && unidades.length > 1) cab.appendChild(accion('b r', 'Quitar', unidad === 'Fila' ? 'Quitar esta fila' : 'Quitar este elemento de la lista', function(){
-            u.parentNode.removeChild(u); asentar(el); pintarPanel();
-          }));
+          if (seToca && unidades.length > 1) {
+            // Subir y bajar: solo entre iguales (una fila de encabezado no se cruza con las de datos).
+            var bots = nodo('span'); bots.style.cssText = 'display:flex;align-items:center;gap:4px';
+            var par = function(v){ return v && v.parentNode === u.parentNode && (!u.children[0] || !v.children[0] || v.children[0].tagName === u.children[0].tagName) ? v : null; };
+            var antes = par(unidades[k - 1]), despues = par(unidades[k + 1]);
+            if (antes) bots.appendChild(accion('b', '↑', unidad === 'Fila' ? 'Subir esta fila' : 'Subir este elemento', function(){
+              u.parentNode.insertBefore(u, antes); asentar(el); pintarPanel();
+            }));
+            if (despues) bots.appendChild(accion('b', '↓', unidad === 'Fila' ? 'Bajar esta fila' : 'Bajar este elemento', function(){
+              u.parentNode.insertBefore(despues, u); asentar(el); pintarPanel();
+            }));
+            bots.appendChild(accion('b r', 'Quitar', unidad === 'Fila' ? 'Quitar esta fila' : 'Quitar este elemento de la lista', function(){
+              u.parentNode.removeChild(u); asentar(el); pintarPanel();
+            }));
+            cab.appendChild(bots);
+          }
           it.appendChild(cab);
           slots.filter(function(s){ return u.contains(s); }).forEach(function(s){ campoTexto(it, s, ''); });
           gu.appendChild(it);

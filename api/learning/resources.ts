@@ -478,7 +478,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // Lo mínimo para saber, sin recargar, si el contenido cambió por debajo.
     if (op === 'rev') {
-      return res.status(200).json({ ok: true, contentRev: revOf(content), status: resource.status })
+      return res.status(200).json({
+        ok: true, contentRev: revOf(content), status: resource.status,
+        pendingPublish: resource.status === 'PUBLISHED' && publishedContentOf(resource) !== undefined,
+      })
     }
 
     // El historial del recurso: lo que dejó rastro, de lo más reciente a lo primero.
