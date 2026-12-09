@@ -1550,6 +1550,23 @@ const EDITOR_BRIDGE = `
           pintarPanel();
         });
       }
+      // Llevar el aspecto de un bloque a otro: se copia lo que da el aspecto, no el tamaño ni el sitio.
+      var ASPECTO = ['color', 'background-color', 'font-size', 'font-weight', 'font-style', 'text-decoration', 'text-align', 'padding-top', 'padding-bottom', 'border-radius', 'border', 'box-shadow'];
+      var guardado = null;
+      try { guardado = JSON.parse(sessionStorage.getItem('lbEstiloCopiado') || 'null'); } catch (e) {}
+      var ge = grupo('Llevar el estilo a otro bloque'), fe = nodo('div', 'sw');
+      fe.appendChild(accion('b', 'Copiar estilo', 'Copiar el aspecto de este bloque', function(b){
+        var o = {}; ASPECTO.forEach(function(k){ if (f[k]) o[k] = f[k]; });
+        try { sessionStorage.setItem('lbEstiloCopiado', JSON.stringify(o)); } catch (e) {}
+        pintarPanel();
+      }));
+      if (guardado && typeof guardado === 'object') fe.appendChild(accion('b', 'Pegar estilo', 'Dar a este bloque el aspecto copiado', function(){
+        var o = {}; ASPECTO.forEach(function(k){ o[k] = typeof guardado[k] === 'string' && guardado[k] ? guardado[k] : null; });
+        if (el.tagName !== 'FIGURE') o.overflow = null;
+        formatear(el, o); pintarPanel();
+      }));
+      ge.appendChild(fe);
+      if (guardado) ge.appendChild(nodo('p', 'nota', 'Hay un estilo copiado: elige otro bloque y pulsa «Pegar estilo».'));
       var hay = false; for (var k in f) hay = true;
       if (hay || el.__lbRico) cuerpo.appendChild(accion('b r', 'Quitar todo el formato', 'Volver al aspecto que traía la pieza', function(){ bLimpia.click(); pintarPanel(); }));
     }
