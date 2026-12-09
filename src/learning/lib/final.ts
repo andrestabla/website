@@ -280,7 +280,7 @@ function sanitizePatch(value: unknown): LbPatch | null {
     }
     case 'fmt': {
       // Solo propiedades de texto y valores sin nada que pueda cargar un recurso.
-      const allowed = ['color', 'background-color', 'font-size', 'font-weight', 'font-style', 'text-decoration', 'text-align', 'padding-top', 'padding-bottom', 'border-radius', 'width', 'height', 'margin-left', 'margin-right', 'display', 'overflow']
+      const allowed = ['color', 'background-color', 'font-size', 'font-weight', 'font-style', 'text-decoration', 'text-align', 'padding-top', 'padding-bottom', 'border-radius', 'width', 'height', 'margin-left', 'margin-right', 'display', 'overflow', 'border', 'box-shadow']
       const kept: string[] = []
       for (const part of str(raw.value, 400).split(';')) {
         const cut = part.indexOf(':')

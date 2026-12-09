@@ -1525,7 +1525,13 @@ const EDITOR_BRIDGE = `
       var fa = nodo('label', 'f'); fa.appendChild(la); fa.appendChild(ra); gf.appendChild(fa);
       var fb = nodo('label', 'f'); fb.appendChild(lab); fb.appendChild(rb); gf.appendChild(fb);
       var lg = nodo('label', 'ch'); lg.appendChild(liga); lg.appendChild(document.createTextNode('El mismo espacio arriba y abajo')); gf.appendChild(lg);
-      opciones(gf, 'Esquinas', [['Originales', ''], ['Suaves', '8px'], ['Redondas', '20px']], f['border-radius'] || '', function(v){ formatear(el, { 'border-radius': v || null }); });
+      var esMedio = /^(IMG|FIGURE|VIDEO)$/.test(el.tagName);
+      opciones(gf, 'Esquinas', [['Originales', ''], ['Rectas', '0'], ['Suaves', '8px'], ['Redondas', '20px']].concat(esMedio ? [['Círculo', '50%']] : []), f['border-radius'] || '', function(v){
+        // Una figura recorta lo que lleva dentro para que el redondeo se vea en la imagen.
+        formatear(el, { 'border-radius': v || null, 'overflow': v && v !== '0' && el.tagName === 'FIGURE' ? 'hidden' : null });
+      });
+      opciones(gf, 'Borde', [['Original', ''], ['Sin borde', '0'], ['Fino', '1px solid #cbd5e1'], ['Marcado', '2px solid #475569']], f['border'] || '', function(v){ formatear(el, { 'border': v || null }); });
+      opciones(gf, 'Sombra', [['Original', ''], ['Sin sombra', 'none'], ['Suave', '0 4px 14px #0f172a1f'], ['Marcada', '0 12px 32px #0f172a40']], f['box-shadow'] || '', function(v){ formatear(el, { 'box-shadow': v || null }); });
       if (/^(IMG|FIGURE|VIDEO|TABLE)$/.test(el.tagName)) {
         opciones(grupo('Tamaño'), 'Ancho', [['Original', ''], ['25 %', '25%'], ['50 %', '50%'], ['75 %', '75%'], ['100 %', '100%']], f.width || '', function(v){
           var o = { width: v || null };
@@ -1543,13 +1549,6 @@ const EDITOR_BRIDGE = `
           });
           pintarPanel();
         });
-        if (el.tagName !== 'TABLE') {
-          opciones(grupo('Esquinas'), 'Redondeo', [['Original', ''], ['Rectas', '0'], ['Suaves', '10px'], ['Redondas', '24px'], ['Círculo', '50%']], f['border-radius'] || '', function(v){
-            // Una figura recorta lo que lleva dentro para que el redondeo se vea en la imagen.
-            formatear(el, { 'border-radius': v || null, 'overflow': v && el.tagName === 'FIGURE' ? 'hidden' : null });
-            pintarPanel();
-          });
-        }
       }
       var hay = false; for (var k in f) hay = true;
       if (hay || el.__lbRico) cuerpo.appendChild(accion('b r', 'Quitar todo el formato', 'Volver al aspecto que traía la pieza', function(){ bLimpia.click(); pintarPanel(); }));
