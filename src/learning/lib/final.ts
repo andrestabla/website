@@ -280,14 +280,14 @@ function sanitizePatch(value: unknown): LbPatch | null {
     }
     case 'fmt': {
       // Solo propiedades de texto y valores sin nada que pueda cargar un recurso.
-      const allowed = ['color', 'background-color', 'font-size', 'font-weight', 'font-style', 'text-decoration', 'text-align', 'padding-top', 'padding-bottom', 'border-radius', 'width', 'height']
+      const allowed = ['color', 'background-color', 'font-size', 'font-weight', 'font-style', 'text-decoration', 'text-align', 'padding-top', 'padding-bottom', 'border-radius', 'width', 'height', 'margin-left', 'margin-right', 'display', 'overflow']
       const kept: string[] = []
       for (const part of str(raw.value, 400).split(';')) {
         const cut = part.indexOf(':')
         if (cut < 1) continue
         const name = part.slice(0, cut).trim().toLowerCase()
         const value = part.slice(cut + 1).trim()
-        if (allowed.includes(name) && /^[#\w .%-]{1,30}$/.test(value)) kept.push(`${name}:${value}`)
+        if (allowed.includes(name) && /^[#\w .%-]{1,30}$/.test(value) && (name !== 'display' || value === 'block') && (name !== 'overflow' || value === 'hidden')) kept.push(`${name}:${value}`)
       }
       return kept.length ? { op: 'fmt', at, value: kept.join(';') } : null
     }

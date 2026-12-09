@@ -1532,6 +1532,24 @@ const EDITOR_BRIDGE = `
           if (el.tagName === 'IMG' || el.tagName === 'VIDEO') o.height = v ? 'auto' : null;
           formatear(el, o);
         });
+        // Dónde queda cuando no ocupa todo el ancho. Una imagen o un video van en línea: para moverlos se vuelven bloque.
+        var enLinea = el.tagName === 'IMG' || el.tagName === 'VIDEO';
+        var sitio = f['margin-left'] === 'auto' && f['margin-right'] === 'auto' ? 'c' : f['margin-left'] === 'auto' ? 'd' : f['margin-right'] === 'auto' ? 'i' : '';
+        opciones(grupo('Posición'), 'Dónde queda', [['Original', ''], ['Izquierda', 'i'], ['Centro', 'c'], ['Derecha', 'd']], sitio, function(v){
+          formatear(el, {
+            'margin-left': !v ? null : v === 'i' ? '0' : 'auto',
+            'margin-right': !v ? null : v === 'd' ? '0' : 'auto',
+            'display': v && enLinea ? 'block' : null
+          });
+          pintarPanel();
+        });
+        if (el.tagName !== 'TABLE') {
+          opciones(grupo('Esquinas'), 'Redondeo', [['Original', ''], ['Rectas', '0'], ['Suaves', '10px'], ['Redondas', '24px'], ['Círculo', '50%']], f['border-radius'] || '', function(v){
+            // Una figura recorta lo que lleva dentro para que el redondeo se vea en la imagen.
+            formatear(el, { 'border-radius': v || null, 'overflow': v && el.tagName === 'FIGURE' ? 'hidden' : null });
+            pintarPanel();
+          });
+        }
       }
       var hay = false; for (var k in f) hay = true;
       if (hay || el.__lbRico) cuerpo.appendChild(accion('b r', 'Quitar todo el formato', 'Volver al aspecto que traía la pieza', function(){ bLimpia.click(); pintarPanel(); }));
