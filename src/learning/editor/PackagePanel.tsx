@@ -564,9 +564,10 @@ export function PackagePanel({
 
   // ── El asistente ──
   const outlines = useRef(new Map<string, (rows: AiPieceRow[]) => void>())
+  /** Leer y retocar la página abierta: lo usan el asistente y «Buscar y reemplazar». */
+  const tools = useRef<PieceAssist | null>(null)
   useEffect(() => {
-    if (!assist) return
-    assist.current = {
+    const api: PieceAssist = {
       outline: () => new Promise((resolve) => {
         const target = frame.current?.contentWindow
         const path = pageRef.current
@@ -599,7 +600,9 @@ export function PackagePanel({
         return done
       },
     }
-    return () => { assist.current = null }
+    tools.current = api
+    if (assist) assist.current = api
+    return () => { tools.current = null; if (assist) assist.current = null }
   })
 
   useEffect(() => {
@@ -770,6 +773,8 @@ export function PackagePanel({
         </div>
 
         <DeliveriesList resourceId={resourceId} deliveries={deliveries} piece="package" />
+
+        <FindReplace tools={tools} page={page} />
 
         <div className="mt-3 space-y-2 border-t border-slate-200 pt-3">
           <div className="flex items-center justify-between text-lb-xs">
@@ -1547,6 +1552,94 @@ function NewVersionDialog({
           {uploading ? <><Loader2 size={15} className="animate-spin" /> {uploading}</> : <><Upload size={15} /> Subir la V{next}</>}
         </button>
       </div>
+    </div>
+  )
+}
+
+
+/** Lo que se busca, como expresión: literal, sin que un punto o un paréntesis signifiquen otra cosa. */
+function findPattern(text: string, exact: boolean): RegExp {
+  return new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), exact ? 'g' : 'gi')
+}
+
+/**
+ * Buscar y reemplazar en los textos de la página abierta. Primero se cuenta,
+ * y solo entonces se ofrece reemplazar: son muchos textos de una vez, y se
+ * guardan como un solo cambio que «Deshacer» revierte entero.
+ */
+function FindReplace({ tools, page }: { tools: { current: PieceAssist | null }; page: string }) {
+  const [open, setOpen] = useState(false)
+  const [find, setFind] = useState('')
+  const [put, setPut] = useState('')
+  const [exact, setExact] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [found, setFound] = useState<{ page: string; hits: number; changes: AiPieceChange[] } | null>(null)
+  const [note, setNote] = useState('')
+
+  // Lo contado vale para lo que se buscó y para la página en que se buscó.
+  useEffect(() => { setFound(null); setNote('') }, [find, put, exact, page])
+
+  const search = async () => {
+    if (!find || !tools.current) return
+    setBusy(true); setNote('')
+    try {
+      const outline = await tools.current.outline()
+      if (!outline) { setNote('La página todavía está cargando. Inténtalo de nuevo.'); return }
+      const pattern = findPattern(find, exact)
+      let hits = 0
+      const changes: AiPieceChange[] = []
+      for (const row of outline.rows) {
+        if (row.k !== 't' || typeof row.text !== 'string') continue
+        const count = (row.text.match(pattern) || []).length
+        if (!count) continue
+        hits += count
+        changes.push({ op: 'text', at: row.n, value: row.text.replace(pattern, () => put) })
+      }
+      setFound({ page: outline.page, hits, changes })
+      if (!hits) setNote('No aparece en los textos de esta página.')
+    } finally { setBusy(false) }
+  }
+
+  const replace = () => {
+    if (!found || !found.hits || !tools.current) return
+    const done = tools.current.apply(found.page, found.changes)
+    setFound(null)
+    setNote(done
+      ? `${found.hits} ${found.hits === 1 ? 'reemplazo hecho' : 'reemplazos hechos'} en ${done} ${done === 1 ? 'texto' : 'textos'}.`
+      : 'La página cambió: vuelve a buscar.')
+  }
+
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="mt-3 flex w-full items-center gap-1.5 border-t border-slate-200 pt-3 text-lb-xs font-semibold text-slate-600 hover:text-lb-accent-700">
+        <Search size={12} /> Buscar y reemplazar
+      </button>
+    )
+  }
+  return (
+    <div className="mt-3 space-y-2 border-t border-slate-200 pt-3">
+      <div className="flex items-center justify-between">
+        <span className={eyebrowCls}>Buscar y reemplazar</span>
+        <button type="button" onClick={() => setOpen(false)} className="text-lb-2xs font-semibold text-slate-400 hover:text-slate-600">Cerrar</button>
+      </div>
+      <input value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void search() }} placeholder="Buscar en esta página" aria-label="Texto que se busca" className={fieldCls} />
+      <input value={put} onChange={(e) => setPut(e.target.value)} placeholder="Reemplazar por" aria-label="Texto que lo reemplaza" className={fieldCls} />
+      <label className="flex items-center gap-1.5 text-lb-xs text-slate-600">
+        <input type="checkbox" checked={exact} onChange={(e) => setExact(e.target.checked)} /> Distinguir mayúsculas
+      </label>
+      {found && found.hits > 0 ? (
+        <button type="button" onClick={replace} className="w-full rounded-lg bg-lb-accent-600 px-3 py-1.5 text-lb-xs font-bold text-white hover:bg-lb-accent-700">
+          Reemplazar {found.hits === 1 ? 'la coincidencia' : `las ${found.hits} coincidencias`}
+        </button>
+      ) : (
+        <button type="button" disabled={!find || busy} onClick={() => void search()} className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-lb-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+          {busy ? 'Buscando…' : 'Buscar'}
+        </button>
+      )}
+      {found && found.hits > 0 && (
+        <p className="text-lb-2xs leading-snug text-slate-500">En {found.changes.length} {found.changes.length === 1 ? 'texto' : 'textos'} de esta página. Se guarda como un solo cambio.</p>
+      )}
+      {note && <p className="text-lb-2xs leading-snug text-slate-600" role="status">{note}</p>}
     </div>
   )
 }
