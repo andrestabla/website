@@ -332,6 +332,20 @@ const EDITOR_BRIDGE = `
     if (t && t.closest && t.closest('[data-lb-t],[data-lb-ct],[data-lb-guion]')) event.stopPropagation();
   }, true);
 
+  // Deshacer y rehacer son del panel, que es quien guarda: fuera de un texto,
+  // Ctrl/Cmd + Z se le pasa. Dentro, deshace lo tecleado, como siempre.
+  window.addEventListener('keydown', function(event){
+    if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+    var k = String(event.key).toLowerCase();
+    if (k !== 'z' && k !== 'y') return;
+    var t = event.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    // Los campos del cajón viven en su propia raíz: desde fuera solo se ve su casa.
+    if (t && t.closest && t.closest('[data-lb-guion],[data-lb-barra]')) return;
+    event.preventDefault();
+    avisar({ type: k === 'y' || event.shiftKey ? 'redo' : 'undo' });
+  }, true);
+
   imagenes.forEach(function(img, index){
     img.setAttribute('data-lb-i', String(lbNum(img, index)));
     img.classList.add('lb-img');

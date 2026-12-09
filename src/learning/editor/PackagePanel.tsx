@@ -24,6 +24,8 @@ import { useDialogs } from '../../cotizador/ui/dialogs'
 import {
   Check, ExternalLink, Image as ImageIcon, Loader2, Plus, RotateCcw, Trash2, Upload, X,
   History, Code2,
+  Redo2,
+  Undo2,
 } from 'lucide-react'
 import { packageEditCount, type LbListItem, type LbPackage, type LbPatch } from '../lib/final'
 import { LB_BLOCK_SPECS, newId, type LbBlock, type LbBlockType } from '../lib/blocks'
@@ -56,6 +58,7 @@ type Incoming =
   /** Un texto de los que la pieza guarda dentro de su programa. */
   | { source: 'lb-mirror'; type: 'script'; at: number; value: string }
   | { source: 'lb-mirror'; type: 'reload' }
+  | { source: 'lb-mirror'; type: 'undo' | 'redo' }
   /** Una regla del programa o una variable de estilo. */
   | { source: 'lb-mirror'; type: 'rule' | 'style' | 'attr'; at: number; value: string }
   /** Se quiere cambiar la imagen de fondo número `at` de la hoja de estilo. */
@@ -146,7 +149,7 @@ function escape(value: string): string {
 export function PackagePanel({
   resourceId,
   pkg,
-  onChange,
+  onChange: emit,
   onUploaded,
   onCleared,
   emptyTitle,
@@ -210,6 +213,65 @@ export function PackagePanel({
   latest.current = pkg
   const pageRef = useRef(page)
   pageRef.current = page
+
+  // ── Deshacer y rehacer ──
+  // Cada cambio pasa por aquí antes de salir: lo que había se guarda para poder
+  // volver. Los cambios seguidos —teclear una frase, arrastrar un color— cuentan
+  // como un solo paso, que es como se deshace en cualquier editor.
+  const undoStack = useRef<Array<LbPackage['patches']>>([])
+  const redoStack = useRef<Array<LbPackage['patches']>>([])
+  const lastChange = useRef(0)
+  const [, setHistory] = useState(0)
+  const onChange = useCallback(
+    (next: LbPackage) => {
+      const current = latest.current
+      if (current && current.patches !== next.patches) {
+        const now = Date.now()
+        if (now - lastChange.current > 900) {
+          undoStack.current.push(current.patches)
+          if (undoStack.current.length > 80) undoStack.current.shift()
+        }
+        lastChange.current = now
+        redoStack.current = []
+        setHistory((value) => value + 1)
+      }
+      emit(next)
+    },
+    [emit]
+  )
+  const travel = useCallback(
+    (direction: 'undo' | 'redo') => {
+      const from = direction === 'undo' ? undoStack : redoStack
+      const to = direction === 'undo' ? redoStack : undoStack
+      const current = latest.current
+      const target = from.current.pop()
+      if (!current || !target) return
+      to.current.push(current.patches)
+      lastChange.current = 0
+      setHistory((value) => value + 1)
+      emit({ ...current, patches: target })
+      // La pieza se sirve con lo guardado: se recarga cuando el guardado termina.
+      awaitingSave.current = true
+      window.setTimeout(() => { if (awaitingSave.current) { awaitingSave.current = false; setFrameKey((value) => value + 1) } }, 6000)
+    },
+    [emit]
+  )
+  // Otra pieza u otra versión: su historial no sirve para esta.
+  useEffect(() => { undoStack.current = []; redoStack.current = []; setHistory((value) => value + 1) }, [resourceId])
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return
+      const key = event.key.toLowerCase()
+      if (key !== 'z' && key !== 'y') return
+      // Dentro de un campo, Ctrl+Z es del campo.
+      const target = event.target as HTMLElement | null
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return
+      event.preventDefault()
+      travel(key === 'y' || event.shiftKey ? 'redo' : 'undo')
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [travel])
 
   /** Añade un retoque a la página abierta, sustituyendo al que hubiera en ese sitio. */
   const patch = useCallback(
@@ -338,6 +400,10 @@ export function PackagePanel({
         case 'reload':
           reload()
           return
+        case 'undo':
+        case 'redo':
+          travel(data.type)
+          return
         case 'rule':
         case 'style':
         case 'attr':
@@ -369,7 +435,7 @@ export function PackagePanel({
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [patch, replaceKit, onChange])
+  }, [patch, replaceKit, onChange, travel])
 
   useEffect(() => {
     if (pkg && !pkg.pages.some((row) => row.path === page)) setPage(pkg.pages[0]?.path || '')
@@ -607,6 +673,28 @@ export function PackagePanel({
             </span>
           )}
           <div className="flex-1" />
+          <div className="inline-flex overflow-hidden rounded-lg border border-slate-300" role="group" aria-label="Historial de cambios">
+            <button
+              type="button"
+              onClick={() => travel('undo')}
+              disabled={!undoStack.current.length}
+              title="Deshacer el último cambio (Ctrl/Cmd + Z)"
+              aria-label="Deshacer"
+              className="inline-flex items-center gap-1 px-2 py-1 font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-35 disabled:hover:bg-transparent"
+            >
+              <Undo2 size={13} /> Deshacer
+            </button>
+            <button
+              type="button"
+              onClick={() => travel('redo')}
+              disabled={!redoStack.current.length}
+              title="Rehacer lo deshecho (Ctrl/Cmd + Mayús + Z)"
+              aria-label="Rehacer"
+              className="inline-flex items-center border-l border-slate-300 px-2 py-1 text-slate-600 hover:bg-slate-100 disabled:opacity-35 disabled:hover:bg-transparent"
+            >
+              <Redo2 size={13} />
+            </button>
+          </div>
           {pagePatches.length > 0 && (
             <button
               onClick={() => {
@@ -617,7 +705,7 @@ export function PackagePanel({
               }}
               className="inline-flex items-center gap-1 font-semibold text-slate-500 hover:text-rose-600"
             >
-              <RotateCcw size={12} /> Deshacer esta página ({pagePatches.length})
+              <RotateCcw size={12} /> Descartar esta página ({pagePatches.length})
             </button>
           )}
           <button
