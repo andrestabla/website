@@ -1252,6 +1252,17 @@ const EDITOR_BRIDGE = `
             if (despues) bots.appendChild(accion('b', '↓', unidad === 'Fila' ? 'Bajar esta fila' : 'Bajar este elemento', function(){
               u.parentNode.insertBefore(despues, u); asentar(el); pintarPanel();
             }));
+            bots.appendChild(accion('b', '+', unidad === 'Fila' ? 'Añadir una fila debajo de esta' : 'Añadir un elemento debajo de este', function(){
+              // Debajo del encabezado va una fila de datos, no otro encabezado.
+              var molde = u, sig = unidades[k + 1];
+              if (unidad === 'Fila' && u.querySelector('th') && !u.querySelector('td') && sig && sig.querySelector('td')) molde = sig;
+              var nuevo = molde.cloneNode(true), n = 0;
+              Array.prototype.forEach.call(nuevo.querySelectorAll('[data-lb-t],[data-lb-ct]'), function(s){
+                s.textContent = unidad === 'Fila' || n++ ? 'Texto' : 'Nuevo elemento';
+              });
+              if (molde === u) u.parentNode.insertBefore(nuevo, u.nextSibling); else molde.parentNode.insertBefore(nuevo, molde);
+              asentar(el); pintarPanel();
+            }));
             bots.appendChild(accion('b r', 'Quitar', unidad === 'Fila' ? 'Quitar esta fila' : 'Quitar este elemento de la lista', function(){
               u.parentNode.removeChild(u); asentar(el); pintarPanel();
             }));
@@ -1279,10 +1290,21 @@ const EDITOR_BRIDGE = `
             var it = nodo('div', 'item'), cab = nodo('div', 'cab'), cabeza = unidades[0].children[c];
             var dice = cabeza ? (cabeza.textContent || '').replace(/\\s+/g, ' ').trim() : '';
             cab.appendChild(nodo('span', '', 'Columna ' + (c + 1) + (dice ? ' · ' + (dice.length > 28 ? dice.slice(0, 27) + '…' : dice) : '')));
-            if (ancho > 1) cab.appendChild(accion('b r', 'Quitar', 'Quitar esta columna de todas las filas', function(){
-              unidades.forEach(function(f){ var celda = f.children[c]; if (celda) f.removeChild(celda); });
-              asentar(el); pintarPanel();
-            }));
+            if (ancho > 1) {
+              var bc = nodo('span'); bc.style.cssText = 'display:flex;align-items:center;gap:4px';
+              // Mover una columna es mover su celda en cada fila.
+              var correr = function(a, b){
+                unidades.forEach(function(f){ var x = f.children[a], y = f.children[b]; if (x && y) f.insertBefore(x, y); });
+                asentar(el); pintarPanel();
+              };
+              if (c > 0) bc.appendChild(accion('b', '←', 'Mover esta columna a la izquierda', function(){ correr(c, c - 1); }));
+              if (c < ancho - 1) bc.appendChild(accion('b', '→', 'Mover esta columna a la derecha', function(){ correr(c + 1, c); }));
+              bc.appendChild(accion('b r', 'Quitar', 'Quitar esta columna de todas las filas', function(){
+                unidades.forEach(function(f){ var celda = f.children[c]; if (celda) f.removeChild(celda); });
+                asentar(el); pintarPanel();
+              }));
+              cab.appendChild(bc);
+            }
             it.appendChild(cab); gc.appendChild(it);
           })(c);
           gc.appendChild(accion('b', '+ Añadir columna', '', function(){
