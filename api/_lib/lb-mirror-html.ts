@@ -596,6 +596,8 @@ const EDITOR_BRIDGE = `
       '.tabs button[aria-selected="true"]{color:#4338ca;border-bottom-color:#4f46e5}' +
       '.cuerpo{flex:1;overflow:auto;padding:14px 14px 84px}' +
       '.g{margin:0 0 18px}.g>h3{all:unset;display:block;margin:0 0 7px;font-weight:700;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#64748b}' +
+      '.panel .g>h3>button.plg{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:6px;width:100%;cursor:pointer;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;background:none;height:auto;padding:0}.panel .g>h3>button.plg::before{content:"";width:5px;height:5px;border-right:2px solid #94a3b8;border-bottom:2px solid #94a3b8;transform:rotate(45deg);margin:-3px 2px 0 1px;transition:transform .12s}' +
+      '.g.plegado{margin-bottom:10px}.panel .g.plegado>h3>button.plg::before{transform:rotate(-45deg);margin-top:0}.g.plegado>*:not(h3){display:none}.panel .g>h3>button.plg:focus-visible{outline:2px solid #4f46e5;outline-offset:3px;border-radius:4px}' +
       '.f{display:block;margin:0 0 9px}.f>span{display:block;font-size:11.5px;color:#475569;margin:0 0 3px}' +
       '.panel textarea,.panel input[type=text]{all:unset;box-sizing:border-box;display:block;width:100%;padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;color:#0f172a;background:#fff;white-space:pre-wrap;overflow-wrap:anywhere;cursor:text}' +
       '.panel input[type=text]{white-space:nowrap;overflow:hidden}.panel textarea{min-height:34px;resize:none;overflow:hidden}' +
@@ -1179,7 +1181,25 @@ const EDITOR_BRIDGE = `
       requestAnimationFrame(function(){ pares.forEach(function(p){ crecer(p.campo); }); });
     }
     function crecer(ta){ ta.style.height = 'auto'; ta.style.height = (ta.scrollHeight + 2) + 'px'; }
-    function grupo(nombre){ var g = nodo('section', 'g'); if (nombre) g.appendChild(nodo('h3', '', nombre)); cuerpo.appendChild(g); return g; }
+    // Cada grupo se pliega desde su título, y se queda como se dejó mientras dure la visita.
+    var plegados = {};
+    try { plegados = JSON.parse(sessionStorage.getItem('lbPlegados') || '{}') || {}; } catch (e) {}
+    function grupo(nombre){
+      var g = nodo('section', 'g');
+      if (nombre) {
+        // Un botón de verdad: Intro y la barra espaciadora lo activan sin depender de las teclas, que aquí se cortan.
+        var h = nodo('h3'), bt = nodo('button', 'plg', nombre); bt.type = 'button'; h.appendChild(bt);
+        var poner = function(){ g.classList.toggle('plegado', !!plegados[nombre]); bt.setAttribute('aria-expanded', plegados[nombre] ? 'false' : 'true'); };
+        var alternar = function(){
+          if (plegados[nombre]) delete plegados[nombre]; else plegados[nombre] = 1;
+          try { sessionStorage.setItem('lbPlegados', JSON.stringify(plegados)); } catch (e) {}
+          poner();
+        };
+        bt.addEventListener('click', alternar);
+        poner(); g.appendChild(h);
+      }
+      cuerpo.appendChild(g); return g;
+    }
     function pCampo(donde, rotulo, control){
       var f = nodo('label', 'f'); if (rotulo) f.appendChild(nodo('span', '', rotulo));
       f.appendChild(control); donde.appendChild(f); return f;
