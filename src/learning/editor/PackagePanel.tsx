@@ -74,13 +74,13 @@ type Incoming =
   | { source: 'lb-mirror'; type: 'native-add'; kind: string; order: string }
   | { source: 'lb-mirror'; type: 'text'; at: number; value: string }
   | { source: 'lb-mirror'; type: 'image'; at: number; src: string; alt: string; copy?: string; block?: number; index?: number }
-  | { source: 'lb-mirror'; type: 'add-before' | 'add-after' | 'remove'; at: number }
+  | { source: 'lb-mirror'; type: 'add-before' | 'add-after' | 'remove'; at: number; copy?: string }
   | { source: 'lb-mirror'; type: 'kit-edit' | 'kit-remove'; id: string; src: string }
   /** Duplicar o mover un bloque: su copia limpia, dónde va y, si se movió, cuál se quita. */
-  | { source: 'lb-mirror'; type: 'copy-add'; at: number; where: 'before' | 'after'; html: string; removeAt?: number }
+  | { source: 'lb-mirror'; type: 'copy-add'; at: number; where: 'before' | 'after'; html: string; removeAt?: number; near?: string }
   | { source: 'lb-mirror'; type: 'copy-dup'; id: string; html: string }
   /** Cambiar el texto de una copia, moverla (at, where) o quitarla (html null). */
-  | { source: 'lb-mirror'; type: 'copy-update'; id: string; html: string | null; at?: number; where?: 'before' | 'after'; reload?: boolean }
+  | { source: 'lb-mirror'; type: 'copy-update'; id: string; html: string | null; at?: number; where?: 'before' | 'after'; reload?: boolean; near?: string }
   | { source: 'lb-mirror'; type: 'at'; at: number }
 
 /**
@@ -150,6 +150,21 @@ function escape(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
+
+/**
+ * Inserta un HTML pegado a una copia, antes o después de ella. Las copias no
+ * tienen sitio propio: cuelgan del bloque de origen que les sirve de ancla, y
+ * entre las que comparten ancla la que va después en la lista queda más cerca
+ * de él. De ahí que el orden en la lista decida a qué lado cae la nueva.
+ */
+function insertNear(rows: LbPatch[], copyId: string, side: 'before' | 'after', html: string): LbPatch[] | null {
+  const index = rows.findIndex((row) => row.op === 'insert' && row.html.includes(`data-lb-copia="${copyId}"`))
+  const source = rows[index]
+  if (!source || source.op !== 'insert') return null
+  const cut = source.where === side ? index : index + 1
+  return [...rows.slice(0, cut), { op: 'insert', at: source.at, where: source.where, html }, ...rows.slice(cut)]
+}
+
 export function PackagePanel({
   resourceId,
   pkg,
@@ -193,7 +208,7 @@ export function PackagePanel({
   const [asking, setAsking] = useState<
     | { kind: 'image'; at: number; src: string; alt: string; copy?: string; block?: number; index?: number }
     | { kind: 'bg'; at: number }
-    | { kind: 'add'; at: number; where: 'before' | 'after' }
+    | { kind: 'add'; at: number; where: 'before' | 'after'; copy?: string }
     | { kind: 'kit'; id: string; block: LbBlock }
     | null
   >(null)
@@ -290,6 +305,18 @@ export function PackagePanel({
     [onChange]
   )
 
+  /** Pone un componente junto a un bloque de origen o junto a una copia. */
+  const addAt = (where: { at: number; where: 'before' | 'after'; copy?: string }, html: string) => {
+    const current = latest.current
+    if (typeof where.copy !== 'string' || !current) {
+      patch({ op: 'insert', at: where.at, where: where.where, html }, false)
+      return
+    }
+    const path = pageRef.current
+    const placed = insertNear(current.patches[path] || [], where.copy, where.where, html)
+    if (placed) onChange({ ...current, patches: { ...current.patches, [path]: placed } })
+  }
+
   /** Cambia el HTML de un componente ya insertado, o lo quita si llega null. */
   const replaceKit = useCallback(
     (id: string, html: string | null) => {
@@ -351,10 +378,10 @@ export function PackagePanel({
           return
         }
         case 'add-before':
-          setAsking({ kind: 'add', at: data.at, where: 'before' })
+          setAsking({ kind: 'add', at: data.at, where: 'before', copy: data.copy })
           return
         case 'add-after':
-          setAsking({ kind: 'add', at: data.at, where: 'after' })
+          setAsking({ kind: 'add', at: data.at, where: 'after', copy: data.copy })
           return
         case 'remove':
           patch({ op: 'remove', at: data.at })
@@ -374,21 +401,26 @@ export function PackagePanel({
           const isCopy = (row: LbPatch, id: string) => row.op === 'insert' && row.html.includes(`data-lb-copia="${id}"`)
           let next: LbPatch[] = rows
           if (data.type === 'copy-add') {
-            if (typeof data.html !== 'string' || !Number.isInteger(data.at)) return
+            if (typeof data.html !== 'string') return
             const where = data.where === 'before' ? 'before' : 'after'
-            next = [...rows, { op: 'insert', at: data.at, where, html: data.html }]
+            if (typeof data.near === 'string') {
+              const placed = insertNear(rows, data.near, where, data.html)
+              if (!placed) return
+              next = placed
+            } else if (Number.isInteger(data.at)) next = [...rows, { op: 'insert', at: data.at, where, html: data.html }]
+            else return
             const gone = data.removeAt
             if (Number.isInteger(gone)) next = [...next.filter((row) => !(row.op === 'remove' && row.at === gone)), { op: 'remove', at: gone as number }]
           } else if (data.type === 'copy-dup') {
             const source = rows.find((row) => isCopy(row, data.id))
             if (!source || source.op !== 'insert' || typeof data.html !== 'string') return
-            // Con el mismo anclaje y después en la lista, la nueva queda pegada a su original.
-            next = [...rows, { op: 'insert', at: source.at, where: source.where, html: data.html }]
+            next = insertNear(rows, data.id, 'after', data.html) || rows
           } else {
             const source = rows.find((row) => isCopy(row, data.id))
             if (!source || source.op !== 'insert') return
             const others = rows.filter((row) => row !== source)
             if (data.html === null) next = others
+            else if (typeof data.near === 'string') next = insertNear(others, data.near, data.where === 'before' ? 'before' : 'after', data.html) || rows
             else if (Number.isInteger(data.at)) next = [...others, { op: 'insert', at: data.at as number, where: data.where === 'before' ? 'before' : 'after', html: data.html }]
             else next = rows.map((row) => (row === source ? { ...source, html: data.html as string } : row))
           }
@@ -851,7 +883,7 @@ export function PackagePanel({
             directives={directives}
             onClose={() => setAsking(null)}
             onAdd={(block) => {
-              patch({ op: 'insert', at: asking.at, where: asking.where, html: kitHtml(block, directives, newId('k')) }, false)
+              addAt(asking, kitHtml(block, directives, newId('k')))
               setAsking(null)
               reload()
             }}
@@ -861,7 +893,7 @@ export function PackagePanel({
           <AddDialog
             onClose={() => setAsking(null)}
             onAdd={(html) => {
-              patch({ op: 'insert', at: asking.at, where: asking.where, html }, false)
+              addAt(asking, html)
               setAsking(null)
               reload()
             }}

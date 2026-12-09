@@ -176,7 +176,9 @@ function lbApply(patches){
   });
 
   var estructura = patches.filter(function(p){ return p.op === 'insert' || p.op === 'remove'; });
-  estructura.sort(function(a, b){ return b.at - a.at; });
+  // En el mismo sitio, primero lo que se inserta y después lo que se quita:
+  // lo insertado se coloca respecto a un bloque que tiene que seguir ahí.
+  estructura.sort(function(a, b){ return b.at - a.at || (a.op === 'remove' ? 1 : 0) - (b.op === 'remove' ? 1 : 0); });
   estructura.forEach(function(p){
     var el = bloques[p.at];
     if (!el || !el.parentNode) return;
@@ -666,7 +668,7 @@ const EDITOR_BRIDGE = `
       // se puede anclar un componente: se añade junto a un bloque de origen.
       [bArriba, bAbajo].forEach(function(x){ x.hidden = true; });
       sep1.hidden = si;
-      conMas = !si && !copia && !libre;
+      conMas = !si && !libre;
       bAsa.hidden = si || libre;
       bImagen.hidden = si || libre || !imagenDe(el);
       bSube.hidden = si || libre || !vecino(el, -1); bBaja.hidden = si || libre || !vecino(el, 1);
@@ -682,7 +684,7 @@ const EDITOR_BRIDGE = `
       if (!el) return null;
       var s = dir < 0 ? el.previousElementSibling : el.nextElementSibling;
       while (s && (s === anfitrion || s.hasAttribute('data-lb-guion') || s.tagName === 'SCRIPT' || s.tagName === 'STYLE')) s = dir < 0 ? s.previousElementSibling : s.nextElementSibling;
-      return s && s.hasAttribute('data-lb-b') ? s : null;
+      return s && (s.hasAttribute('data-lb-b') || s.hasAttribute('data-lb-copia')) ? s : null;
     }
     // ── Formato ──
     // Lo que se le ha dado a cada bloque se lleva aparte de su estilo propio:
@@ -941,26 +943,28 @@ const EDITOR_BRIDGE = `
     });
     // Un bloque de origen que cambia de sitio pasa a ser una copia en el nuevo.
     function llevar(el, ancla, donde){
-      var copia = el.getAttribute('data-lb-copia') || '', destino = Number(ancla.getAttribute('data-lb-b'));
-      var id = copia || nuevoId();
+      var copia = el.getAttribute('data-lb-copia') || '', id = copia || nuevoId();
       var html = lbLimpia(el, id); if (!cabe(html)) return;
       caja.hidden = true;
       recordar(id);
-      if (copia) avisar({ type: 'copy-update', id: copia, html: html, at: destino, where: donde, reload: true });
-      else avisar({ type: 'copy-add', at: destino, where: donde, html: html, removeAt: Number(el.getAttribute('data-lb-b')) });
+      var m = copia ? { type: 'copy-update', id: copia, html: html, where: donde, reload: true }
+        : { type: 'copy-add', where: donde, html: html, removeAt: Number(el.getAttribute('data-lb-b')) };
+      // El sitio se dice respecto a un bloque de origen o respecto a otra copia.
+      if (ancla.hasAttribute('data-lb-copia')) m.near = ancla.getAttribute('data-lb-copia'); else m.at = Number(ancla.getAttribute('data-lb-b'));
+      avisar(m);
     }
     function mover(dir){
       return function(el){ var v = vecino(el, dir); if (v) llevar(el, v, dir < 0 ? 'before' : 'after'); };
     }
-    en(masA, function(el, at){ avisar({ type: 'add-before', at: at }); });
-    en(masB, function(el, at){ avisar({ type: 'add-after', at: at }); });
+    en(masA, function(el, at, copia){ avisar(copia ? { type: 'add-before', at: 0, copy: copia } : { type: 'add-before', at: at }); });
+    en(masB, function(el, at, copia){ avisar(copia ? { type: 'add-after', at: 0, copy: copia } : { type: 'add-after', at: at }); });
 
     // ── Arrastrar ──
     // Se coge del asa y se suelta sobre otro bloque: una raya dice si cae
     // antes o después. Escape lo deja donde estaba.
     function bloqueBajo(x, y){
       var bajo = document.elementFromPoint(x, y);
-      return bajo && bajo.closest ? bajo.closest('[data-lb-b]') : null;
+      return bajo && bajo.closest ? bajo.closest('[data-lb-b],[data-lb-copia]') : null;
     }
     bAsa.addEventListener('pointerdown', function(ev){
       var el = elegido();
