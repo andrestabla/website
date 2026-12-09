@@ -1569,6 +1569,27 @@ const EDITOR_BRIDGE = `
         formatear(el, o); pintarPanel();
       }));
       ge.appendChild(fe);
+      // De una vez a todos los bloques de la misma clase de la página: un solo cambio, que se deshace de una vez.
+      var iguales = el.hasAttribute('data-lb-b') ? Array.prototype.filter.call(document.querySelectorAll('[data-lb-b]'), function(o){
+        return o !== el && o.tagName === el.tagName && !o.closest('[data-lb-copia],[data-lb-kit],[data-lb-guion],[data-lb-barra]') && !esSuelto(o);
+      }) : [];
+      if (iguales.length) {
+        var ft2 = nodo('div', 'sw');
+        ft2.appendChild(accion('b', 'Dar este estilo a ' + (iguales.length > 1 ? 'los otros ' + iguales.length + ' bloques' : 'el otro bloque') + ' «' + nombreDe(el) + '»', 'Todos los bloques de esta clase en la página quedan con el mismo aspecto', function(){
+          var filas = [];
+          iguales.forEach(function(o){
+            var g = formatoDe(o), partes = [], k;
+            ASPECTO.forEach(function(p){
+              if (f[p]) { g[p] = f[p]; o.style.setProperty(p, f[p]); } else if (g[p]) { delete g[p]; o.style.removeProperty(p); }
+            });
+            for (k in g) partes.push(k + ':' + g[k]);
+            o.__lbFmt = partes.join(';'); pintarFormato(o);
+            filas.push({ at: Number(o.getAttribute('data-lb-b')), value: o.__lbFmt });
+          });
+          pedir(); avisar({ type: 'fmt-many', rows: filas }); pintarPanel();
+        }));
+        ge.appendChild(ft2);
+      }
       if (guardado) ge.appendChild(nodo('p', 'nota', 'Hay un estilo copiado: elige otro bloque y pulsa «Pegar estilo».'));
       var hay = false; for (var k in f) hay = true;
       if (hay || el.__lbRico) cuerpo.appendChild(accion('b r', 'Quitar todo el formato', 'Volver al aspecto que traía la pieza', function(){ bLimpia.click(); pintarPanel(); }));

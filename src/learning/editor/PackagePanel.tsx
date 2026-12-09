@@ -70,6 +70,7 @@ type Incoming =
   | { source: 'lb-mirror'; type: 'media'; at: number; url: string }
   | { source: 'lb-mirror'; type: 'alt'; at: number; value: string }
   | { source: 'lb-mirror'; type: 'fmt'; at: number; value: string }
+  | { source: 'lb-mirror'; type: 'fmt-many'; rows: Array<{ at: number; value: string }> }
   /** Una lista de los datos de la pieza, rehecha: ítems añadidos, quitados o movidos. */
   | { source: 'lb-mirror'; type: 'list'; at: number; items: LbListItem[] }
   | { source: 'lb-mirror'; type: 'native-add'; kind: string; order: string }
@@ -526,6 +527,18 @@ export function PackagePanel({
           // Ya se ve en la pieza: no hace falta recargarla.
           patch({ op: 'fmt', at: data.at, value: data.value })
           return
+        case 'fmt-many': {
+          // El mismo aspecto para varios bloques: un solo cambio, que se deshace de una vez.
+          const current = latest.current
+          const rows = Array.isArray(data.rows) ? data.rows.filter((row) => row && Number.isInteger(row.at) && typeof row.value === 'string').slice(0, 400) : []
+          if (!current || !rows.length) return
+          const path = pageRef.current
+          const touched = new Set(rows.map((row) => row.at))
+          const kept = (current.patches[path] || []).filter((row) => !(row.op === 'fmt' && touched.has(row.at)))
+          const added: LbPatch[] = rows.filter((row) => row.value).map((row) => ({ op: 'fmt', at: row.at, value: row.value }))
+          onChange({ ...current, patches: { ...current.patches, [path]: [...kept, ...added] } })
+          return
+        }
         case 'unpatch': {
           // Volver al original es quitar el retoque, no guardar otro encima.
           const current = latest.current
