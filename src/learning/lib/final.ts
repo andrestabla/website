@@ -91,6 +91,11 @@ export type LbPatch =
    * alineación, como declaraciones de estilo de una lista cerrada.
    */
   | { op: 'fmt'; at: number; value: string }
+  /**
+   * Reescribir por dentro el bloque número `at`: es lo que queda cuando a una
+   * parte de su texto se le da negrita, cursiva o color.
+   */
+  | { op: 'html'; at: number; html: string }
 
 /**
  * Un elemento de una lista rehecha: un número es el elemento original de esa
@@ -99,7 +104,7 @@ export type LbPatch =
  */
 export type LbListItem = number | { from: number; texts?: Record<string, string>; rules?: Record<string, string> }
 
-export const LB_PATCH_OPS = ['text', 'image', 'insert', 'remove', 'prop', 'add', 'script', 'rule', 'style', 'bg', 'attr', 'list', 'fmt'] as const
+export const LB_PATCH_OPS = ['text', 'image', 'insert', 'remove', 'prop', 'add', 'script', 'rule', 'style', 'bg', 'attr', 'list', 'fmt', 'html'] as const
 
 /**
  * Lo que hace falta para servir un paquete: por dónde se entra, qué páginas
@@ -223,6 +228,10 @@ function sanitizePatch(value: unknown): LbPatch | null {
         })
       }
       return { op: 'list', at, items }
+    }
+    case 'html': {
+      const html = str(raw.html, 60_000)
+      return html.trim() ? { op: 'html', at, html } : null
     }
     case 'fmt': {
       // Solo propiedades de texto y valores sin nada que pueda cargar un recurso.

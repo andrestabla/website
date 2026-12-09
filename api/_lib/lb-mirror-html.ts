@@ -124,6 +124,14 @@ function lbApply(patches){
     if (p.alt !== undefined) img.setAttribute('alt', p.alt);
   });
 
+  // Un bloque reescrito por dentro: el que lleva formato en parte de su texto.
+  patches.filter(function(p){ return p.op === 'html'; }).forEach(function(p){
+    var el = bloques[p.at];
+    if (!el) return;
+    el.innerHTML = p.html;
+    el.__lbRico = 1;
+  });
+
   // El formato de un bloque: declaraciones sueltas que se suman a su estilo.
   patches.filter(function(p){ return p.op === 'fmt'; }).forEach(function(p){
     var el = bloques[p.at];
@@ -366,6 +374,11 @@ const EDITOR_BRIDGE = `
   // texto se edita en el sitio igual que el de cualquier otro, y lo que se
   // guarda es la copia entera, ya limpia de las marcas del editor.
   function lbLimpia(el, id){
+    var c = lbLimpiaNodo(el);
+    c.setAttribute('data-lb-copia', id);
+    return c.outerHTML;
+  }
+  function lbLimpiaNodo(el){
     var c = el.cloneNode(true);
     Array.prototype.slice.call(c.querySelectorAll('script,[data-lb-barra],.lb-bar,.lb-kitbar')).forEach(function(x){ x.parentNode.removeChild(x); });
     Array.prototype.slice.call(c.querySelectorAll('span.lb-slot')).forEach(function(x){
@@ -378,12 +391,11 @@ const EDITOR_BRIDGE = `
       if (x.getAttribute('class') === '') x.removeAttribute('class');
     });
     c.normalize();
-    c.setAttribute('data-lb-copia', id);
-    return c.outerHTML;
+    return c;
   }
-  var copias = Array.prototype.slice.call(document.body.querySelectorAll('[data-lb-copia]'));
-  copias.forEach(function(el){
-    el.classList.add('lb-block');
+  // Los textos de una copia, o de un bloque reescrito, no tienen número de
+  // origen: se editan en el sitio y lo que se guarda es su bloque entero.
+  function lbEditable(el){
     var w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null), n, suyos = [];
     while ((n = w.nextNode())) if (n.nodeValue && n.nodeValue.trim()) suyos.push(n);
     suyos.forEach(function(node){
@@ -392,16 +404,24 @@ const EDITOR_BRIDGE = `
       node.parentNode.insertBefore(span, node); span.appendChild(node);
       span.setAttribute('contenteditable', 'plaintext-only');
     });
-  });
+  }
+  function lbGuardar(el){
+    var copia = el.getAttribute('data-lb-copia');
+    if (copia) avisar({ type: 'copy-update', id: copia, html: lbLimpia(el, copia) });
+    else if (el.hasAttribute('data-lb-b')) avisar({ type: 'html', at: Number(el.getAttribute('data-lb-b')), html: lbLimpiaNodo(el).innerHTML });
+  }
+  var copias = Array.prototype.slice.call(document.body.querySelectorAll('[data-lb-copia]'));
+  copias.forEach(function(el){ el.classList.add('lb-block'); lbEditable(el); });
+  bloques.forEach(function(el){ if (el.__lbRico) lbEditable(el); });
   var copiaPendiente = {};
   document.addEventListener('input', function(event){
     var span = event.target && event.target.closest ? event.target.closest('[data-lb-ct]') : null;
-    var el = span ? span.closest('[data-lb-copia]') : null;
+    var el = span ? span.closest('[data-lb-copia],[data-lb-b]') : null;
     if (!el) return;
     span.classList.add('lb-changed');
-    var id = el.getAttribute('data-lb-copia');
+    var id = el.getAttribute('data-lb-copia') || ('b' + el.getAttribute('data-lb-b'));
     clearTimeout(copiaPendiente[id]);
-    copiaPendiente[id] = setTimeout(function(){ avisar({ type: 'copy-update', id: id, html: lbLimpia(el, id) }); }, 350);
+    copiaPendiente[id] = setTimeout(function(){ lbGuardar(el); }, 350);
   });
 
   document.addEventListener('input', function(event){
@@ -589,8 +609,58 @@ const EDITOR_BRIDGE = `
       bCursiva.setAttribute('aria-pressed', cs.fontStyle === 'italic' ? 'true' : 'false');
       var hex = aHex(cs.color); cTinta.value = hex; raya.style.background = hex;
       var hay = false; for (var k in f) hay = true;
-      bLimpia.hidden = !hay;
+      bLimpia.hidden = !hay && !el.__lbRico;
     }
+
+    // ── Formato de una parte del texto ──
+    // Con una palabra o una frase seleccionada, negrita, cursiva y color son
+    // para ella y no para el bloque. El bloque pasa a guardarse entero.
+    var rango = null, tintaParte = null;
+    function ricoPosible(el){
+      return !!el && /^(P|H[1-6]|UL|OL|BLOCKQUOTE)$/.test(el.tagName) && !el.querySelector('img,video,iframe,svg,input,button,select,textarea');
+    }
+    function parte(el){
+      if (!rango || rango.collapsed || !ricoPosible(el)) return null;
+      var c = rango.commonAncestorContainer;
+      if (c.nodeType !== 1) c = c.parentNode;
+      return c && el.contains(c) ? rango : null;
+    }
+    document.addEventListener('selectionchange', function(){
+      var s = document.getSelection();
+      if (s && s.rangeCount && !s.isCollapsed) rango = s.getRangeAt(0).cloneRange();
+      else if (document.activeElement !== anfitrion && !tintaParte) rango = null;
+      var el = elegido(); if (el && !caja.hidden && duda.hidden) rotular(el);
+    });
+    function envolver(el, etiqueta, estilo){
+      var r = parte(el); if (!r) return null;
+      var dentro = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentNode;
+      var ya = !estilo && dentro && dentro.closest ? dentro.closest(etiqueta) : null;
+      // Sobre algo que ya lo lleva, el botón lo quita.
+      if (ya && ya !== el && el.contains(ya) && ya.contains(r.endContainer)) {
+        while (ya.firstChild) ya.parentNode.insertBefore(ya.firstChild, ya);
+        ya.parentNode.removeChild(ya);
+        return el;
+      }
+      var w = document.createElement(etiqueta);
+      if (estilo) w.setAttribute('style', estilo);
+      try { w.appendChild(r.extractContents()); r.insertNode(w); } catch (e) { return null; }
+      return w;
+    }
+    function asentar(el){
+      el.innerHTML = lbLimpiaNodo(el).innerHTML;
+      lbEditable(el);
+      if (!el.hasAttribute('data-lb-copia')) el.__lbRico = 1;
+      lbGuardar(el);
+      rango = null; tintaParte = null;
+      try { document.getSelection().removeAllRanges(); } catch (e) {}
+      rotular(el); pintarFormato(el); pedir();
+    }
+    function rotular(el){
+      que.textContent = (/^H[1-6]$/.test(el.tagName) ? 'Título' : (NOMBRES[el.tagName] || 'Bloque')) +
+        (el.hasAttribute('data-lb-copia') ? ' · copia' : '') + (parte(el) ? ' · selección' : '');
+    }
+    // Pulsar la barra no debe soltar lo seleccionado en el texto.
+    caja.addEventListener('mousedown', function(ev){ if (ev.target !== cTinta) ev.preventDefault(); });
     var fmtPendiente = 0;
     function formatear(el, cambios, yaVisto){
       var f = formatoDe(el), k;
@@ -640,7 +710,7 @@ const EDITOR_BRIDGE = `
     function mostrar(el, forzar){
       if (!forzar && el === elegido() && !caja.hidden) return;
       actual = fijo ? actual : el;
-      que.textContent = (/^H[1-6]$/.test(el.tagName) ? 'Título' : (NOMBRES[el.tagName] || 'Bloque')) + (el.hasAttribute('data-lb-copia') ? ' · copia' : '');
+      rotular(el);
       dudar(false);
       pedir();
     }
@@ -719,8 +789,8 @@ const EDITOR_BRIDGE = `
       };
     }
     en(bSube, mover(-1)); en(bBaja, mover(1));
-    en(bNegra, function(el){ formatear(el, { 'font-weight': Number(getComputedStyle(el).fontWeight) >= 600 ? '400' : '700' }); });
-    en(bCursiva, function(el){ formatear(el, { 'font-style': getComputedStyle(el).fontStyle === 'italic' ? 'normal' : 'italic' }); });
+    en(bNegra, function(el){ if (parte(el)) { if (envolver(el, 'strong')) asentar(el); return; } formatear(el, { 'font-weight': Number(getComputedStyle(el).fontWeight) >= 600 ? '400' : '700' }); });
+    en(bCursiva, function(el){ if (parte(el)) { if (envolver(el, 'em')) asentar(el); return; } formatear(el, { 'font-style': getComputedStyle(el).fontStyle === 'italic' ? 'normal' : 'italic' }); });
     en(bAlinea, function(el){
       var a = getComputedStyle(el).textAlign;
       formatear(el, { 'text-align': a === 'center' ? 'right' : (a === 'right' || a === 'end') ? 'left' : 'center' });
@@ -734,11 +804,29 @@ const EDITOR_BRIDGE = `
     en(bMenos, talla(1 / 1.1)); en(bMas, talla(1.1));
     en(bLimpia, function(el){
       var f = formatoDe(el), fuera = {}, k; for (k in f) fuera[k] = null;
+      // Un bloque reescrito vuelve a ser el de la pieza: se quita el retoque y se recarga.
+      if (el.__lbRico && !el.hasAttribute('data-lb-copia')) {
+        var at = Number(el.getAttribute('data-lb-b'));
+        caja.hidden = true;
+        avisar({ type: 'unpatch', op: 'fmt', at: at });
+        avisar({ type: 'unpatch', op: 'html', at: at, reload: true });
+        return;
+      }
       formatear(el, fuera);
     });
     // El color se ve en el texto mientras se elige y se guarda al soltar.
-    cTinta.addEventListener('input', function(){ var el = elegido(); if (el) formatear(el, { color: cTinta.value }, 'aun-no'); });
-    cTinta.addEventListener('change', function(){ var el = elegido(); if (el) formatear(el, { color: cTinta.value }); });
+    cTinta.addEventListener('input', function(){
+      var el = elegido(); if (!el) return;
+      if (tintaParte) { tintaParte.style.color = cTinta.value; return; }
+      if (parte(el)) { tintaParte = envolver(el, 'span', 'color:' + cTinta.value); return; }
+      formatear(el, { color: cTinta.value }, 'aun-no');
+    });
+    cTinta.addEventListener('change', function(){
+      var el = elegido(); if (!el) return;
+      if (!tintaParte && parte(el)) tintaParte = envolver(el, 'span', 'color:' + cTinta.value);
+      if (tintaParte) { tintaParte.style.color = cTinta.value; asentar(el); return; }
+      formatear(el, { color: cTinta.value });
+    });
     tinta.addEventListener('click', function(){ var el = elegido(); if (el && !fijo) fijar(el); });
     window.__lbBarra = { anfitrion: anfitrion, caja: caja };
   })();

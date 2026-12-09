@@ -63,7 +63,8 @@ type Incoming =
   | { source: 'lb-mirror'; type: 'rule' | 'style' | 'attr'; at: number; value: string }
   /** Se quiere cambiar la imagen de fondo número `at` de la hoja de estilo. */
   | { source: 'lb-mirror'; type: 'bg'; at: number }
-  | { source: 'lb-mirror'; type: 'unpatch'; op: 'style' | 'bg' | 'fmt'; at: number }
+  | { source: 'lb-mirror'; type: 'unpatch'; op: 'style' | 'bg' | 'fmt' | 'html'; at: number; reload?: boolean }
+  | { source: 'lb-mirror'; type: 'html'; at: number; html: string }
   | { source: 'lb-mirror'; type: 'fmt'; at: number; value: string }
   /** Una lista de los datos de la pieza, rehecha: ítems añadidos, quitados o movidos. */
   | { source: 'lb-mirror'; type: 'list'; at: number; items: LbListItem[] }
@@ -422,12 +423,17 @@ export function PackagePanel({
         case 'unpatch': {
           // Volver al original es quitar el retoque, no guardar otro encima.
           const current = latest.current
-          if (!current || (data.op !== 'style' && data.op !== 'bg' && data.op !== 'fmt')) return
+          if (!current || (data.op !== 'style' && data.op !== 'bg' && data.op !== 'fmt' && data.op !== 'html')) return
           const path = pageRef.current
           const kept = (current.patches[path] || []).filter((row) => !(row.op === data.op && (row as { at?: number }).at === data.at))
           onChange({ ...current, patches: { ...current.patches, [path]: kept } })
+          if (data.reload) reload()
           return
         }
+        case 'html':
+          // Ya se ve en la pieza: no hace falta recargarla.
+          if (typeof data.html === 'string') patch({ op: 'html', at: data.at, html: data.html })
+          return
         case 'kit-edit':
           try { setAsking({ kind: 'kit', id: data.id, block: JSON.parse(data.src) as LbBlock }) } catch { /* sin fuente no hay qué editar */ }
           return
