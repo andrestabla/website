@@ -31,10 +31,12 @@ import {
   Gauge,
   Building2,
   DollarSign,
+  Users,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useCMS } from '../context/CMSContext'
+import { EcosystemUsageTab } from './analytics/EcosystemUsageTab'
 
 type MarketingRecipientActivity = {
   email: string
@@ -143,7 +145,7 @@ type MetricsData = {
   }
 }
 
-type AnalyticsTab = 'general' | 'cases' | 'marketing' | 'simulator'
+type AnalyticsTab = 'general' | 'ecosystem' | 'cases' | 'marketing' | 'simulator'
 type MarketingDateFilter = 'all' | '7d' | '30d' | '90d'
 type MarketingOpenFilter = 'all' | 'opened' | 'not-opened'
 
@@ -310,7 +312,7 @@ export function Analytics() {
   const [error, setError] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<AnalyticsTab>(() => {
     const value = searchParams.get('tab')
-    return value === 'cases' || value === 'marketing' || value === 'simulator' ? value : 'general'
+    return value === 'ecosystem' || value === 'cases' || value === 'marketing' || value === 'simulator' ? value : 'general'
   })
   const [campaignFilter, setCampaignFilter] = useState(() => searchParams.get('campaign') || 'all')
   const [dateFilter, setDateFilter] = useState<MarketingDateFilter>(() => {
@@ -1304,7 +1306,7 @@ export function Analytics() {
       <div>
         <h1 className="text-4xl font-black text-slate-900 tracking-tighter mb-2">Centro de Analítica</h1>
         <p className="text-slate-500 font-light">
-          Reorganiza la lectura por contexto: operación general, interacción con el generador de casos y rendimiento de campañas de email.
+          Reorganiza la lectura por contexto: operación general, uso de las plataformas del ecosistema por los usuarios, interacción con el generador de casos y rendimiento de campañas de email.
         </p>
       </div>
 
@@ -1321,6 +1323,7 @@ export function Analytics() {
           <div className="bg-white border border-slate-200">
             <div className="flex flex-wrap border-b border-slate-200">
               <AnalyticsTabButton active={activeTab === 'general'} onClick={() => setActiveTab('general')} icon={LayoutGrid} label="Datos generales" />
+              <AnalyticsTabButton active={activeTab === 'ecosystem'} onClick={() => setActiveTab('ecosystem')} icon={Users} label="Usuarios del ecosistema" />
               <AnalyticsTabButton active={activeTab === 'cases'} onClick={() => setActiveTab('cases')} icon={Sparkles} label="Interacción con generador de casos" />
               <AnalyticsTabButton active={activeTab === 'marketing'} onClick={() => setActiveTab('marketing')} icon={Mail} label="Campañas de email marketing" />
               <AnalyticsTabButton active={activeTab === 'simulator'} onClick={() => setActiveTab('simulator')} icon={Gauge} label="Simulador" />
@@ -1329,6 +1332,8 @@ export function Analytics() {
               <div className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-500">
                 {activeTab === 'general'
                   ? 'Vista operativa consolidada'
+                  : activeTab === 'ecosystem'
+                    ? 'Interacción de los usuarios de AlgoritmoT con cada plataforma del ecosistema'
                   : activeTab === 'cases'
                     ? 'Analítica específica del asistente /generador-casos'
                     : activeTab === 'simulator'
@@ -1340,6 +1345,7 @@ export function Analytics() {
 
           <div className="space-y-8">
             {activeTab === 'general' && tabContent?.general}
+            {activeTab === 'ecosystem' && <EcosystemUsageTab />}
             {activeTab === 'cases' && tabContent?.cases}
             {activeTab === 'marketing' && tabContent?.marketing}
             {activeTab === 'simulator' && tabContent?.simulator}
