@@ -73,7 +73,7 @@ type Incoming =
   | { source: 'lb-mirror'; type: 'list'; at: number; items: LbListItem[] }
   | { source: 'lb-mirror'; type: 'native-add'; kind: string; order: string }
   | { source: 'lb-mirror'; type: 'text'; at: number; value: string }
-  | { source: 'lb-mirror'; type: 'image'; at: number; src: string; alt: string }
+  | { source: 'lb-mirror'; type: 'image'; at: number; src: string; alt: string; copy?: string; block?: number; index?: number }
   | { source: 'lb-mirror'; type: 'add-before' | 'add-after' | 'remove'; at: number }
   | { source: 'lb-mirror'; type: 'kit-edit' | 'kit-remove'; id: string; src: string }
   /** Duplicar o mover un bloque: su copia limpia, dónde va y, si se movió, cuál se quita. */
@@ -191,7 +191,7 @@ export function PackagePanel({
   const [seccion, setSeccion] = useState(0)
   /** Lo que el marco acaba de señalar y espera respuesta. */
   const [asking, setAsking] = useState<
-    | { kind: 'image'; at: number; src: string; alt: string }
+    | { kind: 'image'; at: number; src: string; alt: string; copy?: string; block?: number; index?: number }
     | { kind: 'bg'; at: number }
     | { kind: 'add'; at: number; where: 'before' | 'after' }
     | { kind: 'kit'; id: string; block: LbBlock }
@@ -324,7 +324,7 @@ export function PackagePanel({
           patch({ op: 'text', at: data.at, value: data.value })
           return
         case 'image':
-          setAsking({ kind: 'image', at: data.at, src: data.src, alt: data.alt })
+          setAsking({ kind: 'image', at: data.at, src: data.src, alt: data.alt, copy: data.copy, block: data.block, index: data.index })
           return
         case 'prop':
           // Un color, un tamaño o el orden de los bloques: el control ya lo
@@ -786,7 +786,28 @@ export function PackagePanel({
             current={asking}
             onClose={() => setAsking(null)}
             onPick={(url, alt) => {
-              patch({ op: 'image', at: asking.at, url, alt })
+              // La imagen de una copia o de un bloque reescrito no tiene número:
+              // vive dentro del HTML de su retoque, y ahí se cambia.
+              const inside = typeof asking.copy === 'string' || Number.isInteger(asking.block)
+              if (inside) {
+                const rows = pkg.patches[page] || []
+                const next = rows.map((row) => {
+                  const mine =
+                    typeof asking.copy === 'string'
+                      ? row.op === 'insert' && row.html.includes(`data-lb-copia="${asking.copy}"`)
+                      : row.op === 'html' && row.at === asking.block
+                  if (!mine || (row.op !== 'insert' && row.op !== 'html')) return row
+                  const holder = document.createElement('template')
+                  holder.innerHTML = row.html
+                  const image = holder.content.querySelectorAll('img')[asking.index || 0]
+                  if (!image) return row
+                  image.setAttribute('src', url)
+                  image.removeAttribute('srcset')
+                  if (alt !== undefined) image.setAttribute('alt', alt)
+                  return { ...row, html: holder.innerHTML }
+                })
+                onChange({ ...pkg, patches: { ...pkg.patches, [page]: next } })
+              } else patch({ op: 'image', at: asking.at, url, alt })
               setAsking(null)
               reload()
             }}

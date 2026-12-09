@@ -580,6 +580,10 @@ const EDITOR_BRIDGE = `
       '.item{border:1px solid #e2e8f0;border-radius:10px;padding:9px 10px 2px;margin:0 0 8px}' +
       '.cab{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 7px;font-size:11.5px;font-weight:600;color:#475569}' +
       '.sw{display:flex;gap:4px;flex-wrap:wrap}' +
+      'button.t.u{text-decoration:underline;font:700 12px/1 system-ui,sans-serif}' +
+      '.lz{display:inline-flex;align-items:center;gap:2px}.caja.lz>*:not(.lz){display:none}' +
+      'input.url{all:unset;box-sizing:border-box;width:230px;max-width:52vw;height:26px;padding:0 8px;border-radius:7px;background:#fff;color:#0f172a;font:500 12px/1 system-ui,sans-serif;cursor:text}' +
+      'input.url.mal{box-shadow:0 0 0 2px #fb7185}' +
       'button.asa{width:22px;padding:0;justify-content:center;cursor:grab;touch-action:none;color:#c7d2fe}button.asa:active{cursor:grabbing}' +
       'button.mas{position:absolute;left:0;top:0;width:24px;height:24px;padding:0;justify-content:center;border-radius:50%;background:#4f46e5;box-shadow:0 0 0 2px #fff,0 3px 10px rgba(15,23,42,.3)}' +
       'button.mas:hover{background:#4338ca;transform-origin:center}' +
@@ -628,17 +632,24 @@ const EDITOR_BRIDGE = `
     var bMenos = boton('t s', '', 'A−', 'Texto más pequeño');
     var bMas = boton('t s', '', 'A+', 'Texto más grande');
     var bLimpia = boton('', '', 'Sin formato', 'Quitar el formato que se le dio aquí');
-    var FORMATO = [sep4, bNegra, bCursiva, bAlinea, tinta, bMenos, bMas, bLimpia];
+    var bRaya = boton('t u', '', 'S', 'Subrayado');
+    var bLazo = boton('', '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2.2-2.2a2.6 2.6 0 0 0-3.7-3.7l-.9.9M9.2 6.8a2.6 2.6 0 0 0-3.7 0L3.3 9a2.6 2.6 0 0 0 3.7 3.7l.9-.9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>', '', 'Enlace: selecciona un texto y ponle adónde lleva');
+    // El destino del enlace se escribe en la misma barra.
+    var fLazo = document.createElement('span'); fLazo.className = 'lz'; fLazo.hidden = true;
+    var iLazo = document.createElement('input'); iLazo.type = 'text'; iLazo.className = 'url'; iLazo.placeholder = 'https://…'; iLazo.spellcheck = false; iLazo.setAttribute('aria-label', 'Adónde lleva el enlace');
+    var bPon = boton('', '', 'Poner', 'Poner el enlace'), bSin = boton('', '', 'Quitar', 'Quitar el enlace'), bDeja = boton('', '', '✕', 'Dejarlo como está');
+    [iLazo, bPon, bSin, bDeja].forEach(function(x){ fLazo.appendChild(x); });
+    var FORMATO = [sep4, bNegra, bCursiva, bRaya, bLazo, bAlinea, tinta, bMenos, bMas, bLimpia];
     var sep3 = document.createElement('span'); sep3.className = 'sep';
     var bSube = boton('', ICONO.sube, '', 'Subir: ponerlo antes del elemento anterior');
     var bBaja = boton('', ICONO.baja, '', 'Bajar: ponerlo después del elemento siguiente');
-    var bDoble = boton('', ICONO.doble, '', 'Duplicar este elemento');
+    var bDoble = boton('', ICONO.doble, '', 'Duplicar este elemento (Ctrl/Cmd + D)');
     var sep2 = document.createElement('span'); sep2.className = 'sep';
     var bQuitar = boton('rojo', ICONO.quitar, '', 'Quitar este elemento');
     var duda = document.createElement('span'); duda.className = 'que'; duda.textContent = '¿Quitarlo?'; duda.hidden = true;
     var bSi = boton('si', '', 'Sí, quitar', 'Quitar este elemento de la pieza'); bSi.hidden = true;
     var bNo = boton('', '', 'No', 'Dejarlo como está'); bNo.hidden = true;
-    [masA, masB, bAsa, que, bEditar, sep1, bArriba, bAbajo, bImagen, sep4, bNegra, bCursiva, bAlinea, tinta, bMenos, bMas, bLimpia, sep3, bSube, bBaja, bDoble, sep2, bQuitar, duda, bSi, bNo].forEach(function(x){ caja.appendChild(x); });
+    [masA, masB, bAsa, que, bEditar, sep1, bArriba, bAbajo, bImagen, sep4, bNegra, bCursiva, bRaya, bLazo, bAlinea, tinta, bMenos, bMas, bLimpia, sep3, bSube, bBaja, bDoble, sep2, bQuitar, duda, bSi, bNo, fLazo].forEach(function(x){ caja.appendChild(x); });
     sombra.appendChild(caja);
     (document.body || document.documentElement).appendChild(anfitrion);
 
@@ -760,7 +771,7 @@ const EDITOR_BRIDGE = `
     }
     function rotular(el){ que.textContent = nombreDe(el) + (parte(el) ? ' · selección' : ''); }
     // Pulsar la barra no debe soltar lo seleccionado en el texto.
-    caja.addEventListener('mousedown', function(ev){ if (ev.target !== cTinta) ev.preventDefault(); });
+    caja.addEventListener('mousedown', function(ev){ if (ev.target !== cTinta && ev.target !== iLazo) ev.preventDefault(); });
     var fmtPendiente = 0;
     function formatear(el, cambios, yaVisto){
       var f = formatoDe(el), k;
@@ -790,7 +801,20 @@ const EDITOR_BRIDGE = `
     }
     function imagenDe(el){
       if (!el) return null;
-      return el.hasAttribute('data-lb-i') ? el : el.querySelector('[data-lb-i]');
+      return el.tagName === 'IMG' ? el : el.querySelector('img');
+    }
+    // Una imagen de origen se cambia por su número; la de una copia o la de un
+    // bloque reescrito, por el sitio que ocupa dentro de él.
+    function pedirImagen(img){
+      var m = { type: 'image', at: 0, src: img.getAttribute('src') || '', alt: img.getAttribute('alt') || '' };
+      if (img.hasAttribute('data-lb-i')) m.at = Number(img.getAttribute('data-lb-i'));
+      else {
+        var b = img.closest('[data-lb-copia],[data-lb-b]');
+        if (!b) return;
+        m.index = (b.tagName === 'IMG' ? [b] : Array.prototype.slice.call(b.querySelectorAll('img'))).indexOf(img);
+        if (b.hasAttribute('data-lb-copia')) m.copy = b.getAttribute('data-lb-copia'); else m.block = Number(b.getAttribute('data-lb-b'));
+      }
+      avisar(m);
     }
     function colocar(){
       pintado = 0;
@@ -861,11 +885,25 @@ const EDITOR_BRIDGE = `
     });
     // Doble clic sobre una imagen: cambiarla, sin pasar por la barra.
     document.addEventListener('dblclick', function(event){
-      var img = event.target && event.target.closest ? event.target.closest('img[data-lb-i]') : null;
-      if (img) avisar({ type: 'image', at: Number(img.getAttribute('data-lb-i')), src: img.getAttribute('src') || '', alt: img.getAttribute('alt') || '' });
+      var img = event.target && event.target.closest ? event.target.closest('img') : null;
+      if (img && !img.closest('[data-lb-kit],[data-lb-guion]')) pedirImagen(img);
     });
     window.addEventListener('keydown', function(event){
       if (event.key === 'Escape' && arrastre) { soltar(false); return; }
+      if (event.key === 'Escape' && !fLazo.hidden) { enlazar(false); return; }
+      // Las teclas de la barra y del panel no llegan a sus campos por el camino
+      // normal —se cortan para que no muevan la pieza—: Intro se atiende aquí.
+      if (event.key === 'Enter' && sombra.activeElement === iLazo) { event.preventDefault(); ponerLazo(); return; }
+      if (event.key === 'Enter' && sombra.activeElement && sombra.activeElement.tagName === 'TEXTAREA') { event.preventDefault(); return; }
+      // Atajos del bloque elegido. Mientras se escribe, las teclas son del texto.
+      if (fijo && !esSuelto(fijo) && duda.hidden && fLazo.hidden && !event.altKey === (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) {
+        var t = event.target, escribe = !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || (t.closest && !!t.closest('[data-lb-guion],[data-lb-barra]')));
+        var mando = event.metaKey || event.ctrlKey;
+        if (mando && !event.shiftKey && String(event.key).toLowerCase() === 'd' && !(t && t.closest && t.closest('[data-lb-guion],[data-lb-barra]'))) { event.preventDefault(); bDoble.click(); return; }
+        if (!escribe && !mando && (event.key === 'Delete' || event.key === 'Backspace')) { event.preventDefault(); bQuitar.click(); return; }
+        if (!escribe && event.altKey && event.key === 'ArrowUp' && !bSube.hidden) { event.preventDefault(); bSube.click(); return; }
+        if (!escribe && event.altKey && event.key === 'ArrowDown' && !bBaja.hidden) { event.preventDefault(); bBaja.click(); return; }
+      }
       if (event.key !== 'Escape' || !fijo) return;
       if (!duda.hidden) { dudar(false); pedir(); return; }
       fijar(null);
@@ -884,8 +922,7 @@ const EDITOR_BRIDGE = `
     en(bArriba, function(el, at){ avisar({ type: 'add-before', at: at }); });
     en(bAbajo, function(el, at){ avisar({ type: 'add-after', at: at }); });
     en(bImagen, function(el){
-      var img = imagenDe(el); if (!img) return;
-      avisar({ type: 'image', at: Number(img.getAttribute('data-lb-i')), src: img.getAttribute('src') || '', alt: img.getAttribute('alt') || '' });
+      var img = imagenDe(el); if (img) pedirImagen(img);
     });
     // Quitar pide una confirmación en la misma barra: es lo único que no se ve venir.
     en(bQuitar, function(el){ if (!fijo) fijar(el); dudar(true); pedir(); bNo.focus(); });
@@ -956,6 +993,52 @@ const EDITOR_BRIDGE = `
     bAsa.addEventListener('pointercancel', function(){ soltar(false); });
     en(bSube, mover(-1)); en(bBaja, mover(1));
     en(bNegra, function(el){ if (parte(el)) { if (envolver(el, 'strong')) asentar(el); return; } formatear(el, { 'font-weight': Number(getComputedStyle(el).fontWeight) >= 600 ? '400' : '700' }); });
+    en(bRaya, function(el){
+      if (parte(el)) { if (envolver(el, 'u')) asentar(el); return; }
+      formatear(el, { 'text-decoration': String(getComputedStyle(el).textDecorationLine || '').indexOf('underline') >= 0 ? 'none' : 'underline' });
+    });
+    // ── Enlace sobre el texto seleccionado ──
+    var lazoDe = null;
+    function enlazar(si){
+      caja.classList.toggle('lz', si); fLazo.hidden = !si; iLazo.classList.remove('mal');
+      if (!si) { lazoDe = null; var el = elegido(); if (el) rotular(el); }
+      pedir();
+    }
+    en(bLazo, function(el){
+      if (fijo !== el) fijar(el);
+      var r = parte(el), dentro = r ? (r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentNode) : null;
+      var ya = dentro && dentro.closest ? dentro.closest('a[href]') : null;
+      if (ya && !el.contains(ya)) ya = null;
+      if (!r && !ya) { que.textContent = 'Selecciona antes el texto'; pedir(); return; }
+      lazoDe = { el: el, ya: ya };
+      iLazo.value = ya ? ya.getAttribute('href') || '' : '';
+      bSin.hidden = !ya;
+      enlazar(true); iLazo.focus(); iLazo.select();
+    });
+    function ponerLazo(){
+      if (!lazoDe) return;
+      var el = lazoDe.el, a = lazoDe.ya, v = iLazo.value.trim();
+      if (/^www\\./i.test(v)) v = 'https://' + v;
+      else if (/^[^\\s@:\\/]+@[^\\s@]+\\.[^\\s@]+$/.test(v)) v = 'mailto:' + v;
+      if (!urlBuena(v)) { iLazo.classList.add('mal'); return; }
+      if (!a) {
+        var r = parte(el); if (!r) { enlazar(false); return; }
+        a = document.createElement('a');
+        try { a.appendChild(r.extractContents()); r.insertNode(a); } catch (e) { enlazar(false); return; }
+      }
+      a.setAttribute('href', v);
+      if (/^https?:/i.test(v)) { a.setAttribute('target', '_blank'); a.setAttribute('rel', 'noopener'); }
+      enlazar(false); asentar(el); pintarPanel();
+    }
+    en(bPon, ponerLazo);
+    en(bDeja, function(){ enlazar(false); });
+    en(bSin, function(){
+      if (!lazoDe || !lazoDe.ya) return;
+      var el = lazoDe.el, a = lazoDe.ya;
+      while (a.firstChild) a.parentNode.insertBefore(a.firstChild, a);
+      a.parentNode.removeChild(a);
+      enlazar(false); asentar(el); pintarPanel();
+    });
     en(bCursiva, function(el){ if (parte(el)) { if (envolver(el, 'em')) asentar(el); return; } formatear(el, { 'font-style': getComputedStyle(el).fontStyle === 'italic' ? 'normal' : 'italic' }); });
     en(bAlinea, function(el){
       var a = getComputedStyle(el).textAlign;
@@ -1096,7 +1179,6 @@ const EDITOR_BRIDGE = `
     }
     function campoTexto(donde, slot, rotulo){
       var ta = nodo('textarea'); ta.rows = 1; ta.value = decir(slot);
-      ta.addEventListener('keydown', function(ev){ if (ev.key === 'Enter') ev.preventDefault(); });
       ta.addEventListener('input', function(){
         var crudo = slot.textContent || '', antes = '', despues = '';
         // Los espacios de alrededor separan este texto de sus vecinos: se quedan.
@@ -1167,9 +1249,7 @@ const EDITOR_BRIDGE = `
           mini.src = img.currentSrc || img.src; mini.alt = '';
           fila.appendChild(mini);
           var num = img.hasAttribute('data-lb-i');
-          if (num) fila.appendChild(accion('b', 'Cambiar imagen', '', function(){
-            avisar({ type: 'image', at: Number(img.getAttribute('data-lb-i')), src: img.getAttribute('src') || '', alt: img.getAttribute('alt') || '' });
-          }));
+          if (num || img.closest('[data-lb-copia],[data-lb-b]')) fila.appendChild(accion('b', 'Cambiar imagen', '', function(){ pedirImagen(img); }));
           it.appendChild(fila);
           if (!num) {
             var dir = entrada(img.getAttribute('src'), 'https://…'), malI = nodo('div', 'mal', 'Pega una dirección que empiece por https://'); malI.hidden = true;
