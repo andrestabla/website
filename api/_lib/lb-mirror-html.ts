@@ -609,6 +609,7 @@ const EDITOR_BRIDGE = `
       '.fila{display:flex;align-items:center;gap:8px;margin:0 0 9px;font-size:12.5px;color:#334155}.fila>span{flex:1}' +
       '.mini{width:60px;height:44px;object-fit:cover;border-radius:6px;border:1px solid #e2e8f0;background:#f8fafc}' +
       '.panel button.b{color:#3730a3;background:#eef2ff;height:28px;font-weight:600;font-size:12px}.panel button.b:hover{background:#e0e7ff}' +
+      '.panel button.b.larga{height:auto;min-height:28px;padding:6px 9px;white-space:normal;line-height:1.3;text-align:left}' +
       '.panel button.b.r{color:#be123c;background:#fff1f2}.panel button.b.r:hover{background:#ffe4e6}' +
       '.panel button.b[aria-pressed="true"]{background:#4f46e5;color:#fff}' +
       '.item{border:1px solid #e2e8f0;border-radius:10px;padding:9px 10px 2px;margin:0 0 8px}' +
@@ -1614,7 +1615,7 @@ const EDITOR_BRIDGE = `
       var ASPECTO = ['color', 'background-color', 'font-size', 'font-weight', 'font-style', 'text-decoration', 'text-align', 'line-height', 'letter-spacing', 'text-transform', 'padding-top', 'padding-bottom', 'border-radius', 'border', 'box-shadow'];
       var guardado = null;
       try { guardado = JSON.parse(sessionStorage.getItem('lbEstiloCopiado') || 'null'); } catch (e) {}
-      var ge = grupo('Llevar el estilo a otro bloque'), fe = nodo('div', 'sw');
+      var ge = grupo('Llevar el estilo'), fe = nodo('div', 'sw');
       fe.appendChild(accion('b', 'Copiar estilo', 'Copiar el aspecto de este bloque', function(b){
         var o = {}; ASPECTO.forEach(function(k){ if (f[k]) o[k] = f[k]; });
         try { sessionStorage.setItem('lbEstiloCopiado', JSON.stringify(o)); } catch (e) {}
@@ -1632,7 +1633,8 @@ const EDITOR_BRIDGE = `
       }) : [];
       if (iguales.length) {
         var ft2 = nodo('div', 'sw');
-        ft2.appendChild(accion('b', 'Dar este estilo a ' + (iguales.length > 1 ? 'los otros ' + iguales.length + ' bloques' : 'el otro bloque') + ' «' + nombreDe(el) + '»', 'Todos los bloques de esta clase en la página quedan con el mismo aspecto', function(){
+        ft2.style.marginTop = '6px';
+        ft2.appendChild(accion('b larga', 'Dar este estilo a ' + (iguales.length > 1 ? 'los otros ' + iguales.length + ' bloques' : 'el otro bloque') + ' «' + nombreDe(el) + '»', 'Todos los bloques de esta clase en la página quedan con el mismo aspecto', function(){
           var filas = [];
           iguales.forEach(function(o){
             var g = formatoDe(o), partes = [], k;
@@ -1647,7 +1649,7 @@ const EDITOR_BRIDGE = `
         }));
         ge.appendChild(ft2);
       }
-      if (guardado) ge.appendChild(nodo('p', 'nota', 'Hay un estilo copiado: elige otro bloque y pulsa «Pegar estilo».'));
+      if (guardado) { var nt = nodo('p', 'nota', 'Hay un estilo copiado: elige otro bloque y pulsa «Pegar estilo».'); nt.style.marginTop = '8px'; ge.appendChild(nt); }
       var hay = false; for (var k in f) hay = true;
       if (hay || el.__lbRico) cuerpo.appendChild(accion('b r', 'Quitar todo el formato', 'Volver al aspecto que traía la pieza', function(){ bLimpia.click(); pintarPanel(); }));
     }
