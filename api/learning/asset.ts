@@ -25,7 +25,7 @@ import { guard, lbSessionState } from '../_lib/lb-auth.js'
 import { reviewOpen } from '../_lib/lb-review.js'
 import { injectEditsOnly } from '../_lib/lb-mirror-html.js'
 import { RISE_DATA_PATH, encodeRise, parseRise, riseWithEdits } from '../_lib/lb-rise.js'
-import { lbFiles, loadResourceByPublicId } from '../_lib/lb-store.js'
+import { asPublic, lbFiles, loadResourceByPublicId } from '../_lib/lb-store.js'
 import { readStored, workspaceBucket } from '../_lib/lb-storage.js'
 import { replacedAssetUrl } from '../_lib/lb-rise-native.js'
 import { packageAt, splitVersionPath } from '../_lib/lb-delivery.js'
@@ -80,7 +80,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // El archivo tiene que pertenecer al paquete que este recurso publica.
     const at = await packageAt({ resource, content, final, directives: loaded.directives }, split.version)
     if (!at) return res.status(404).send('Este recurso no tiene paquete')
-    const pkg = at.pkg
+    let pkg = at.pkg
 
     // Exactamente la misma puerta que la página: abierto de par en par, con
     // código, o con sesión. Si los archivos fueran más permisivos que la
@@ -93,6 +93,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       published &&
       (resource.shareMode === 'OPEN' ||
         (resource.shareMode === 'CODE' && hasAccess(req, publicId, resource.shareCode)))
+
+    // Por el enlace público, con cambios sin publicar, las correcciones que
+    // entran en los datos son las de lo publicado, igual que en la página.
+    if (open) pkg = (await packageAt(asPublic({ ...loaded, final }), split.version))?.pkg ?? pkg
 
     // Quien revisa por el enlace de revisión, identificado, ve los mismos
     // archivos que la página que se le sirve, aunque aún sea un borrador.

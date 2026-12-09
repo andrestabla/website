@@ -82,6 +82,36 @@ export type LoadedResource = {
  * público, ni la revisión, ni sus archivos lo encuentran. Solo la papelera lo
  * pide con includeTrashed, para restaurarlo o borrarlo del todo.
  */
+/**
+ * Lo que ve el público de un recurso publicado mientras tiene cambios sin
+ * publicar. Editar un recurso publicado no cambia su enlace: al primer cambio
+ * se aparta aquí el contenido que estaba publicado —junto a la pieza, en
+ * `assets`, que es donde ya vive lo que se entrega— y el público sigue viendo
+ * eso hasta que se actualiza la publicación. Sin esta copia, lo publicado es
+ * el contenido tal cual.
+ */
+export function publishedContentOf(resource: { assets?: unknown } | null | undefined): unknown | undefined {
+  const assets = resource?.assets
+  if (!assets || typeof assets !== 'object' || Array.isArray(assets)) return undefined
+  return (assets as Record<string, unknown>).publishedContent
+}
+
+/** `assets` con la copia de lo publicado puesta (o quitada, con undefined). */
+export function withPublishedContent(assets: unknown, kept: unknown | undefined): Record<string, unknown> {
+  const base = { ...((assets && typeof assets === 'object' && !Array.isArray(assets) ? assets : {}) as Record<string, unknown>) }
+  delete base.publishedContent
+  if (kept !== undefined) base.publishedContent = kept
+  return base
+}
+
+/** El recurso tal como lo ve el público: con el contenido publicado, si se apartó uno. */
+export function asPublic(loaded: LoadedResource): LoadedResource {
+  if (loaded.resource?.status !== 'PUBLISHED') return loaded
+  const kept = publishedContentOf(loaded.resource)
+  if (kept === undefined) return loaded
+  return { ...loaded, content: sanitizeResourceContent(loaded.resource.kind, kept, loaded.directives) }
+}
+
 export async function loadResource(id: string, options: { includeTrashed?: boolean } = {}): Promise<LoadedResource | null> {
   const resource = await lbResources().findUnique({ where: { id }, include: { workspace: true } })
   if (!resource) return null

@@ -437,13 +437,15 @@ export const learningApi = {
       reviewToken?: string | null
       /** El curso y el programa con planeación de los que parte el recurso, del más cercano al más lejano. */
       planning?: Array<{ folderId: string; name: string; type: string }>
+      /** Publicado y con cambios que el enlace público todavía no enseña. */
+      pendingPublish?: boolean
     }> =>
       post('/api/learning/resources', /^[A-Z0-9]+-[A-Z]{3}-\d{3}$/i.test(resourceIdOrCode)
         ? { op: 'get', code: resourceIdOrCode }
         : { op: 'get', resourceId: resourceIdOrCode }),
     create: (data: { workspaceId: string; kind: LbResourceKind; title: string; subtitle?: string; course?: string; unit?: string; tags?: string[]; folderId?: string | null }) =>
       post('/api/learning/resources', { op: 'create', ...data }),
-    update: (resourceId: string, data: Record<string, unknown>): Promise<{ resource: ResourceRow; issues: LbIssue[]; contentRev?: string }> =>
+    update: (resourceId: string, data: Record<string, unknown>): Promise<{ resource: ResourceRow; issues: LbIssue[]; contentRev?: string; pendingPublish?: boolean }> =>
       post('/api/learning/resources', { op: 'update', resourceId, ...data }),
     /** Lo mínimo para saber si el contenido cambió por debajo, sin traerlo. */
     rev: (resourceId: string): Promise<{ contentRev: string; status: LbStatus }> =>
@@ -459,6 +461,12 @@ export const learningApi = {
       post('/api/learning/resources', { op: 'notify-save', off }),
     publish: (resourceId: string) => post('/api/learning/resources', { op: 'publish', resourceId }),
     unpublish: (resourceId: string) => post('/api/learning/resources', { op: 'unpublish', resourceId }),
+    /** Lleva al enlace público los cambios hechos desde que se publicó. */
+    republish: (resourceId: string): Promise<{ resource: ResourceRow; issues: LbIssue[] }> =>
+      post('/api/learning/resources', { op: 'republish', resourceId }),
+    /** Descarta los cambios sin publicar: el contenido vuelve a ser el publicado. */
+    revertPublished: (resourceId: string): Promise<{ content: LbResourceContent; issues: LbIssue[]; contentRev?: string }> =>
+      post('/api/learning/resources', { op: 'revert-published', resourceId }),
     archive: (resourceId: string) => post('/api/learning/resources', { op: 'archive', resourceId }),
     share: (resourceId: string, data: { mode: LbShareMode; embedEnabled?: boolean; rotateCode?: boolean }): Promise<{ resource: ResourceRow; shareCode: string | null }> =>
       post('/api/learning/resources', { op: 'share', resourceId, ...data }),

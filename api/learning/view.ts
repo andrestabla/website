@@ -17,7 +17,7 @@ import { accessCookie, hasAccess } from '../_lib/lb-access.js'
 import { renderResourceHtml } from '../_lib/lb-render-any.js'
 import { renderMediaHtml } from '../_lib/lb-render-media.js'
 import { codeForm, servePackage, shell } from '../_lib/lb-serve-package.js'
-import { lbResources, loadResource, loadResourceByPublicId } from '../_lib/lb-store.js'
+import { asPublic, lbResources, loadResource, loadResourceByPublicId } from '../_lib/lb-store.js'
 import { mediaAt, packageAt } from '../_lib/lb-delivery.js'
 
 type VercelRequest = any
@@ -128,8 +128,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const publicId = String(req.query?.id || '')
     if (!publicId) return shell('Enlace incompleto', 'Falta el identificador del recurso.', 400, res)
 
-    const loaded = await loadResourceByPublicId(publicId)
-    if (!loaded) return shell('No encontrado', 'Este enlace no corresponde a ningún recurso.', 404, res)
+    const stored = await loadResourceByPublicId(publicId)
+    if (!stored) return shell('No encontrado', 'Este enlace no corresponde a ningún recurso.', 404, res)
+    // Con cambios sin publicar, el enlace sigue enseñando lo que se publicó.
+    const loaded = asPublic(stored)
     const { resource, workspace, directives, content } = loaded
 
     if (resource.status !== 'PUBLISHED' || resource.shareMode === 'OFF') {

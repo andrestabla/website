@@ -12,8 +12,7 @@
 import { denied, guard, lbSessionState, requireModule, visibleWorkspaces } from '../_lib/lb-auth.js'
 import {
   lbComments, lbFiles, lbFolders, lbPlannings, lbResources, lbVersions, lbWorkspaces, loadResource, newPublicId, newReviewToken, newShareCode,
-  snapshot, summarize, usersByIds,
-} from '../_lib/lb-store.js'
+  snapshot, summarize, usersByIds, publishedContentOf, withPublishedContent } from '../_lib/lb-store.js'
 import { resourceFolder, workspaceBucket } from '../_lib/lb-storage.js'
 import { lbDeliveries, liveVersion, pkgPrefix } from '../_lib/lb-delivery.js'
 import { ensureStage, lbStageDocs, lbStages, removeStageFiles } from '../_lib/lb-stages.js'
@@ -439,7 +438,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       op === 'get' ? 'resource.view'
       : op === 'versions' || op === 'deliveries' || op === 'rev' || op === 'activity' ? 'resource.view'
       : op === 'delete' || op === 'untrash' || op === 'purge' ? 'resource.delete'
-      : op === 'publish' || op === 'unpublish' || op === 'archive' ? 'resource.publish'
+      : op === 'publish' || op === 'unpublish' || op === 'republish' || op === 'archive' ? 'resource.publish'
       : op === 'share' || op === 'review' ? 'resource.share'
       : op === 'duplicate' ? 'resource.create'
       : 'resource.edit'
@@ -456,6 +455,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ok: true,
         resource: { ...summarize(resource), content, final, createdAt: resource.createdAt },
         contentRev: revOf(content),
+        pendingPublish: resource.status === 'PUBLISHED' && publishedContentOf(resource) !== undefined,
         workspace: { id: workspace.id, name: workspace.name, slug: workspace.slug, kind: workspace.kind },
         directives,
         role: check.role,
@@ -471,7 +471,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // El contenido y la pieza producida son de la etapa «Recurso producido»:
     // los escriben el gestor y el diseñador gráfico (src/learning/lib/roles.ts).
-    const touchesProduced = op === 'restore' || (op === 'update' && (body.content !== undefined || body.final !== undefined))
+    const touchesProduced = op === 'restore' || op === 'revert-published' || (op === 'update' && (body.content !== undefined || body.final !== undefined))
     if (touchesProduced && !canEditStage(check.role, 'producido')) {
       return res.status(403).json({ ok: false, error: 'El recurso producido lo editan el gestor y el diseñador gráfico' })
     }
@@ -515,14 +515,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       // La pieza final se guarda aparte del guion: editar un texto sobre el
       // original no toca el guion, y reescribir el guion no toca el original.
+      // Lo apartado como «lo publicado» viaja en el mismo campo: no se pierde al guardar la pieza.
+      let kept = publishedContentOf(resource)
       if (body.final !== undefined) {
-        data.assets = (sanitizeFinal(body.final) ?? {}) as any
+        data.assets = withPublishedContent(sanitizeFinal(body.final) ?? {}, kept) as any
       }
 
       let nextContent = content
       if (body.content !== undefined) {
         nextContent = sanitizeResourceContent(resource.kind, body.content, directives)
         data.content = nextContent as any
+        // Primer cambio sobre un recurso publicado: se aparta lo que estaba
+        // publicado, y el enlace lo sigue enseñando hasta que se actualice.
+        if (resource.status === 'PUBLISHED' && kept === undefined && revOf(nextContent) !== revOf(content)) {
+          kept = content
+          data.assets = withPublishedContent(data.assets ?? resource.assets, kept) as any
+        }
         // Una instantánea por sesión de trabajo, no por pulsación: solo si la
         // última tiene más de diez minutos.
         const last = await lbVersions().findFirst({ where: { resourceId }, orderBy: { createdAt: 'desc' } })
@@ -538,6 +546,44 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         issues: validateResourceContent(resource.kind, nextContent, directives),
         // La huella de lo que quedó guardado, leído de vuelta: es de la que parte el siguiente guardado.
         contentRev: revOf(sanitizeResourceContent(resource.kind, updated.content, directives)),
+        pendingPublish: updated.status === 'PUBLISHED' && publishedContentOf(updated) !== undefined,
+      })
+    }
+
+    // Llevar al enlace público los cambios hechos desde que se publicó.
+    if (op === 'republish') {
+      if (resource.status !== 'PUBLISHED') return res.status(400).json({ ok: false, error: 'Este recurso no está publicado' })
+      const issues = deliveryIssues(resource.kind, content, final, directives)
+      if (issues.some((issue) => issue.level === 'error')) {
+        return res.status(400).json({ ok: false, error: 'El recurso no cumple las directivas del workspace', issues })
+      }
+      await snapshot(resourceId, content, 'publish', check.session.userId)
+      const updated = await lbResources().update({
+        where: { id: resourceId },
+        data: { assets: withPublishedContent(resource.assets, undefined) as any },
+        include: { workspace: true },
+      })
+      return res.status(200).json({ ok: true, resource: summarize(updated), issues, pendingPublish: false })
+    }
+
+    // Descartar lo hecho desde que se publicó: el contenido vuelve a ser el publicado.
+    if (op === 'revert-published') {
+      const published = publishedContentOf(resource)
+      if (resource.status !== 'PUBLISHED' || published === undefined) {
+        return res.status(400).json({ ok: false, error: 'No hay cambios sin publicar que descartar' })
+      }
+      await snapshot(resourceId, content, 'restore', check.session.userId, 'Antes de descartar los cambios sin publicar')
+      const restored = sanitizeResourceContent(resource.kind, published, directives)
+      await lbResources().update({
+        where: { id: resourceId },
+        data: { content: restored as any, assets: withPublishedContent(resource.assets, undefined) as any },
+      })
+      return res.status(200).json({
+        ok: true,
+        content: restored,
+        issues: validateResourceContent(resource.kind, restored, directives),
+        contentRev: revOf(restored),
+        pendingPublish: false,
       })
     }
 
@@ -555,7 +601,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       await snapshot(resourceId, content, 'publish', check.session.userId)
       const updated = await lbResources().update({
         where: { id: resourceId },
-        data: { status: 'PUBLISHED', publishedAt: resource.publishedAt || new Date() },
+        // Publicar publica lo que hay: no queda nada apartado de una publicación anterior.
+        data: { status: 'PUBLISHED', publishedAt: resource.publishedAt || new Date(), assets: withPublishedContent(resource.assets, undefined) as any },
         include: { workspace: true },
       })
       return res.status(200).json({ ok: true, resource: summarize(updated), issues })
@@ -564,7 +611,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (op === 'unpublish') {
       const updated = await lbResources().update({
         where: { id: resourceId },
-        data: { status: 'DRAFT', shareMode: 'OFF' },
+        data: { status: 'DRAFT', shareMode: 'OFF', assets: withPublishedContent(resource.assets, undefined) as any },
         include: { workspace: true },
       })
       return res.status(200).json({ ok: true, resource: summarize(updated) })
@@ -714,7 +761,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       await snapshot(resourceId, content, 'restore', check.session.userId, 'Antes de restaurar')
       const restored = sanitizeResourceContent(resource.kind, version.content, directives)
-      await lbResources().update({ where: { id: resourceId }, data: { content: restored as any } })
+      // Restaurar una versión también es editar: con el recurso publicado, se aparta lo publicado.
+      const pin = resource.status === 'PUBLISHED' && publishedContentOf(resource) === undefined
+      await lbResources().update({
+        where: { id: resourceId },
+        data: { content: restored as any, ...(pin ? { assets: withPublishedContent(resource.assets, content) as any } : {}) },
+      })
       return res.status(200).json({
         ok: true,
         content: restored,

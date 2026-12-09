@@ -174,6 +174,12 @@ export function ResourceBuilder() {
   const conflicted = useRef(false)
   /** El contenido cambió por debajo y aquí no hay nada sin guardar: se ofrece verlo. */
   const [stale, setStale] = useState(false)
+  /** Publicado y con cambios que el enlace público todavía no enseña. */
+  const [pendingPublish, setPendingPublish] = useState(false)
+  /** Lo último que se hizo con esos cambios, para confirmarlo en pantalla. */
+  const [publishNote, setPublishNote] = useState<'' | 'updated' | 'discarded'>('')
+  /** Al descartar, el editor se vuelve a montar con el contenido publicado. */
+  const [editorNonce, setEditorNonce] = useState(0)
 
   const editable = can(role, 'resource.edit')
   // El recurso producido —sus editores, la pieza final y el asistente— es del
@@ -210,6 +216,7 @@ export function ResourceBuilder() {
       setConflict('')
       setStale(false)
       setFinal(payload.resource.final ?? null)
+      setPendingPublish(!!payload.pendingPublish)
       setIssues(payload.issues || [])
       setShareCode(payload.shareCode)
       setReviewToken(payload.reviewToken ?? null)
@@ -300,6 +307,7 @@ export function ResourceBuilder() {
         if (conflicted.current) { setSaving('idle'); return }
         const payload = await learningApi.resources.update(resourceId, { content: next, baseContentRev: rev.current || undefined })
         if (payload.contentRev) rev.current = payload.contentRev
+        if (payload.pendingPublish !== undefined) { setPendingPublish(payload.pendingPublish); if (payload.pendingPublish) setPublishNote('') }
         setStale(false)
         setIssues(payload.issues || [])
         setResource((prev) => (prev ? { ...prev, ...payload.resource, content: next } : prev))
@@ -476,10 +484,54 @@ export function ResourceBuilder() {
         : await learningApi.resources.publish(resource.id)
       setResource((prev) => (prev ? { ...prev, ...payload.resource } : prev))
       if (payload.issues) setIssues(payload.issues)
+      // Publicar o retirar deja el enlace igual que el contenido: nada pendiente.
+      setPendingPublish(false); setPublishNote('')
     } catch (e: any) {
       setError(e.message)
       if (e.issues) { setIssues(e.issues); setTab('revision') }
     } finally { setBusy('') }
+  }
+
+  /** Lleva al enlace público lo editado desde que se publicó, previa confirmación. */
+  const updatePublication = async () => {
+    if (!resource) return
+    const ok = await confirm(
+      `¿Actualizar la publicación de «${resource.title}»?\n\nQuien tenga el enlace o el incrustado pasará a ver los cambios que hiciste desde que se publicó.`,
+      { title: 'Actualizar la publicación', okLabel: 'Actualizar la publicación' }
+    )
+    if (!ok) return
+    await flush()
+    setBusy('republish'); setError('')
+    try {
+      const payload = await learningApi.resources.republish(resource.id)
+      setResource((prev) => (prev ? { ...prev, ...payload.resource } : prev))
+      setPendingPublish(false); setPublishNote('updated')
+    } catch (e: any) {
+      setError(e.message)
+      if (e.issues) { setIssues(e.issues); setTab('revision') }
+    } finally { setBusy('') }
+  }
+
+  /** Descarta lo editado desde que se publicó: el contenido vuelve a ser el publicado. */
+  const discardUnpublished = async () => {
+    if (!resource) return
+    const ok = await confirm(
+      'Se descartan los cambios hechos desde que se publicó y el recurso vuelve a como está publicado.\n\nAntes se guarda una versión, así que se pueden recuperar desde el historial de la entrega.',
+      { title: 'Descartar los cambios sin publicar', okLabel: 'Descartar', danger: true }
+    )
+    if (!ok) return
+    if (timer.current) window.clearTimeout(timer.current)
+    dirty.current = false
+    setBusy('republish'); setError('')
+    try {
+      const payload = await learningApi.resources.revertPublished(resource.id)
+      setContent(payload.content)
+      if (payload.contentRev) rev.current = payload.contentRev
+      setIssues(payload.issues || [])
+      setPreviewNonce((value) => value + 1)
+      setEditorNonce((value) => value + 1)
+      setPendingPublish(false); setPublishNote('discarded')
+    } catch (e: any) { setError(e.message) } finally { setBusy('') }
   }
 
   const setShare = async (mode: LbShareMode, options: { embedEnabled?: boolean; rotateCode?: boolean } = {}) => {
@@ -953,6 +1005,32 @@ export function ResourceBuilder() {
         </Notice>
       )}
 
+      {published && pendingPublish && editProduced && !servesOriginal(resource.kind, content, final) && (
+        <Notice
+          tone="warning"
+          variant="band"
+          title="Hay cambios sin publicar"
+          action={
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" disabled={busy === 'republish'} onClick={() => void discardUnpublished()} className="rounded-lg border border-amber-300 px-3 py-1.5 text-lb-xs font-semibold text-amber-900 hover:bg-white disabled:opacity-50">Descartar</button>
+              {can(role, 'resource.publish') && (
+                <button type="button" disabled={busy === 'republish'} onClick={() => void updatePublication()} className="rounded-lg bg-amber-600 px-3 py-1.5 text-lb-xs font-bold text-white hover:bg-amber-700 disabled:opacity-50">Actualizar la publicación</button>
+              )}
+            </div>
+          }
+        >
+          Están guardados y los ve el equipo, pero el enlace público sigue enseñando lo que se publicó.
+          {can(role, 'resource.publish') ? ' Actualiza la publicación cuando estén listos.' : ' Quien publica el recurso decide cuándo actualizarla.'}
+        </Notice>
+      )}
+      {publishNote && !pendingPublish && (
+        <Notice tone="success" variant="band" onClose={() => setPublishNote('')}>
+          {publishNote === 'updated'
+            ? 'Publicación actualizada: el enlace público ya enseña los cambios.'
+            : 'Cambios descartados: el recurso está como se publicó.'}
+        </Notice>
+      )}
+
       <StageBar stages={visibleStages} current={currentStage} statusOf={stageStatus} onOpen={openStage} route={stageRoute} />
 
       {/* El conmutador del teléfono solo tiene sentido donde está el asistente del recurso. */}
@@ -1094,23 +1172,24 @@ export function ResourceBuilder() {
                 }
                 switch (familyOf(resource.kind)) {
                   case 'scenes':
-                    return <SceneEditor {...shared} content={content as LbInteractiveContent} onChange={onContentChange} />
+                    return <SceneEditor key={editorNonce} {...shared} content={content as LbInteractiveContent} onChange={onContentChange} />
                   case 'podcast':
                     return (
                       <PodcastEditor
-                        {...shared}
+                        key={editorNonce} {...shared}
                         resourceId={resource.id}
                         content={content as LbPodcastContent}
                         onChange={onContentChange}
                       />
                     )
                   case 'video':
-                    return <VideoEditor {...shared} content={content as LbVideoContent} onChange={onContentChange} />
+                    return <VideoEditor key={editorNonce} {...shared} content={content as LbVideoContent} onChange={onContentChange} />
                   case 'route':
-                    return <RouteEditor {...shared} content={content as LbRouteContent} onChange={onContentChange} />
+                    return <RouteEditor key={editorNonce} {...shared} content={content as LbRouteContent} onChange={onContentChange} />
                   case 'mirror':
                     return (
                       <MirrorEditor
+                        key={editorNonce}
                         resourceId={resource.id}
                         directives={directives}
                         issues={issues}
@@ -1119,7 +1198,7 @@ export function ResourceBuilder() {
                       />
                     )
                   default:
-                    return <GuionEditor {...shared} content={content as LbContent} onChange={onContentChange} />
+                    return <GuionEditor key={editorNonce} {...shared} content={content as LbContent} onChange={onContentChange} />
                 }
               })()}
 
