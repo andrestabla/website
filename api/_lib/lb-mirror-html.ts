@@ -594,7 +594,7 @@ const EDITOR_BRIDGE = `
       '.tabs{display:flex;gap:14px;padding:0 14px;border-bottom:1px solid #e2e8f0}' +
       '.tabs button{height:32px;padding:0 2px;border-radius:0;border-bottom:2px solid transparent;font-weight:600}.tabs button:hover{background:none;color:#0f172a}' +
       '.tabs button[aria-selected="true"]{color:#4338ca;border-bottom-color:#4f46e5}' +
-      '.cuerpo{flex:1;overflow:auto;padding:14px 14px 24px}' +
+      '.cuerpo{flex:1;overflow:auto;padding:14px 14px 84px}' +
       '.g{margin:0 0 18px}.g>h3{all:unset;display:block;margin:0 0 7px;font-weight:700;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#64748b}' +
       '.f{display:block;margin:0 0 9px}.f>span{display:block;font-size:11.5px;color:#475569;margin:0 0 3px}' +
       '.panel textarea,.panel input[type=text]{all:unset;box-sizing:border-box;display:block;width:100%;padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;color:#0f172a;background:#fff;white-space:pre-wrap;overflow-wrap:anywhere;cursor:text}' +
@@ -610,7 +610,7 @@ const EDITOR_BRIDGE = `
       '.panel button.b.r{color:#be123c;background:#fff1f2}.panel button.b.r:hover{background:#ffe4e6}' +
       '.panel button.b[aria-pressed="true"]{background:#4f46e5;color:#fff}' +
       '.item{border:1px solid #e2e8f0;border-radius:10px;padding:9px 10px 2px;margin:0 0 8px}' +
-      '.cab{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 7px;font-size:11.5px;font-weight:600;color:#475569}' +
+      '.cab{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 7px;font-size:11.5px;font-weight:600;color:#475569}.cab>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cab>span+span{flex:none}' +
       '.sw{display:flex;gap:4px;flex-wrap:wrap}' +
       'button.t.u{text-decoration:underline;font:700 12px/1 system-ui,sans-serif}' +
       '.lz{display:inline-flex;align-items:center;gap:2px}.caja.lz>*:not(.lz){display:none}' +
@@ -1280,10 +1280,10 @@ const EDITOR_BRIDGE = `
               if (molde === u) u.parentNode.insertBefore(nuevo, u.nextSibling); else molde.parentNode.insertBefore(nuevo, molde);
               asentar(el); pintarPanel();
             }));
-            bots.appendChild(accion('b', 'Duplicar', unidad === 'Fila' ? 'Duplicar esta fila con su contenido' : 'Duplicar este elemento con su contenido', function(){
+            bots.appendChild(accion('b', '⧉', unidad === 'Fila' ? 'Duplicar esta fila con su contenido' : 'Duplicar este elemento con su contenido', function(){
               u.parentNode.insertBefore(u.cloneNode(true), u.nextSibling); asentar(el); pintarPanel();
             }));
-            bots.appendChild(accion('b r', 'Quitar', unidad === 'Fila' ? 'Quitar esta fila' : 'Quitar este elemento de la lista', function(){
+            bots.appendChild(accion('b r', '✕', unidad === 'Fila' ? 'Quitar esta fila' : 'Quitar este elemento de la lista', function(){
               u.parentNode.removeChild(u); asentar(el); pintarPanel();
             }));
             cab.appendChild(bots);
@@ -1336,7 +1336,7 @@ const EDITOR_BRIDGE = `
               };
               if (c > 0) bc.appendChild(accion('b', '←', 'Mover esta columna a la izquierda', function(){ correr(c, c - 1); }));
               if (c < ancho - 1) bc.appendChild(accion('b', '→', 'Mover esta columna a la derecha', function(){ correr(c + 1, c); }));
-              bc.appendChild(accion('b r', 'Quitar', 'Quitar esta columna de todas las filas', function(){
+              bc.appendChild(accion('b r', '✕', 'Quitar esta columna de todas las filas', function(){
                 unidades.forEach(function(f){ var celda = f.children[c]; if (celda) f.removeChild(celda); });
                 asentar(el); pintarPanel();
               }));
