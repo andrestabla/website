@@ -88,6 +88,19 @@ function lbBlocks(){
  * y las posiciones guardadas son las del documento original.
  */
 const APPLY = `
+/**
+ * Los retoques se guardan por posición en el documento original. Quitar un
+ * bloque o insertar una copia desplaza todo lo que viene detrás, así que cada
+ * nodo se queda con su número de origen antes de tocar nada: el editor numera
+ * con él, y no con el lugar en que el nodo haya quedado.
+ */
+function lbNumerar(){
+  var t = lbTextNodes(), i = lbImages(), b = lbBlocks();
+  t.forEach(function(n, k){ n.__lbN = k; });
+  i.forEach(function(n, k){ n.__lbN = k; });
+  b.forEach(function(n, k){ n.__lbN = k; });
+  window.__lbTotales = { t: t.length, i: i.length, b: b.length };
+}
 function lbApply(patches){
   var textos = lbTextNodes(), imagenes = lbImages(), bloques = lbBlocks();
 
@@ -220,6 +233,12 @@ const EDITOR_BRIDGE = `
   // Las lecciones hechas con bloques de Rise traen sus propios mandos para
   // mover y quitar bloques: ahí no se ofrece la barra de insertar HTML.
   if (window.__lbRiseNativo) bloques = [];
+  // Lo que no trae número de origen llegó con un retoque —la copia de un
+  // bloque—: no entra en la numeración y se edita por su cuenta, más abajo.
+  var totales = window.__lbTotales || null;
+  function lbSuyos(items){ return totales ? items.filter(function(x){ return x.__lbN !== undefined; }) : items; }
+  function lbNum(x, k){ return x.__lbN !== undefined ? x.__lbN : k; }
+  textos = lbSuyos(textos); imagenes = lbSuyos(imagenes); bloques = lbSuyos(bloques);
 
   function lbAntes(a, b){
     return !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -234,7 +253,7 @@ const EDITOR_BRIDGE = `
     var inicio = [], i = 0;
     for (var s = 0; s < cabezas.length; s++) {
       while (i < items.length && lbAntes(items[i], cabezas[s])) i++;
-      inicio.push(i);
+      inicio.push(i < items.length ? lbNum(items[i], i) : (totales ? 1e9 : i));
     }
     return inicio;
   }
@@ -269,7 +288,7 @@ const EDITOR_BRIDGE = `
 
   textos.forEach(function(node, index){
     var span = document.createElement('span');
-    span.setAttribute('data-lb-t', String(index));
+    span.setAttribute('data-lb-t', String(lbNum(node, index)));
     span.className = 'lb-slot';
     node.parentNode.insertBefore(span, node);
     span.appendChild(node);
@@ -299,16 +318,16 @@ const EDITOR_BRIDGE = `
   // flechas cambian de pantalla, y mover el cursor se llevaría la pieza.
   window.addEventListener('keydown', function(event){
     var t = event.target;
-    if (t && t.closest && t.closest('[data-lb-t],[data-lb-guion]')) event.stopPropagation();
+    if (t && t.closest && t.closest('[data-lb-t],[data-lb-ct],[data-lb-guion]')) event.stopPropagation();
   }, true);
 
   imagenes.forEach(function(img, index){
-    img.setAttribute('data-lb-i', String(index));
+    img.setAttribute('data-lb-i', String(lbNum(img, index)));
     img.classList.add('lb-img');
   });
 
   bloques.forEach(function(el, index){
-    el.setAttribute('data-lb-b', String(index));
+    el.setAttribute('data-lb-b', String(lbNum(el, index)));
     el.classList.add('lb-block');
   });
 
@@ -316,6 +335,49 @@ const EDITOR_BRIDGE = `
     mensaje.source = 'lb-mirror';
     parent.postMessage(mensaje, '*');
   }
+
+  // ── Las copias ──
+  // Un bloque duplicado o movido vive en su propio retoque, con su HTML. Su
+  // texto se edita en el sitio igual que el de cualquier otro, y lo que se
+  // guarda es la copia entera, ya limpia de las marcas del editor.
+  function lbLimpia(el, id){
+    var c = el.cloneNode(true);
+    Array.prototype.slice.call(c.querySelectorAll('script,[data-lb-barra],.lb-bar,.lb-kitbar')).forEach(function(x){ x.parentNode.removeChild(x); });
+    Array.prototype.slice.call(c.querySelectorAll('span.lb-slot')).forEach(function(x){
+      while (x.firstChild) x.parentNode.insertBefore(x.firstChild, x);
+      x.parentNode.removeChild(x);
+    });
+    [c].concat(Array.prototype.slice.call(c.querySelectorAll('*'))).forEach(function(x){
+      ['data-lb-t', 'data-lb-ct', 'data-lb-i', 'data-lb-b', 'data-lb-bar', 'contenteditable'].forEach(function(a){ x.removeAttribute(a); });
+      ['lb-block', 'lb-sel', 'lb-img', 'lb-changed', 'lb-slot', 'lb-aqui'].forEach(function(k){ x.classList.remove(k); });
+      if (x.getAttribute('class') === '') x.removeAttribute('class');
+    });
+    c.normalize();
+    c.setAttribute('data-lb-copia', id);
+    return c.outerHTML;
+  }
+  var copias = Array.prototype.slice.call(document.body.querySelectorAll('[data-lb-copia]'));
+  copias.forEach(function(el){
+    el.classList.add('lb-block');
+    var w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null), n, suyos = [];
+    while ((n = w.nextNode())) if (n.nodeValue && n.nodeValue.trim()) suyos.push(n);
+    suyos.forEach(function(node){
+      var span = document.createElement('span');
+      span.setAttribute('data-lb-ct', ''); span.className = 'lb-slot';
+      node.parentNode.insertBefore(span, node); span.appendChild(node);
+      span.setAttribute('contenteditable', 'plaintext-only');
+    });
+  });
+  var copiaPendiente = {};
+  document.addEventListener('input', function(event){
+    var span = event.target && event.target.closest ? event.target.closest('[data-lb-ct]') : null;
+    var el = span ? span.closest('[data-lb-copia]') : null;
+    if (!el) return;
+    span.classList.add('lb-changed');
+    var id = el.getAttribute('data-lb-copia');
+    clearTimeout(copiaPendiente[id]);
+    copiaPendiente[id] = setTimeout(function(){ avisar({ type: 'copy-update', id: id, html: lbLimpia(el, id) }); }, 350);
+  });
 
   document.addEventListener('input', function(event){
     var span = event.target && event.target.closest ? event.target.closest('[data-lb-t]') : null;
@@ -384,11 +446,14 @@ const EDITOR_BRIDGE = `
   // en su propia raíz, fuera de la pieza, así que no deja botones dentro de
   // los párrafos ni depende de los estilos de nadie; por eso sirve también
   // para una imagen o un separador, donde no se puede colgar nada.
-  if (bloques.length) (function(){
+  if (bloques.length || copias.length) (function(){
     var NOMBRES = { P: 'Párrafo', UL: 'Lista', OL: 'Lista numerada', TABLE: 'Tabla', FIGURE: 'Figura', BLOCKQUOTE: 'Cita', IMG: 'Imagen', VIDEO: 'Video', HR: 'Separador', PRE: 'Código' };
     var ICONO = {
       mas: '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>',
       imagen: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="6" cy="6.6" r="1.1" fill="currentColor"/><path d="m3 12 3.6-3.4 2.4 2 2-1.7 2 2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+      doble: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 3.5v-.5a1 1 0 0 0-1-1H3.5a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1H4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+      sube: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 13V4M4 7.5 8 3.5l4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+      baja: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v9M4 8.5l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
       quitar: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 4.5h9M6.5 4.5V3h3v1.5M5 4.5l.6 8h4.8l.6-8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
     };
     var anfitrion = document.createElement('div');
@@ -420,21 +485,43 @@ const EDITOR_BRIDGE = `
     var bArriba = boton('', ICONO.mas, 'Arriba', 'Añadir un componente encima de este elemento');
     var bAbajo = boton('', ICONO.mas, 'Abajo', 'Añadir un componente debajo de este elemento');
     var bImagen = boton('', ICONO.imagen, 'Cambiar', 'Cambiar la imagen');
+    var sep3 = document.createElement('span'); sep3.className = 'sep';
+    var bSube = boton('', ICONO.sube, '', 'Subir: ponerlo antes del elemento anterior');
+    var bBaja = boton('', ICONO.baja, '', 'Bajar: ponerlo después del elemento siguiente');
+    var bDoble = boton('', ICONO.doble, '', 'Duplicar este elemento');
     var sep2 = document.createElement('span'); sep2.className = 'sep';
     var bQuitar = boton('rojo', ICONO.quitar, '', 'Quitar este elemento');
     var duda = document.createElement('span'); duda.className = 'que'; duda.textContent = '¿Quitarlo?'; duda.hidden = true;
     var bSi = boton('si', '', 'Sí, quitar', 'Quitar este elemento de la pieza'); bSi.hidden = true;
     var bNo = boton('', '', 'No', 'Dejarlo como está'); bNo.hidden = true;
-    [que, sep1, bArriba, bAbajo, bImagen, sep2, bQuitar, duda, bSi, bNo].forEach(function(x){ caja.appendChild(x); });
+    [que, sep1, bArriba, bAbajo, bImagen, sep3, bSube, bBaja, bDoble, sep2, bQuitar, duda, bSi, bNo].forEach(function(x){ caja.appendChild(x); });
     sombra.appendChild(caja);
     (document.body || document.documentElement).appendChild(anfitrion);
 
     var actual = null, fijo = null, salida = 0, pintado = 0;
     function elegido(){ return fijo || actual; }
     function dudar(si){
-      [que, sep1, bArriba, bAbajo, sep2, bQuitar].forEach(function(x){ x.hidden = si; });
-      bImagen.hidden = si || !imagenDe(elegido());
+      var el = elegido(), copia = !!el && el.hasAttribute('data-lb-copia');
+      [que, sep2, bQuitar, sep3, bDoble].forEach(function(x){ x.hidden = si; });
+      // Junto a una copia no se puede anclar un componente: se añade junto a un bloque de origen.
+      [sep1, bArriba, bAbajo].forEach(function(x){ x.hidden = si || copia; });
+      bImagen.hidden = si || !imagenDe(el);
+      bSube.hidden = si || !vecino(el, -1); bBaja.hidden = si || !vecino(el, 1);
       [duda, bSi, bNo].forEach(function(x){ x.hidden = !si; });
+    }
+    // Mover es cambiar de sitio entre hermanos, y el sitio se dice respecto a un
+    // bloque de origen: solo se ofrece cuando el vecino lo es.
+    function vecino(el, dir){
+      if (!el) return null;
+      var s = dir < 0 ? el.previousElementSibling : el.nextElementSibling;
+      while (s && (s === anfitrion || s.hasAttribute('data-lb-guion') || s.tagName === 'SCRIPT' || s.tagName === 'STYLE')) s = dir < 0 ? s.previousElementSibling : s.nextElementSibling;
+      return s && s.hasAttribute('data-lb-b') ? s : null;
+    }
+    function nuevoId(){ return 'c' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36); }
+    function cabe(html){
+      if (html.length <= 55000) return true;
+      que.hidden = false; que.textContent = 'Demasiado grande para copiar'; pedir();
+      return false;
     }
     function imagenDe(el){
       if (!el) return null;
@@ -457,7 +544,8 @@ const EDITOR_BRIDGE = `
     function pedir(){ if (!pintado) pintado = requestAnimationFrame(colocar); }
     function mostrar(el){
       if (el === elegido() && !caja.hidden) return;
-      que.textContent = /^H[1-6]$/.test(el.tagName) ? 'Título' : (NOMBRES[el.tagName] || 'Bloque');
+      actual = fijo ? actual : el;
+      que.textContent = (/^H[1-6]$/.test(el.tagName) ? 'Título' : (NOMBRES[el.tagName] || 'Bloque')) + (el.hasAttribute('data-lb-copia') ? ' · copia' : '');
       dudar(false);
       pedir();
     }
@@ -472,7 +560,7 @@ const EDITOR_BRIDGE = `
     document.addEventListener('mouseover', function(event){
       var t = event.target;
       if (t === anfitrion) { clearTimeout(salida); return; }
-      var el = t && t.closest ? t.closest('[data-lb-b]') : null;
+      var el = t && t.closest ? t.closest('[data-lb-b],[data-lb-copia]') : null;
       clearTimeout(salida);
       if (el) { if (!fijo && el !== actual) { actual = el; caja.hidden = true; mostrar(el); } else if (!fijo) pedir(); return; }
       // Hay un hueco entre el elemento y su barra: se da tiempo a cruzarlo.
@@ -481,12 +569,12 @@ const EDITOR_BRIDGE = `
     document.addEventListener('click', function(event){
       var t = event.target;
       if (t === anfitrion || !t || !t.closest) return;
-      var el = t.closest('[data-lb-b]');
+      var el = t.closest('[data-lb-b],[data-lb-copia]');
       if (el) fijar(el);
       else if (!t.closest('[data-lb-guion]')) fijar(null);
     }, true);
     document.addEventListener('focusin', function(event){
-      var el = event.target && event.target.closest ? event.target.closest('[data-lb-b]') : null;
+      var el = event.target && event.target.closest ? event.target.closest('[data-lb-b],[data-lb-copia]') : null;
       if (el) fijar(el);
     });
     window.addEventListener('keydown', function(event){
@@ -501,7 +589,7 @@ const EDITOR_BRIDGE = `
       b.addEventListener('click', function(ev){
         ev.preventDefault(); ev.stopPropagation();
         var el = elegido(); if (!el) return;
-        hacer(el, Number(el.getAttribute('data-lb-b')));
+        hacer(el, Number(el.getAttribute('data-lb-b')), el.getAttribute('data-lb-copia') || '');
       });
     }
     en(bArriba, function(el, at){ avisar({ type: 'add-before', at: at }); });
@@ -513,7 +601,29 @@ const EDITOR_BRIDGE = `
     // Quitar pide una confirmación en la misma barra: es lo único que no se ve venir.
     en(bQuitar, function(el){ if (!fijo) fijar(el); dudar(true); pedir(); bNo.focus(); });
     en(bNo, function(){ dudar(false); pedir(); });
-    en(bSi, function(el, at){ caja.hidden = true; avisar({ type: 'remove', at: at }); });
+    en(bSi, function(el, at, copia){
+      caja.hidden = true;
+      if (copia) avisar({ type: 'copy-update', id: copia, html: null, reload: true });
+      else avisar({ type: 'remove', at: at });
+    });
+    en(bDoble, function(el, at, copia){
+      var html = lbLimpia(el, nuevoId()); if (!cabe(html)) return;
+      caja.hidden = true;
+      if (copia) avisar({ type: 'copy-dup', id: copia, html: html });
+      else avisar({ type: 'copy-add', at: at, where: 'after', html: html });
+    });
+    function mover(dir){
+      return function(el, at, copia){
+        var v = vecino(el, dir); if (!v) return;
+        var destino = Number(v.getAttribute('data-lb-b')), donde = dir < 0 ? 'before' : 'after';
+        var html = lbLimpia(el, copia || nuevoId()); if (!cabe(html)) return;
+        caja.hidden = true;
+        // Un bloque de origen que se mueve pasa a ser una copia en su sitio nuevo.
+        if (copia) avisar({ type: 'copy-update', id: copia, html: html, at: destino, where: donde, reload: true });
+        else avisar({ type: 'copy-add', at: destino, where: donde, html: html, removeAt: at });
+      };
+    }
+    en(bSube, mover(-1)); en(bBaja, mover(1));
     window.__lbBarra = { anfitrion: anfitrion, caja: caja };
   })();
 
@@ -1430,6 +1540,7 @@ ${editable ? "window.__lbErrores = []; window.addEventListener('error', function
     setTimeout(lbReveal, 1500);
   }
   function start(){
+    ${editable ? 'try { lbNumerar(); } catch (e) {}' : ''}
     try { if (patches.length) lbApply(patches); } catch (e) { /* el original manda */ }
     ${kit}
     lbReveal();

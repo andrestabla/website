@@ -68,6 +68,11 @@ type Incoming =
   | { source: 'lb-mirror'; type: 'image'; at: number; src: string; alt: string }
   | { source: 'lb-mirror'; type: 'add-before' | 'add-after' | 'remove'; at: number }
   | { source: 'lb-mirror'; type: 'kit-edit' | 'kit-remove'; id: string; src: string }
+  /** Duplicar o mover un bloque: su copia limpia, dónde va y, si se movió, cuál se quita. */
+  | { source: 'lb-mirror'; type: 'copy-add'; at: number; where: 'before' | 'after'; html: string; removeAt?: number }
+  | { source: 'lb-mirror'; type: 'copy-dup'; id: string; html: string }
+  /** Cambiar el texto de una copia, moverla (at, where) o quitarla (html null). */
+  | { source: 'lb-mirror'; type: 'copy-update'; id: string; html: string | null; at?: number; where?: 'before' | 'after'; reload?: boolean }
   | { source: 'lb-mirror'; type: 'at'; at: number }
 
 /**
@@ -292,6 +297,38 @@ export function PackagePanel({
           replaceKit(data.id, null)
           reload()
           return
+        case 'copy-add':
+        case 'copy-dup':
+        case 'copy-update': {
+          const current = latest.current
+          if (!current) return
+          const path = pageRef.current
+          const rows = current.patches[path] || []
+          const isCopy = (row: LbPatch, id: string) => row.op === 'insert' && row.html.includes(`data-lb-copia="${id}"`)
+          let next: LbPatch[] = rows
+          if (data.type === 'copy-add') {
+            if (typeof data.html !== 'string' || !Number.isInteger(data.at)) return
+            const where = data.where === 'before' ? 'before' : 'after'
+            next = [...rows, { op: 'insert', at: data.at, where, html: data.html }]
+            const gone = data.removeAt
+            if (Number.isInteger(gone)) next = [...next.filter((row) => !(row.op === 'remove' && row.at === gone)), { op: 'remove', at: gone as number }]
+          } else if (data.type === 'copy-dup') {
+            const source = rows.find((row) => isCopy(row, data.id))
+            if (!source || source.op !== 'insert' || typeof data.html !== 'string') return
+            // Con el mismo anclaje y después en la lista, la nueva queda pegada a su original.
+            next = [...rows, { op: 'insert', at: source.at, where: source.where, html: data.html }]
+          } else {
+            const source = rows.find((row) => isCopy(row, data.id))
+            if (!source || source.op !== 'insert') return
+            const others = rows.filter((row) => row !== source)
+            if (data.html === null) next = others
+            else if (Number.isInteger(data.at)) next = [...others, { op: 'insert', at: data.at as number, where: data.where === 'before' ? 'before' : 'after', html: data.html }]
+            else next = rows.map((row) => (row === source ? { ...source, html: data.html as string } : row))
+          }
+          onChange({ ...current, patches: { ...current.patches, [path]: next } })
+          if (data.type !== 'copy-update' || data.reload) reload()
+          return
+        }
         case 'script':
           // Se guarda sin recargar: el programa ya arrancó con el texto anterior
           // y lo nuevo se ve al recargar, que la pieza pide cuando se le dice.
@@ -327,7 +364,7 @@ export function PackagePanel({
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [patch, replaceKit])
+  }, [patch, replaceKit, onChange])
 
   useEffect(() => {
     if (pkg && !pkg.pages.some((row) => row.path === page)) setPage(pkg.pages[0]?.path || '')
