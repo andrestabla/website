@@ -1280,6 +1280,9 @@ const EDITOR_BRIDGE = `
               if (molde === u) u.parentNode.insertBefore(nuevo, u.nextSibling); else molde.parentNode.insertBefore(nuevo, molde);
               asentar(el); pintarPanel();
             }));
+            bots.appendChild(accion('b', 'Duplicar', unidad === 'Fila' ? 'Duplicar esta fila con su contenido' : 'Duplicar este elemento con su contenido', function(){
+              u.parentNode.insertBefore(u.cloneNode(true), u.nextSibling); asentar(el); pintarPanel();
+            }));
             bots.appendChild(accion('b r', 'Quitar', unidad === 'Fila' ? 'Quitar esta fila' : 'Quitar este elemento de la lista', function(){
               u.parentNode.removeChild(u); asentar(el); pintarPanel();
             }));
@@ -1298,6 +1301,23 @@ const EDITOR_BRIDGE = `
           asentar(el); pintarPanel();
         }));
         slots = slots.filter(function(s){ return !unidades.some(function(u){ return u.contains(s); }); });
+
+        // La primera fila, como encabezado o como una fila más.
+        if (unidad === 'Fila' && seToca && unidades[0].children.length) {
+          var esCabeza = !unidades[0].querySelector('td');
+          var lc = nodo('label', 'ch'), cc = nodo('input'); cc.type = 'checkbox'; cc.checked = esCabeza;
+          cc.addEventListener('change', function(){
+            Array.prototype.slice.call(unidades[0].children).forEach(function(celda){
+              var otra = document.createElement(cc.checked ? 'th' : 'td');
+              Array.prototype.forEach.call(celda.attributes, function(a){ if (a.name !== 'scope') otra.setAttribute(a.name, a.value); });
+              if (cc.checked) otra.setAttribute('scope', 'col');
+              while (celda.firstChild) otra.appendChild(celda.firstChild);
+              celda.parentNode.replaceChild(otra, celda);
+            });
+            asentar(el); pintarPanel();
+          });
+          lc.appendChild(cc); lc.appendChild(document.createTextNode('La primera fila es el encabezado')); gu.appendChild(lc);
+        }
 
         // Una tabla también crece a lo ancho. Con celdas combinadas no se
         // sabe qué es «una columna», así que ahí no se ofrece.
