@@ -421,7 +421,7 @@ const EDITOR_BRIDGE = `
     });
     [c].concat(Array.prototype.slice.call(c.querySelectorAll('*'))).forEach(function(x){
       ['data-lb-t', 'data-lb-ct', 'data-lb-i', 'data-lb-b', 'data-lb-a', 'data-lb-m', 'data-lb-bar', 'contenteditable'].forEach(function(a){ x.removeAttribute(a); });
-      ['lb-block', 'lb-sel', 'lb-img', 'lb-changed', 'lb-slot', 'lb-aqui'].forEach(function(k){ x.classList.remove(k); });
+      ['lb-block', 'lb-sel', 'lb-mov', 'lb-img', 'lb-changed', 'lb-slot', 'lb-aqui'].forEach(function(k){ x.classList.remove(k); });
       if (x.getAttribute('class') === '') x.removeAttribute('class');
     });
     c.normalize();
@@ -532,6 +532,7 @@ const EDITOR_BRIDGE = `
       mas: '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>',
       imagen: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="6" cy="6.6" r="1.1" fill="currentColor"/><path d="m3 12 3.6-3.4 2.4 2 2-1.7 2 2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
       doble: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 3.5v-.5a1 1 0 0 0-1-1H3.5a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1H4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+      asa: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><g fill="currentColor"><circle cx="6" cy="4" r="1.2"/><circle cx="10" cy="4" r="1.2"/><circle cx="6" cy="8" r="1.2"/><circle cx="10" cy="8" r="1.2"/><circle cx="6" cy="12" r="1.2"/><circle cx="10" cy="12" r="1.2"/></g></svg>',
       sube: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 13V4M4 7.5 8 3.5l4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
       baja: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v9M4 8.5l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
       quitar: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 4.5h9M6.5 4.5V3h3v1.5M5 4.5l.6 8h4.8l.6-8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
@@ -579,6 +580,10 @@ const EDITOR_BRIDGE = `
       '.item{border:1px solid #e2e8f0;border-radius:10px;padding:9px 10px 2px;margin:0 0 8px}' +
       '.cab{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 7px;font-size:11.5px;font-weight:600;color:#475569}' +
       '.sw{display:flex;gap:4px;flex-wrap:wrap}' +
+      'button.asa{width:22px;padding:0;justify-content:center;cursor:grab;touch-action:none;color:#c7d2fe}button.asa:active{cursor:grabbing}' +
+      'button.mas{position:absolute;left:0;top:0;width:24px;height:24px;padding:0;justify-content:center;border-radius:50%;background:#4f46e5;box-shadow:0 0 0 2px #fff,0 3px 10px rgba(15,23,42,.3)}' +
+      'button.mas:hover{background:#4338ca;transform-origin:center}' +
+      '.linea{position:fixed;left:0;top:0;height:4px;border-radius:2px;background:#4f46e5;box-shadow:0 0 0 2px rgba(255,255,255,.8);pointer-events:none}' +
       '.panel button.tono{width:26px;height:26px;padding:0;border-radius:50%;border:1px solid #cbd5e1}.panel button.tono[aria-pressed="true"]{box-shadow:0 0 0 2px #fff,0 0 0 4px #4f46e5}' +
       '.panel input[type=color]{width:34px;height:28px;padding:0;border:1px solid #cbd5e1;border-radius:7px;background:#fff;cursor:pointer}' +
       'label.ch{display:flex;align-items:center;gap:6px;font-size:12px;color:#334155;margin:0 0 9px;cursor:pointer}' +
@@ -597,6 +602,13 @@ const EDITOR_BRIDGE = `
     var bArriba = boton('', ICONO.mas, 'Arriba', 'Añadir un componente encima de este elemento');
     var bAbajo = boton('', ICONO.mas, 'Abajo', 'Añadir un componente debajo de este elemento');
     var bImagen = boton('', ICONO.imagen, 'Cambiar', 'Cambiar la imagen');
+    // Como en un editor por bloques: un asa para arrastrarlo y un «+» en cada
+    // borde para poner un componente justo ahí.
+    var bAsa = boton('asa', ICONO.asa, '', 'Arrastrar para llevarlo a otro sitio');
+    var masA = boton('mas', ICONO.mas, '', 'Añadir un componente encima');
+    var masB = boton('mas', ICONO.mas, '', 'Añadir un componente debajo');
+    var linea = document.createElement('div'); linea.className = 'linea'; linea.hidden = true; sombra.appendChild(linea);
+    var conMas = false, arrastre = null;
     var bEditar = boton('', ICONO.lapiz, 'Editar', 'Editar el contenido y el estilo de este elemento');
     // El formato del texto: lo que un editor visual tiene siempre a mano.
     var sep4 = document.createElement('span'); sep4.className = 'sep';
@@ -626,7 +638,7 @@ const EDITOR_BRIDGE = `
     var duda = document.createElement('span'); duda.className = 'que'; duda.textContent = '¿Quitarlo?'; duda.hidden = true;
     var bSi = boton('si', '', 'Sí, quitar', 'Quitar este elemento de la pieza'); bSi.hidden = true;
     var bNo = boton('', '', 'No', 'Dejarlo como está'); bNo.hidden = true;
-    [que, bEditar, sep1, bArriba, bAbajo, bImagen, sep4, bNegra, bCursiva, bAlinea, tinta, bMenos, bMas, bLimpia, sep3, bSube, bBaja, bDoble, sep2, bQuitar, duda, bSi, bNo].forEach(function(x){ caja.appendChild(x); });
+    [masA, masB, bAsa, que, bEditar, sep1, bArriba, bAbajo, bImagen, sep4, bNegra, bCursiva, bAlinea, tinta, bMenos, bMas, bLimpia, sep3, bSube, bBaja, bDoble, sep2, bQuitar, duda, bSi, bNo].forEach(function(x){ caja.appendChild(x); });
     sombra.appendChild(caja);
     (document.body || document.documentElement).appendChild(anfitrion);
 
@@ -638,7 +650,12 @@ const EDITOR_BRIDGE = `
       // Lo que no es un bloque —un botón, un enlace suelto— se edita, pero no se mueve ni se quita.
       [sep2, bQuitar, sep3, bDoble].forEach(function(x){ x.hidden = si || libre; });
       // Junto a una copia no se puede anclar un componente: se añade junto a un bloque de origen.
-      [sep1, bArriba, bAbajo].forEach(function(x){ x.hidden = si || copia || libre; });
+      // Añadir va en los «+» de los bordes; el asa mueve. Junto a una copia no
+      // se puede anclar un componente: se añade junto a un bloque de origen.
+      [bArriba, bAbajo].forEach(function(x){ x.hidden = true; });
+      sep1.hidden = si;
+      conMas = !si && !copia && !libre;
+      bAsa.hidden = si || libre;
       bImagen.hidden = si || libre || !imagenDe(el);
       bSube.hidden = si || libre || !vecino(el, -1); bBaja.hidden = si || libre || !vecino(el, 1);
       // El formato es de los bloques con texto: una imagen o un separador no lo llevan.
@@ -791,6 +808,18 @@ const EDITOR_BRIDGE = `
       var y = r.top - h - 6;
       if (y < 6) y = r.bottom + 6 + h <= innerHeight ? r.bottom + 6 : Math.max(6, r.top + 6);
       caja.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)';
+      // Los «+» van en el centro del borde de arriba y del de abajo. Si el de
+      // arriba cae bajo la barra, se va a la esquina izquierda.
+      masA.hidden = masB.hidden = !conMas || !!arrastre;
+      if (!masA.hidden) {
+        var cx = Math.min(Math.max(r.left + r.width / 2, minX + 12), maxX + w - 12) - 12, ya = r.top - 12, yb = r.bottom - 12;
+        var xa = cx;
+        if (ya < y + h && ya + 24 > y && xa + 24 > x && xa < x + w) xa = Math.max(minX, r.left - 12);
+        if (ya < y + h && ya + 24 > y && xa + 24 > x && xa < x + w) masA.hidden = true;
+        if (yb < y + h && yb + 24 > y && cx + 24 > x && cx < x + w) masB.hidden = true;
+        masA.style.transform = 'translate(' + Math.round(xa - x) + 'px,' + Math.round(ya - y) + 'px)';
+        masB.style.transform = 'translate(' + Math.round(cx - x) + 'px,' + Math.round(yb - y) + 'px)';
+      }
     }
     function pedir(){ if (!pintado) pintado = requestAnimationFrame(colocar); }
     function mostrar(el, forzar){
@@ -836,6 +865,7 @@ const EDITOR_BRIDGE = `
       if (img) avisar({ type: 'image', at: Number(img.getAttribute('data-lb-i')), src: img.getAttribute('src') || '', alt: img.getAttribute('alt') || '' });
     });
     window.addEventListener('keydown', function(event){
+      if (event.key === 'Escape' && arrastre) { soltar(false); return; }
       if (event.key !== 'Escape' || !fijo) return;
       if (!duda.hidden) { dudar(false); pedir(); return; }
       fijar(null);
@@ -871,19 +901,59 @@ const EDITOR_BRIDGE = `
       if (copia) avisar({ type: 'copy-dup', id: copia, html: html });
       else avisar({ type: 'copy-add', at: at, where: 'after', html: html });
     });
-    function mover(dir){
-      return function(el, at, copia){
-        var v = vecino(el, dir); if (!v) return;
-        var destino = Number(v.getAttribute('data-lb-b')), donde = dir < 0 ? 'before' : 'after';
-        var id = copia || nuevoId();
-        var html = lbLimpia(el, id); if (!cabe(html)) return;
-        caja.hidden = true;
-        recordar(id);
-        // Un bloque de origen que se mueve pasa a ser una copia en su sitio nuevo.
-        if (copia) avisar({ type: 'copy-update', id: copia, html: html, at: destino, where: donde, reload: true });
-        else avisar({ type: 'copy-add', at: destino, where: donde, html: html, removeAt: at });
-      };
+    // Un bloque de origen que cambia de sitio pasa a ser una copia en el nuevo.
+    function llevar(el, ancla, donde){
+      var copia = el.getAttribute('data-lb-copia') || '', destino = Number(ancla.getAttribute('data-lb-b'));
+      var id = copia || nuevoId();
+      var html = lbLimpia(el, id); if (!cabe(html)) return;
+      caja.hidden = true;
+      recordar(id);
+      if (copia) avisar({ type: 'copy-update', id: copia, html: html, at: destino, where: donde, reload: true });
+      else avisar({ type: 'copy-add', at: destino, where: donde, html: html, removeAt: Number(el.getAttribute('data-lb-b')) });
     }
+    function mover(dir){
+      return function(el){ var v = vecino(el, dir); if (v) llevar(el, v, dir < 0 ? 'before' : 'after'); };
+    }
+    en(masA, function(el, at){ avisar({ type: 'add-before', at: at }); });
+    en(masB, function(el, at){ avisar({ type: 'add-after', at: at }); });
+
+    // ── Arrastrar ──
+    // Se coge del asa y se suelta sobre otro bloque: una raya dice si cae
+    // antes o después. Escape lo deja donde estaba.
+    function bloqueBajo(x, y){
+      var bajo = document.elementFromPoint(x, y);
+      return bajo && bajo.closest ? bajo.closest('[data-lb-b]') : null;
+    }
+    bAsa.addEventListener('pointerdown', function(ev){
+      var el = elegido();
+      if (!el || esSuelto(el) || ev.button) return;
+      ev.preventDefault();
+      if (fijo !== el) fijar(el);
+      arrastre = { el: el, ancla: null, donde: 'after' };
+      el.classList.add('lb-mov');
+      try { bAsa.setPointerCapture(ev.pointerId); } catch (e) {}
+      pedir();
+    });
+    bAsa.addEventListener('pointermove', function(ev){
+      if (!arrastre) return;
+      if (ev.clientY < 70) scrollBy(0, -14); else if (ev.clientY > innerHeight - 70) scrollBy(0, 14);
+      var a = bloqueBajo(ev.clientX, ev.clientY);
+      // Con el puntero fuera de la columna, vale la altura: se mira en la del propio bloque.
+      if (!a) { var r0 = arrastre.el.getBoundingClientRect(); a = bloqueBajo(r0.left + r0.width / 2, ev.clientY); }
+      if (!a || a === arrastre.el || arrastre.el.contains(a)) { arrastre.ancla = null; linea.hidden = true; return; }
+      var r = a.getBoundingClientRect(), donde = ev.clientY < r.top + r.height / 2 ? 'before' : 'after';
+      arrastre.ancla = a; arrastre.donde = donde;
+      linea.hidden = false; linea.style.width = Math.round(r.width) + 'px';
+      linea.style.transform = 'translate(' + Math.round(r.left) + 'px,' + Math.round((donde === 'before' ? r.top : r.bottom) - 2) + 'px)';
+    });
+    function soltar(hacer){
+      if (!arrastre) return;
+      var d = arrastre; arrastre = null;
+      d.el.classList.remove('lb-mov'); linea.hidden = true;
+      if (hacer && d.ancla) llevar(d.el, d.ancla, d.donde); else pedir();
+    }
+    bAsa.addEventListener('pointerup', function(){ soltar(true); });
+    bAsa.addEventListener('pointercancel', function(){ soltar(false); });
     en(bSube, mover(-1)); en(bBaja, mover(1));
     en(bNegra, function(el){ if (parte(el)) { if (envolver(el, 'strong')) asentar(el); return; } formatear(el, { 'font-weight': Number(getComputedStyle(el).fontWeight) >= 600 ? '400' : '700' }); });
     en(bCursiva, function(el){ if (parte(el)) { if (envolver(el, 'em')) asentar(el); return; } formatear(el, { 'font-style': getComputedStyle(el).fontStyle === 'italic' ? 'normal' : 'italic' }); });
@@ -2123,6 +2193,7 @@ const EDITOR_CSS = `
 .lb-block:hover{box-shadow:0 0 0 1px rgba(79,70,229,.3)}
 .lb-block.lb-sel{box-shadow:0 0 0 2px #4f46e5}
 .lb-sel:not(.lb-block){outline:2px solid #4f46e5;outline-offset:2px}
+.lb-mov{opacity:.4}
 /* Al saltar desde el menú, la sección se señala un momento: en un documento
    largo, sin eso no se sabe dónde ha caído el salto. */
 @keyframes lb-aqui{from{background:rgba(79,70,229,.22)}to{background:transparent}}
