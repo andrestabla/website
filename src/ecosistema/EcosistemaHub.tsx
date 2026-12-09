@@ -3,6 +3,7 @@ import { LayoutGrid, Gauge, Mail, Calendar, FolderOpen, BarChart2, ShieldCheck, 
 import { BRAND_MARK } from '../lib/seo'
 import { canAccessModule, hasAdminBridge, type AdminModuleKey } from '../admin/lib/permissions'
 import { ecoLogout, type EcoUser } from './lib/session'
+import { sendUsageEvent } from '../lib/usageEvents'
 
 type Mod = { module: AdminModuleKey; name: string; desc: string; to: string; accent: string; icon: any; tag: string; external?: boolean }
 
@@ -75,7 +76,16 @@ function ModuleCard({ mod, off }: { mod: Mod; off?: boolean }) {
   const cls =
     'group relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:-translate-y-1 hover:border-indigo-400 hover:shadow-lg'
   return mod.external ? (
-    <a href={mod.to} target="_blank" rel="noreferrer" className={cls}>{inner}</a>
+    <a
+      href={mod.to}
+      target="_blank"
+      rel="noreferrer"
+      className={cls}
+      // Las plataformas externas no comparten la sesión: lo que se puede medir es la salida hacia ellas.
+      onClick={() => sendUsageEvent({ action: 'OPEN_EXTERNAL', path: '/ecosistema', module: mod.module })}
+    >
+      {inner}
+    </a>
   ) : (
     <Link to={mod.to} className={cls}>{inner}</Link>
   )

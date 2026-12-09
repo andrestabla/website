@@ -312,6 +312,7 @@ function App() {
     return (
       <ErrorBoundary>
         <Suspense fallback={<RouteLoader />}>
+          <AdminTelemetry />
           <Routes>
             <Route path="/board/:token" element={<PublicBoard />} />
             <Route path="/c/:publicId" element={<QuoteViewer />} />
