@@ -23,7 +23,8 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { useDialogs } from '../../cotizador/ui/dialogs'
 import {
   Check, ExternalLink, Image as ImageIcon, Loader2, Plus, RotateCcw, Trash2, Upload, X,
-  History, Code2,
+  History, Code2, Search,
+  Type, Megaphone, Quote, List, LayoutGrid, Film, MousePointerClick, CircleCheck, BarChart3, Minus,
   Redo2,
   Undo2,
 } from 'lucide-react'
@@ -32,7 +33,7 @@ import { LB_BLOCK_SPECS, newId, type LbBlock, type LbBlockType } from '../lib/bl
 import type { LbDirectives } from '../lib/directives'
 import { escapeHtml, renderBlock } from '../lib/render-ova'
 import { KIT_MARK } from '../lib/render-ova-kit'
-import { BlockCard, GROUP_LABEL, emptyBlock } from './GuionEditor'
+import { BlockCard, emptyBlock } from './GuionEditor'
 import { SourceDialog } from './SourceDialog'
 import { learningApi, readAsDataUrl, toBase64 } from '../lib/api'
 import { DeliveriesList } from './Deliveries'
@@ -75,7 +76,8 @@ type Incoming =
   | { source: 'lb-mirror'; type: 'text'; at: number; value: string }
   | { source: 'lb-mirror'; type: 'image'; at: number; src: string; alt: string; copy?: string; block?: number; index?: number }
   | { source: 'lb-mirror'; type: 'add-before' | 'add-after' | 'remove'; at: number; copy?: string }
-  | { source: 'lb-mirror'; type: 'kit-edit' | 'kit-remove'; id: string; src: string }
+  | { source: 'lb-mirror'; type: 'kit-edit' | 'kit-remove' | 'kit-dup'; id: string; src: string }
+  | { source: 'lb-mirror'; type: 'kit-move'; id: string; where: 'before' | 'after'; at?: number; near?: string }
   /** Duplicar o mover un bloque: su copia limpia, dónde va y, si se movió, cuál se quita. */
   | { source: 'lb-mirror'; type: 'copy-add'; at: number; where: 'before' | 'after'; html: string; removeAt?: number; near?: string }
   | { source: 'lb-mirror'; type: 'copy-dup'; id: string; html: string }
@@ -152,13 +154,14 @@ function escape(value: string): string {
 
 
 /**
- * Inserta un HTML pegado a una copia, antes o después de ella. Las copias no
+ * Inserta un HTML pegado a una copia o a un componente de la biblioteca, antes
+ * o después. Lo insertado no
  * tienen sitio propio: cuelgan del bloque de origen que les sirve de ancla, y
  * entre las que comparten ancla la que va después en la lista queda más cerca
  * de él. De ahí que el orden en la lista decida a qué lado cae la nueva.
  */
 function insertNear(rows: LbPatch[], copyId: string, side: 'before' | 'after', html: string): LbPatch[] | null {
-  const index = rows.findIndex((row) => row.op === 'insert' && row.html.includes(`data-lb-copia="${copyId}"`))
+  const index = rows.findIndex((row) => row.op === 'insert' && (row.html.includes(`data-lb-copia="${copyId}"`) || row.html.includes(`${KIT_MARK}="${copyId}"`)))
   const source = rows[index]
   if (!source || source.op !== 'insert') return null
   const cut = source.where === side ? index : index + 1
@@ -391,6 +394,34 @@ export function PackagePanel({
           replaceKit(data.id, null)
           reload()
           return
+        case 'kit-move':
+        case 'kit-dup': {
+          // Un componente se mueve o se duplica como una copia: es una
+          // inserción más, que cambia de ancla o gana una gemela debajo.
+          const current = latest.current
+          if (!current) return
+          const path = pageRef.current
+          const rows = current.patches[path] || []
+          const source = rows.find((row) => row.op === 'insert' && row.html.includes(`${KIT_MARK}="${data.id}"`))
+          if (!source || source.op !== 'insert') return
+          let next: LbPatch[] | null = null
+          if (data.type === 'kit-dup') {
+            if (!directives) return
+            try {
+              const block = { ...(JSON.parse(data.src) as LbBlock), id: newId('b') }
+              next = insertNear(rows, data.id, 'after', kitHtml(block, directives, newId('k')))
+            } catch { return }
+          } else if (data.type === 'kit-move') {
+            const others = rows.filter((row) => row !== source)
+            const where = data.where === 'before' ? 'before' : 'after'
+            if (typeof data.near === 'string') next = insertNear(others, data.near, where, source.html)
+            else if (Number.isInteger(data.at)) next = [...others, { op: 'insert', at: data.at as number, where, html: source.html }]
+          }
+          if (!next) return
+          onChange({ ...current, patches: { ...current.patches, [path]: next } })
+          reload()
+          return
+        }
         case 'copy-add':
         case 'copy-dup':
         case 'copy-update': {
@@ -495,7 +526,7 @@ export function PackagePanel({
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [patch, replaceKit, onChange, travel])
+  }, [patch, replaceKit, onChange, travel, directives])
 
   useEffect(() => {
     if (pkg && !pkg.pages.some((row) => row.path === page)) setPage(pkg.pages[0]?.path || '')
@@ -1032,6 +1063,103 @@ function kitHtml(block: LbBlock, directives: LbDirectives, id: string): string {
   return `<div class="lb-kit" ${KIT_MARK}="${escapeHtml(id)}" data-lb-kit-src="${escapeHtml(JSON.stringify(block))}" style="${escapeHtml(vars)}">${renderBlock(block, 0)}</div>`
 }
 
+type LibraryEntry = { type: LbBlockType; variant?: string; label: string; hint?: string }
+
+/**
+ * La biblioteca, ordenada como la de Rise: por lo que el bloque es para quien
+ * arma la pieza, no por cómo está hecho. Cada variante es una entrada propia
+ * —«Lista numerada», «Frase sobre color»—, así que se elige lo que se quiere
+ * ver y no un tipo que después hay que configurar.
+ */
+const LIBRARY: Array<{ id: string; label: string; icon: typeof Type; entries: LibraryEntry[] }> = [
+  {
+    id: 'texto', label: 'Texto', icon: Type, entries: [
+      { type: 'paragraph', label: 'Párrafo' },
+      { type: 'heading', variant: 'h2', label: 'Título' },
+      { type: 'heading', variant: 'h3', label: 'Subtítulo' },
+      { type: 'compare', label: 'Columnas', hint: 'Dos o más columnas de texto, lado a lado.' },
+      { type: 'table', label: 'Tabla' },
+    ],
+  },
+  {
+    id: 'declaracion', label: 'Declaración', icon: Megaphone, entries: [
+      { type: 'statement', variant: 'a', label: 'Frase centrada' },
+      { type: 'statement', variant: 'b', label: 'Frase con filete' },
+      { type: 'statement', variant: 'c', label: 'Frase sobre color' },
+      { type: 'note', variant: 'info', label: 'Nota · dato clave' },
+      { type: 'note', variant: 'warning', label: 'Nota · advertencia' },
+      { type: 'note', variant: 'success', label: 'Nota · buena práctica' },
+      { type: 'note', variant: 'example', label: 'Nota · ejemplo' },
+      { type: 'note', variant: 'key', label: 'Banda · idea clave' },
+      { type: 'note', variant: 'important', label: 'Banda · importante' },
+      { type: 'note', variant: 'question', label: 'Banda · pregunta orientadora' },
+      { type: 'note', variant: 'remember', label: 'Banda · para recordar' },
+      { type: 'note', variant: 'case', label: 'Banda · aplicación al caso' },
+    ],
+  },
+  { id: 'cita', label: 'Cita', icon: Quote, entries: [{ type: 'quote', label: 'Cita con autor' }] },
+  {
+    id: 'lista', label: 'Lista', icon: List, entries: [
+      { type: 'list', variant: 'numbered', label: 'Lista numerada' },
+      { type: 'list', variant: 'checklist', label: 'Lista de casillas' },
+      { type: 'list', variant: 'bulleted', label: 'Lista con viñetas' },
+      { type: 'objectives', label: 'Objetivos' },
+    ],
+  },
+  {
+    id: 'imagen', label: 'Imagen y galería', icon: LayoutGrid, entries: [
+      { type: 'image', variant: 'wide', label: 'Imagen a todo el ancho' },
+      { type: 'image', variant: 'aside', label: 'Imagen y texto' },
+      { type: 'gallery', label: 'Galería en cuadrícula' },
+      { type: 'carousel', variant: 'plain', label: 'Carrusel' },
+      { type: 'carousel', variant: 'band', label: 'Carrusel sobre banda de color' },
+    ],
+  },
+  {
+    id: 'multimedia', label: 'Multimedia', icon: Film, entries: [
+      { type: 'video', label: 'Video' },
+      { type: 'audio', label: 'Audio o pódcast' },
+      { type: 'embed', label: 'Incrustado', hint: 'Una página, un formulario o un recurso externo dentro de la pieza.' },
+      { type: 'links', label: 'Enlaces y adjuntos' },
+    ],
+  },
+  {
+    id: 'interactivo', label: 'Interactivo', icon: MousePointerClick, entries: [
+      { type: 'accordion', label: 'Acordeón' },
+      { type: 'tabs', label: 'Pestañas' },
+      { type: 'hotspots', label: 'Gráfico etiquetado', hint: 'Una imagen con marcadores que se abren al tocarlos.' },
+      { type: 'process', variant: 'stepper', label: 'Proceso paso a paso' },
+      { type: 'process', variant: 'cards', label: 'Proceso en tarjetas' },
+      { type: 'timeline', label: 'Línea de tiempo' },
+      { type: 'flashcards', label: 'Tarjetas que giran' },
+      { type: 'sorting', label: 'Actividad de clasificación' },
+      { type: 'scenario', label: 'Escenario' },
+    ],
+  },
+  {
+    id: 'comprobacion', label: 'Comprobación', icon: CircleCheck, entries: [
+      { type: 'check', variant: 'choice', label: 'Opción única' },
+      { type: 'check', variant: 'multiple', label: 'Respuesta múltiple' },
+      { type: 'check', variant: 'fillin', label: 'Completar el espacio' },
+      { type: 'check', variant: 'matching', label: 'Emparejar' },
+      { type: 'truefalse', label: 'Verdadero o falso' },
+      { type: 'reveal', label: 'Tarjetas de respuesta' },
+    ],
+  },
+  { id: 'cifras', label: 'Cifras', icon: BarChart3, entries: [{ type: 'stats', label: 'Cifras destacadas' }] },
+  {
+    id: 'divisor', label: 'Divisor', icon: Minus, entries: [
+      { type: 'divider', variant: 'line', label: 'Filete' },
+      { type: 'divider', variant: 'space', label: 'Espacio' },
+    ],
+  },
+]
+
+/** Sin tildes ni mayúsculas, para que «pestanas» encuentre «Pestañas». */
+function plain(value: string): string {
+  return value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+}
+
 /** Elegir un componente de la biblioteca y rellenarlo antes de insertarlo. */
 function ComponentDialog({ directives, initial, onClose, onAdd }: {
   directives: LbDirectives
@@ -1040,11 +1168,27 @@ function ComponentDialog({ directives, initial, onClose, onAdd }: {
   onAdd: (block: LbBlock) => void
 }) {
   const [block, setBlock] = useState<LbBlock | null>(initial || null)
-  const groups: Record<string, LbBlockType[]> = {}
-  for (const type of directives.instructional.blocks) {
-    // «Continuar» pasa de lección en el motor por bloques: aquí no hay a dónde.
-    if (type === 'continue') continue
-    ;(groups[LB_BLOCK_SPECS[type].group] ||= []).push(type)
+  const [group, setGroup] = useState('')
+  const [query, setQuery] = useState('')
+  // Solo lo que el workspace tiene habilitado. «Continuar» pasa de lección en
+  // el motor por bloques y aquí no hay a dónde, así que no está en la lista.
+  const enabled = new Set<LbBlockType>(directives.instructional.blocks)
+  const groups = LIBRARY
+    .map((row) => ({ ...row, entries: row.entries.filter((entry) => enabled.has(entry.type)) }))
+    .filter((row) => row.entries.length)
+  const needle = plain(query.trim())
+  const shown = groups
+    .filter((row) => needle || !group || row.id === group)
+    .map((row) => ({
+      ...row,
+      entries: needle
+        ? row.entries.filter((entry) => plain(`${entry.label} ${row.label} ${LB_BLOCK_SPECS[entry.type].label} ${entry.hint || LB_BLOCK_SPECS[entry.type].hint || ''}`).includes(needle))
+        : row.entries,
+    }))
+    .filter((row) => row.entries.length)
+  const pick = (entry: LibraryEntry) => {
+    const next = emptyBlock(entry.type)
+    setBlock(entry.variant ? { ...next, variant: entry.variant } : next)
   }
   const vacio = block ? !renderBlock(block, 0).replace(/<[^>]+>/g, '').trim() && !/<(img|audio|video|iframe|hr)\b/.test(renderBlock(block, 0)) : true
 
@@ -1063,24 +1207,62 @@ function ComponentDialog({ directives, initial, onClose, onAdd }: {
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           {!block ? (
-            <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
-              {Object.entries(groups).map(([group, types]) => (
-                <div key={group}>
-                  <div className="mb-1.5 text-lb-2xs font-bold uppercase tracking-wide text-slate-500">{GROUP_LABEL[group]}</div>
-                  <div className="space-y-1">
-                    {types.map((type) => (
-                      <button
-                        key={type}
-                        onClick={() => setBlock(emptyBlock(type))}
-                        title={LB_BLOCK_SPECS[type].hint}
-                        className="block w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-left text-lb-sm font-semibold text-slate-700 hover:border-lb-accent-400 hover:text-lb-accent-600"
-                      >
-                        {LB_BLOCK_SPECS[type].label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
+            <div className="flex flex-col gap-4 sm:flex-row">
+              <nav className="flex shrink-0 gap-1 overflow-x-auto sm:w-48 sm:flex-col sm:overflow-visible" aria-label="Tipos de bloque">
+                <button
+                  onClick={() => { setGroup(''); setQuery('') }}
+                  aria-pressed={!group && !needle}
+                  className={`flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-lb-sm font-semibold ${!group && !needle ? 'bg-lb-accent-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                >
+                  <LayoutGrid size={15} /> Todos
+                </button>
+                {groups.map((row) => (
+                  <button
+                    key={row.id}
+                    onClick={() => { setGroup(row.id); setQuery('') }}
+                    aria-pressed={group === row.id && !needle}
+                    className={`flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-lb-sm font-semibold ${group === row.id && !needle ? 'bg-lb-accent-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                  >
+                    <row.icon size={15} /> {row.label}
+                    <span className="ml-auto pl-2 text-lb-2xs font-bold opacity-60">{row.entries.length}</span>
+                  </button>
+                ))}
+              </nav>
+              <div className="min-w-0 flex-1">
+                <label className="relative mb-3 block">
+                  <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    className={`${fieldCls} pl-9`}
+                    placeholder="Buscar un bloque: acordeón, lista, video…"
+                    aria-label="Buscar un bloque"
+                    autoFocus
+                  />
+                </label>
+                {!shown.length && (
+                  <p className="rounded-lg bg-slate-50 px-3 py-6 text-center text-lb-sm text-slate-500">Ningún bloque coincide con «{query.trim()}».</p>
+                )}
+                {shown.map((row) => (
+                  <section key={row.id} className="mb-4">
+                    <h5 className="mb-1.5 flex items-center gap-1.5 text-lb-2xs font-bold uppercase tracking-wide text-slate-500">
+                      <row.icon size={13} /> {row.label}
+                    </h5>
+                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      {row.entries.map((entry) => (
+                        <button
+                          key={`${entry.type}-${entry.variant || ''}`}
+                          onClick={() => pick(entry)}
+                          className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left hover:border-lb-accent-400 hover:shadow-sm focus-visible:border-lb-accent-500"
+                        >
+                          <span className="block text-lb-sm font-bold text-slate-800">{entry.label}</span>
+                          <span className="mt-0.5 block text-lb-xs leading-snug text-slate-500">{entry.hint || LB_BLOCK_SPECS[entry.type].hint}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </div>
             </div>
           ) : (
             <BlockCard

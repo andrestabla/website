@@ -488,7 +488,13 @@ const EDITOR_BRIDGE = `
       event.preventDefault(); event.stopPropagation();
       var kit = accion.closest('[data-lb-kit]');
       if (kit) {
-        avisar({ type: accion.getAttribute('data-lb-do'), id: kit.getAttribute('data-lb-kit'), src: kit.getAttribute('data-lb-kit-src') || '' });
+        var hace = accion.getAttribute('data-lb-do'), kid = kit.getAttribute('data-lb-kit');
+        if (hace === 'add-before' || hace === 'add-after') avisar({ type: hace, at: 0, copy: kid });
+        else if (hace === 'kit-up' || hace === 'kit-down') {
+          var hacia = hace === 'kit-up' ? -1 : 1, junto = lbVecino(kit, hacia);
+          if (junto) avisar(lbAncla({ type: 'kit-move', id: kid, where: hacia < 0 ? 'before' : 'after' }, junto));
+        }
+        else avisar({ type: hace, id: kid, src: kit.getAttribute('data-lb-kit-src') || '' });
         return;
       }
       var bloque = accion.closest('[data-lb-b]');
@@ -510,14 +516,35 @@ const EDITOR_BRIDGE = `
     if (target.closest('a')) event.preventDefault();
   }, true);
 
+  // El vecino de un bloque es lo que tiene al lado y se puede mover: otro
+  // bloque de la pieza, una copia o un componente de la biblioteca.
+  function lbVecino(el, dir){
+    if (!el) return null;
+    var s = dir < 0 ? el.previousElementSibling : el.nextElementSibling;
+    while (s && (s.hasAttribute('data-lb-barra') || s.hasAttribute('data-lb-guion') || s.tagName === 'SCRIPT' || s.tagName === 'STYLE')) s = dir < 0 ? s.previousElementSibling : s.nextElementSibling;
+    return s && (s.hasAttribute('data-lb-b') || s.hasAttribute('data-lb-copia') || s.hasAttribute('data-lb-kit')) ? s : null;
+  }
+  // El sitio se dice respecto a un bloque de origen, por su número, o respecto
+  // a algo insertado —una copia o un componente—, por su nombre.
+  function lbAncla(m, ancla){
+    var cerca = ancla.getAttribute('data-lb-copia') || ancla.getAttribute('data-lb-kit');
+    if (cerca) m.near = cerca; else m.at = Number(ancla.getAttribute('data-lb-b'));
+    return m;
+  }
+
   // Un componente de la biblioteca trae su propia barra: editarlo entero,
-  // añadir junto a él o quitarlo.
+  // moverlo, duplicarlo, quitarlo o añadir otro encima o debajo.
   Array.prototype.forEach.call(document.querySelectorAll('[data-lb-kit]'), function(kit){
     var bar = document.createElement('span');
     bar.className = 'lb-kitbar';
     bar.innerHTML =
+      '<button type="button" data-lb-do="add-before" title="Añadir un componente encima">+ encima</button>' +
+      (lbVecino(kit, -1) ? '<button type="button" data-lb-do="kit-up" title="Subir este componente">subir</button>' : '') +
+      (lbVecino(kit, 1) ? '<button type="button" data-lb-do="kit-down" title="Bajar este componente">bajar</button>' : '') +
       '<button type="button" data-lb-do="kit-edit" title="Editar este componente">editar</button>' +
-      '<button type="button" data-lb-do="kit-remove" title="Quitar este componente">quitar</button>';
+      '<button type="button" data-lb-do="kit-dup" title="Duplicar este componente">duplicar</button>' +
+      '<button type="button" data-lb-do="kit-remove" title="Quitar este componente">quitar</button>' +
+      '<button type="button" data-lb-do="add-after" title="Añadir un componente debajo">+ debajo</button>';
     kit.appendChild(bar);
   });
 
@@ -680,12 +707,7 @@ const EDITOR_BRIDGE = `
     }
     // Mover es cambiar de sitio entre hermanos, y el sitio se dice respecto a un
     // bloque de origen: solo se ofrece cuando el vecino lo es.
-    function vecino(el, dir){
-      if (!el) return null;
-      var s = dir < 0 ? el.previousElementSibling : el.nextElementSibling;
-      while (s && (s === anfitrion || s.hasAttribute('data-lb-guion') || s.tagName === 'SCRIPT' || s.tagName === 'STYLE')) s = dir < 0 ? s.previousElementSibling : s.nextElementSibling;
-      return s && (s.hasAttribute('data-lb-b') || s.hasAttribute('data-lb-copia')) ? s : null;
-    }
+    function vecino(el, dir){ return lbVecino(el, dir); }
     // ── Formato ──
     // Lo que se le ha dado a cada bloque se lleva aparte de su estilo propio:
     // así «Sin formato» devuelve exactamente lo que traía la pieza.
@@ -949,9 +971,7 @@ const EDITOR_BRIDGE = `
       recordar(id);
       var m = copia ? { type: 'copy-update', id: copia, html: html, where: donde, reload: true }
         : { type: 'copy-add', where: donde, html: html, removeAt: Number(el.getAttribute('data-lb-b')) };
-      // El sitio se dice respecto a un bloque de origen o respecto a otra copia.
-      if (ancla.hasAttribute('data-lb-copia')) m.near = ancla.getAttribute('data-lb-copia'); else m.at = Number(ancla.getAttribute('data-lb-b'));
-      avisar(m);
+      avisar(lbAncla(m, ancla));
     }
     function mover(dir){
       return function(el){ var v = vecino(el, dir); if (v) llevar(el, v, dir < 0 ? 'before' : 'after'); };
@@ -964,7 +984,7 @@ const EDITOR_BRIDGE = `
     // antes o después. Escape lo deja donde estaba.
     function bloqueBajo(x, y){
       var bajo = document.elementFromPoint(x, y);
-      return bajo && bajo.closest ? bajo.closest('[data-lb-b],[data-lb-copia]') : null;
+      return bajo && bajo.closest ? bajo.closest('[data-lb-b],[data-lb-copia],[data-lb-kit]') : null;
     }
     bAsa.addEventListener('pointerdown', function(ev){
       var el = elegido();
