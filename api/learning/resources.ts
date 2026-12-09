@@ -460,9 +460,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         directives,
         role: check.role,
         issues: validateResourceContent(resource.kind, content, directives),
-        shareCode: can(check.role, 'resource.share') ? resource.shareCode : null,
+        shareCode: can(check.role, 'resource.share') || can(check.role, 'share.view') ? resource.shareCode : null,
         // Quien comparte gobierna el enlace; quien comenta lo recibe, una vez abierto, para señalar sobre la pieza.
-        reviewToken: can(check.role, 'resource.share') || (resource.reviewEnabled && can(check.role, 'comment.create')) ? resource.reviewToken : null,
+        reviewToken: can(check.role, 'resource.share') || (resource.reviewEnabled && can(check.role, 'share.view')) || (resource.reviewEnabled && can(check.role, 'comment.create')) ? resource.reviewToken : null,
         // De qué curso y programa parte: lo dice el builder y lo usa la IA.
         planning: (await planningContextFor(resource.workspaceId, resource.folderId).catch(() => []))
           .map((row) => ({ folderId: row.folderId, name: row.name, type: row.type })),

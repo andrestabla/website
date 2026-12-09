@@ -86,6 +86,11 @@ export type LbPatch =
    * quedan y en qué orden. Así se añaden, se quitan y se mueven ítems.
    */
   | { op: 'list'; at: number; items: LbListItem[] }
+  /**
+   * Dar formato al bloque número `at`: color, tamaño, negrita, cursiva o
+   * alineación, como declaraciones de estilo de una lista cerrada.
+   */
+  | { op: 'fmt'; at: number; value: string }
 
 /**
  * Un elemento de una lista rehecha: un número es el elemento original de esa
@@ -94,7 +99,7 @@ export type LbPatch =
  */
 export type LbListItem = number | { from: number; texts?: Record<string, string>; rules?: Record<string, string> }
 
-export const LB_PATCH_OPS = ['text', 'image', 'insert', 'remove', 'prop', 'add', 'script', 'rule', 'style', 'bg', 'attr', 'list'] as const
+export const LB_PATCH_OPS = ['text', 'image', 'insert', 'remove', 'prop', 'add', 'script', 'rule', 'style', 'bg', 'attr', 'list', 'fmt'] as const
 
 /**
  * Lo que hace falta para servir un paquete: por dónde se entra, qué páginas
@@ -218,6 +223,19 @@ function sanitizePatch(value: unknown): LbPatch | null {
         })
       }
       return { op: 'list', at, items }
+    }
+    case 'fmt': {
+      // Solo propiedades de texto y valores sin nada que pueda cargar un recurso.
+      const allowed = ['color', 'background-color', 'font-size', 'font-weight', 'font-style', 'text-decoration', 'text-align']
+      const kept: string[] = []
+      for (const part of str(raw.value, 400).split(';')) {
+        const cut = part.indexOf(':')
+        if (cut < 1) continue
+        const name = part.slice(0, cut).trim().toLowerCase()
+        const value = part.slice(cut + 1).trim()
+        if (allowed.includes(name) && /^[#\w .%-]{1,30}$/.test(value)) kept.push(`${name}:${value}`)
+      }
+      return kept.length ? { op: 'fmt', at, value: kept.join(';') } : null
     }
     case 'attr': {
       const value = str(raw.value, 60).trim()

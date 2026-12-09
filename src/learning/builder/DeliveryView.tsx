@@ -95,6 +95,9 @@ export function DeliveryView({
     <ExportCard {...props} blocked={blocked} onBeforeDownload={onBeforeDownload} />
   )
   const { deliveries } = useDeliveries(resource.id)
+  // Compartir lo decide el gestor; quien produce la pieza lo ve tal como quedó.
+  const mayShare = can(role, 'resource.share')
+  const seeShare = mayShare || can(role, 'share.view')
   const heading = (text: string) => <h3 className={`${eyebrowCls} px-1 pt-3`}>{text}</h3>
 
   return (
@@ -166,9 +169,15 @@ export function DeliveryView({
         </div>
       )}
 
-      {can(role, 'resource.share') && heading('Compartir')}
+      {seeShare && heading('Compartir')}
+      {seeShare && !mayShare && (
+        <p className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-lb-sm text-slate-600">
+          <Lock size={14} className="shrink-0 text-slate-500" />
+          Así lo dejó configurado el gestor del workspace. Puedes abrir y copiar los enlaces; para cambiarlos, pídeselo a él.
+        </p>
+      )}
 
-      {can(role, 'resource.share') && resource.status !== 'ARCHIVED' && (
+      {seeShare && (mayShare || resource.reviewEnabled) && resource.status !== 'ARCHIVED' && (
         <Card
           icon={<MessageSquarePlus size={15} />}
           title="Revisión externa"
@@ -177,7 +186,7 @@ export function DeliveryView({
               <input
                 type="checkbox"
                 checked={!!resource.reviewEnabled}
-                disabled={busy === 'review'}
+                disabled={busy === 'review' || !mayShare}
                 onChange={(e) => onReview(e.target.checked)}
                 className="h-4 w-4 accent-lb-accent-600"
               />
@@ -196,28 +205,30 @@ export function DeliveryView({
                 <a href={reviewUrl} target="_blank" rel="noreferrer" className={buttonCls('secondary', 'sm')}>
                   <ExternalLink size={14} /> Abrir
                 </a>
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  icon={RefreshCw}
-                  onClick={() => onReview(true, true)}
-                  disabled={busy === 'review'}
-                  title="El enlace anterior deja de funcionar"
-                >
-                  Generar otro
-                </Button>
+                {mayShare && (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    icon={RefreshCw}
+                    onClick={() => onReview(true, true)}
+                    disabled={busy === 'review'}
+                    title="El enlace anterior deja de funcionar"
+                  >
+                    Generar otro
+                  </Button>
+                )}
               </CopyField>
             </div>
           )}
         </Card>
       )}
 
-      {can(role, 'resource.share') && (
+      {seeShare && (
         <Card icon={<Globe size={15} />} title="Cómo se comparte">
           {!directives.exports.publicLink ? (
             <p className="mt-1.5 text-lb-sm text-slate-500">Las directivas de {workspaceName} no habilitan el enlace público.</p>
           ) : !published ? (
-            <p className="mt-1.5 text-lb-sm text-slate-500">Publica el recurso para poder compartirlo.</p>
+            <p className="mt-1.5 text-lb-sm text-slate-500">{mayShare ? 'Publica el recurso para poder compartirlo.' : 'El recurso todavía no está publicado, así que no tiene enlace.'}</p>
           ) : (
             <>
               <div role="radiogroup" aria-label="Modo de compartir" className="mt-3 grid gap-2 sm:grid-cols-3">
@@ -229,11 +240,12 @@ export function DeliveryView({
                       type="button"
                       role="radio"
                       aria-checked={active}
-                      onClick={() => onShare(mode)}
-                      disabled={busy === 'share'}
+                      onClick={() => mayShare && onShare(mode)}
+                      disabled={busy === 'share' || (!mayShare && !active)}
+                      aria-readonly={!mayShare || undefined}
                       className={`rounded-xl border p-3 text-left transition ${
-                        active ? 'border-lb-accent-500 bg-lb-accent-50 ring-1 ring-lb-accent-500' : 'border-slate-200 hover:border-lb-accent-300'
-                      }`}
+                        active ? 'border-lb-accent-500 bg-lb-accent-50 ring-1 ring-lb-accent-500' : mayShare ? 'border-slate-200 hover:border-lb-accent-300' : 'border-slate-200 opacity-50'
+                      } ${mayShare ? '' : 'cursor-default'}`}
                     >
                       <div className="text-lb-sm font-bold">{LB_SHARE_LABEL[mode]}</div>
                       <div className="mt-0.5 text-lb-xs leading-snug text-slate-500">{LB_SHARE_HINT[mode]}</div>
@@ -254,13 +266,15 @@ export function DeliveryView({
                       <button onClick={() => onCopy(shareCode || '', 'code')} className="text-amber-700 hover:text-amber-900" aria-label="Copiar código">
                         {copied === 'code' ? <CheckCircle2 size={14} /> : <Copy size={14} />}
                       </button>
-                      <button
-                        onClick={() => onShare('CODE', { rotateCode: true })}
-                        disabled={busy === 'share'}
-                        className="inline-flex items-center gap-1 text-lb-xs font-semibold text-amber-800 hover:underline"
-                      >
-                        <RefreshCw size={12} /> Generar otro
-                      </button>
+                      {mayShare && (
+                        <button
+                          onClick={() => onShare('CODE', { rotateCode: true })}
+                          disabled={busy === 'share'}
+                          className="inline-flex items-center gap-1 text-lb-xs font-semibold text-amber-800 hover:underline"
+                        >
+                          <RefreshCw size={12} /> Generar otro
+                        </button>
+                      )}
                     </div>
                   )}
 
@@ -270,6 +284,7 @@ export function DeliveryView({
                         <input
                           type="checkbox"
                           checked={resource.embedEnabled}
+                          disabled={!mayShare}
                           onChange={(e) => onShare(resource.shareMode, { embedEnabled: e.target.checked })}
                           className="h-4 w-4 accent-lb-accent-600"
                         />

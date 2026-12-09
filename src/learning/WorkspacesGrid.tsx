@@ -8,9 +8,9 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Inbox, Library, Loader2, Plus, Users } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Eye, GraduationCap, Inbox, Library, Loader2, Palette, PenLine, Plus, ShieldCheck, UserRound, Users, type LucideIcon } from 'lucide-react'
 import { BRAND_MARK } from '../lib/seo'
-import { LB_ROLE_HINT, LB_ROLE_LABEL, LB_ROLE_STYLE } from './lib/roles'
+import { LB_ROLE_HINT, LB_ROLE_LABEL, LB_ROLE_STYLE, type LbRole } from './lib/roles'
 import { learningApi, timeAgo, type InboxItem, type WorkspaceRow } from './lib/api'
 import { InboxPanel } from './InboxPanel'
 import { NewsBell } from './NewsBell'
@@ -20,6 +20,48 @@ const KIND_LABEL: Record<string, string> = {
   EDUCATIVA: 'Institución educativa',
   EMPRESARIAL: 'Empresa',
   INTERNA: 'Uso interno',
+}
+
+/** Un ícono por rol: lo que hace esa persona en el workspace, de un vistazo. */
+const ROLE_ICON: Record<LbRole, LucideIcon> = {
+  MANAGER: ShieldCheck,
+  AUTHOR: PenLine,
+  INSTRUCTIONAL: GraduationCap,
+  GRAPHIC: Palette,
+  AUDITOR: Eye,
+  GUEST: UserRound,
+}
+
+/**
+ * El rol en la tarjeta: un ícono que no le quita sitio al nombre del
+ * workspace. Al pasar el ratón, al enfocarlo o al pulsarlo dice cuál es y qué
+ * permite; pulsarlo no abre el workspace.
+ */
+function RoleBadge({ role }: { role: LbRole }) {
+  const [open, setOpen] = useState(false)
+  const Icon = ROLE_ICON[role]
+  return (
+    <span className="group/role relative shrink-0" onMouseLeave={() => setOpen(false)}>
+      <button
+        type="button"
+        aria-label={`Tu rol: ${LB_ROLE_LABEL[role]}. ${LB_ROLE_HINT[role]}`}
+        aria-expanded={open}
+        onClick={(event) => { event.preventDefault(); event.stopPropagation(); setOpen((value) => !value) }}
+        onBlur={() => setOpen(false)}
+        className={`grid h-8 w-8 place-items-center rounded-full border transition hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lb-accent-500 ${LB_ROLE_STYLE[role]}`}
+      >
+        <Icon size={15} />
+      </button>
+      <span
+        role="tooltip"
+        className={`pointer-events-none absolute right-0 top-full z-20 mt-2 w-56 rounded-xl bg-slate-900 px-3 py-2 text-left shadow-lg transition group-hover/role:visible group-hover/role:opacity-100 group-focus-within/role:visible group-focus-within/role:opacity-100 ${open ? 'visible opacity-100' : 'invisible opacity-0'}`}
+      >
+        <span className="block text-lb-2xs font-bold uppercase tracking-wide text-slate-400">Tu rol</span>
+        <span className="block text-lb-sm font-bold text-white">{LB_ROLE_LABEL[role]}</span>
+        <span className="mt-0.5 block text-lb-xs leading-snug text-slate-300">{LB_ROLE_HINT[role]}</span>
+      </span>
+    </span>
+  )
 }
 
 export function WorkspacesGrid() {
@@ -136,12 +178,12 @@ export function WorkspacesGrid() {
                 <Link
                   key={workspace.id}
                   to={`/ecosistema/learning/${workspace.code}`}
-                  className={`group relative flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lb-accent-500 ${
+                  className={`group relative flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lb-accent-500 ${
                     workspace.active ? '' : 'opacity-70'
                   }`}
                 >
                   {/* Franja con el acento real del cliente: se reconoce de un vistazo. */}
-                  <div className="absolute inset-x-0 top-0 h-1.5" style={{ backgroundColor: brand.accent }} aria-hidden />
+                  <div className="absolute inset-x-0 top-0 h-1.5 rounded-t-2xl" style={{ backgroundColor: brand.accent }} aria-hidden />
                   <div className="flex items-center gap-3">
                     <div
                       className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-white"
@@ -157,12 +199,7 @@ export function WorkspacesGrid() {
                       <h3 className="truncate text-lb-lg font-bold leading-tight tracking-tight" title={workspace.name}>{workspace.name}</h3>
                       <div className="mt-0.5 font-mono text-lb-2xs text-slate-500">{workspace.code}</div>
                     </div>
-                    <span
-                      className={`shrink-0 rounded-full border px-2.5 py-0.5 text-lb-2xs font-bold ${LB_ROLE_STYLE[workspace.role]}`}
-                      title={LB_ROLE_HINT[workspace.role]}
-                    >
-                      {LB_ROLE_LABEL[workspace.role]}
-                    </span>
+                    <RoleBadge role={workspace.role} />
                   </div>
                   {/* Cuántos de sus recursos esperan algo de quien mira: lo que decide por dónde empezar. */}
                   {pendingBy.get(workspace.code) ? (

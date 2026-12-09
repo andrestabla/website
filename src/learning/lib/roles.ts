@@ -65,6 +65,8 @@ export const LB_CAPABILITIES = [
   'resource.export',
   /** Activar enlace público, código de acceso o incrustado. */
   'resource.share',
+  /** Ver cómo quedó compartido el recurso —sus enlaces y su código—, sin poder cambiarlo. */
+  'share.view',
   /** Pedir borradores y cambios a la IA. */
   'ai.use',
   /** Subir insumos del experto disciplinar. */
@@ -123,9 +125,13 @@ const WRITER_CAPS: LbCapability[] = [
   'planning.manage',
 ]
 
-/** Diseñador gráfico: produce la pieza. No crea recursos ni planea. */
+/**
+ * Diseñador gráfico: produce la pieza. No crea recursos ni planea. Ve cómo la
+ * compartió el gestor, porque es quien comprueba que el enlace entrega lo suyo.
+ */
 const GRAPHIC_CAPS: LbCapability[] = [
   ...AUDITOR_CAPS,
+  'share.view',
   'comment.resolve',
   'resource.edit',
   'resource.export',
