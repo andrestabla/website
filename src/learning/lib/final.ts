@@ -96,6 +96,12 @@ export type LbPatch =
    * parte de su texto se le da negrita, cursiva o color.
    */
   | { op: 'html'; at: number; html: string }
+  /** Cambiar adónde lleva el enlace número `at`, y si abre en otra pestaña. */
+  | { op: 'link'; at: number; url: string; blank?: boolean }
+  /** Cambiar el origen del video, el audio o el incrustado número `at`. */
+  | { op: 'media'; at: number; url: string }
+  /** Cambiar el texto alternativo de la imagen número `at`. */
+  | { op: 'alt'; at: number; value: string }
 
 /**
  * Un elemento de una lista rehecha: un número es el elemento original de esa
@@ -104,7 +110,7 @@ export type LbPatch =
  */
 export type LbListItem = number | { from: number; texts?: Record<string, string>; rules?: Record<string, string> }
 
-export const LB_PATCH_OPS = ['text', 'image', 'insert', 'remove', 'prop', 'add', 'script', 'rule', 'style', 'bg', 'attr', 'list', 'fmt', 'html'] as const
+export const LB_PATCH_OPS = ['text', 'image', 'insert', 'remove', 'prop', 'add', 'script', 'rule', 'style', 'bg', 'attr', 'list', 'fmt', 'html', 'link', 'media', 'alt'] as const
 
 /**
  * Lo que hace falta para servir un paquete: por dónde se entra, qué páginas
@@ -229,13 +235,28 @@ function sanitizePatch(value: unknown): LbPatch | null {
       }
       return { op: 'list', at, items }
     }
+    case 'link': {
+      // A una página, a un correo, a un teléfono o a otro punto de la pieza:
+      // nada que pueda ejecutar código al pulsarlo.
+      const url = str(raw.url, 1200).trim()
+      if (!url || /[\u0000-\u0020<>"'`]/.test(url)) return null
+      const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url)
+      if (scheme && !/^(https?|mailto|tel)$/i.test(scheme[1])) return null
+      return typeof raw.blank === 'boolean' ? { op: 'link', at, url, blank: raw.blank } : { op: 'link', at, url }
+    }
+    case 'media': {
+      const url = str(raw.url, 1200).trim()
+      return /^https:\/\/[^\s<>"'`]+$/i.test(url) ? { op: 'media', at, url } : null
+    }
+    case 'alt':
+      return { op: 'alt', at, value: str(raw.value, 300) }
     case 'html': {
       const html = str(raw.html, 60_000)
       return html.trim() ? { op: 'html', at, html } : null
     }
     case 'fmt': {
       // Solo propiedades de texto y valores sin nada que pueda cargar un recurso.
-      const allowed = ['color', 'background-color', 'font-size', 'font-weight', 'font-style', 'text-decoration', 'text-align']
+      const allowed = ['color', 'background-color', 'font-size', 'font-weight', 'font-style', 'text-decoration', 'text-align', 'padding-top', 'padding-bottom', 'border-radius', 'width', 'height']
       const kept: string[] = []
       for (const part of str(raw.value, 400).split(';')) {
         const cut = part.indexOf(':')

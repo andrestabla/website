@@ -65,6 +65,9 @@ type Incoming =
   | { source: 'lb-mirror'; type: 'bg'; at: number }
   | { source: 'lb-mirror'; type: 'unpatch'; op: 'style' | 'bg' | 'fmt' | 'html'; at: number; reload?: boolean }
   | { source: 'lb-mirror'; type: 'html'; at: number; html: string }
+  | { source: 'lb-mirror'; type: 'link'; at: number; url: string; blank?: boolean }
+  | { source: 'lb-mirror'; type: 'media'; at: number; url: string }
+  | { source: 'lb-mirror'; type: 'alt'; at: number; value: string }
   | { source: 'lb-mirror'; type: 'fmt'; at: number; value: string }
   /** Una lista de los datos de la pieza, rehecha: ítems añadidos, quitados o movidos. */
   | { source: 'lb-mirror'; type: 'list'; at: number; items: LbListItem[] }
@@ -416,6 +419,25 @@ export function PackagePanel({
         case 'bg':
           setAsking({ kind: 'bg', at: data.at })
           return
+        case 'link':
+          if (typeof data.url !== 'string') return
+          patch(typeof data.blank === 'boolean' ? { op: 'link', at: data.at, url: data.url, blank: data.blank } : { op: 'link', at: data.at, url: data.url })
+          return
+        case 'media':
+          if (typeof data.url === 'string') patch({ op: 'media', at: data.at, url: data.url })
+          return
+        case 'alt': {
+          // Si la imagen ya se cambió aquí, su descripción va con ese cambio.
+          const current = latest.current
+          if (!current || typeof data.value !== 'string') return
+          const path = pageRef.current
+          const rows = current.patches[path] || []
+          if (rows.some((row) => row.op === 'image' && row.at === data.at)) {
+            const next = rows.map((row) => (row.op === 'image' && row.at === data.at ? { ...row, alt: data.value } : row))
+            onChange({ ...current, patches: { ...current.patches, [path]: next } })
+          } else patch({ op: 'alt', at: data.at, value: data.value })
+          return
+        }
         case 'fmt':
           // Ya se ve en la pieza: no hace falta recargarla.
           patch({ op: 'fmt', at: data.at, value: data.value })

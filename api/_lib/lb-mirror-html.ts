@@ -71,6 +71,22 @@ function lbImages(){
   return Array.prototype.slice.call(document.body.querySelectorAll('img')).filter(function(img){ return !img.closest('[data-lb-kit]'); });
 }
 
+// Los enlaces y los medios —video, audio, incrustado— también se numeran: su
+// dirección es contenido, y se cambia como se cambia un texto.
+function lbFuera(el){ return !!el.closest('[data-lb-kit],[data-lb-guion],[data-lb-barra]'); }
+function lbLinks(){
+  return Array.prototype.slice.call(document.body.querySelectorAll('a[href]')).filter(function(a){ return !lbFuera(a); });
+}
+function lbMedia(){
+  return Array.prototype.slice.call(document.body.querySelectorAll('video,audio,iframe')).filter(function(m){ return !lbFuera(m); });
+}
+function lbPonerMedio(m, url){
+  if (m.tagName === 'IFRAME') { m.setAttribute('src', url); return; }
+  var fuente = m.querySelector('source');
+  if (!m.hasAttribute('src') && fuente) fuente.setAttribute('src', url); else m.setAttribute('src', url);
+  try { m.load(); } catch (e) {}
+}
+
 function lbBlocks(){
   var todos = Array.prototype.slice.call(document.body.querySelectorAll(LB_BLOQUES));
   return todos.filter(function(el){
@@ -99,10 +115,26 @@ function lbNumerar(){
   t.forEach(function(n, k){ n.__lbN = k; });
   i.forEach(function(n, k){ n.__lbN = k; });
   b.forEach(function(n, k){ n.__lbN = k; });
+  lbLinks().forEach(function(n, k){ n.__lbN = k; });
+  lbMedia().forEach(function(n, k){ n.__lbN = k; });
   window.__lbTotales = { t: t.length, i: i.length, b: b.length };
 }
 function lbApply(patches){
-  var textos = lbTextNodes(), imagenes = lbImages(), bloques = lbBlocks();
+  var textos = lbTextNodes(), imagenes = lbImages(), bloques = lbBlocks(), enlaces = lbLinks(), medios = lbMedia();
+
+  patches.filter(function(p){ return p.op === 'link'; }).forEach(function(p){
+    var a = enlaces[p.at];
+    if (!a) return;
+    a.setAttribute('href', p.url);
+    if (p.blank === true) { a.setAttribute('target', '_blank'); a.setAttribute('rel', 'noopener'); }
+    else if (p.blank === false) a.removeAttribute('target');
+  });
+  patches.filter(function(p){ return p.op === 'media'; }).forEach(function(p){
+    if (medios[p.at]) lbPonerMedio(medios[p.at], p.url);
+  });
+  patches.filter(function(p){ return p.op === 'alt'; }).forEach(function(p){
+    if (imagenes[p.at]) imagenes[p.at].setAttribute('alt', p.value);
+  });
 
   patches.filter(function(p){ return p.op === 'text'; }).forEach(function(p){
     var node = textos[p.at];
@@ -337,7 +369,7 @@ const EDITOR_BRIDGE = `
   // flechas cambian de pantalla, y mover el cursor se llevaría la pieza.
   window.addEventListener('keydown', function(event){
     var t = event.target;
-    if (t && t.closest && t.closest('[data-lb-t],[data-lb-ct],[data-lb-guion]')) event.stopPropagation();
+    if (t && t.closest && t.closest('[data-lb-t],[data-lb-ct],[data-lb-guion],[data-lb-barra]')) event.stopPropagation();
   }, true);
 
   // Deshacer y rehacer son del panel, que es quien guarda: fuera de un texto,
@@ -363,6 +395,8 @@ const EDITOR_BRIDGE = `
     el.setAttribute('data-lb-b', String(lbNum(el, index)));
     el.classList.add('lb-block');
   });
+  lbLinks().forEach(function(a){ if (a.__lbN !== undefined) a.setAttribute('data-lb-a', String(a.__lbN)); });
+  lbMedia().forEach(function(m){ if (m.__lbN !== undefined) m.setAttribute('data-lb-m', String(m.__lbN)); });
 
   function avisar(mensaje){
     mensaje.source = 'lb-mirror';
@@ -386,7 +420,7 @@ const EDITOR_BRIDGE = `
       x.parentNode.removeChild(x);
     });
     [c].concat(Array.prototype.slice.call(c.querySelectorAll('*'))).forEach(function(x){
-      ['data-lb-t', 'data-lb-ct', 'data-lb-i', 'data-lb-b', 'data-lb-bar', 'contenteditable'].forEach(function(a){ x.removeAttribute(a); });
+      ['data-lb-t', 'data-lb-ct', 'data-lb-i', 'data-lb-b', 'data-lb-a', 'data-lb-m', 'data-lb-bar', 'contenteditable'].forEach(function(a){ x.removeAttribute(a); });
       ['lb-block', 'lb-sel', 'lb-img', 'lb-changed', 'lb-slot', 'lb-aqui'].forEach(function(k){ x.classList.remove(k); });
       if (x.getAttribute('class') === '') x.removeAttribute('class');
     });
@@ -494,6 +528,7 @@ const EDITOR_BRIDGE = `
   if (bloques.length || copias.length) (function(){
     var NOMBRES = { P: 'Párrafo', UL: 'Lista', OL: 'Lista numerada', TABLE: 'Tabla', FIGURE: 'Figura', BLOCKQUOTE: 'Cita', IMG: 'Imagen', VIDEO: 'Video', HR: 'Separador', PRE: 'Código' };
     var ICONO = {
+      lapiz: '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M3 13l.6-2.8L10.9 3a1.3 1.3 0 0 1 1.8 0l.4.4a1.3 1.3 0 0 1 0 1.8L5.8 12.4 3 13Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
       mas: '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>',
       imagen: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="6" cy="6.6" r="1.1" fill="currentColor"/><path d="m3 12 3.6-3.4 2.4 2 2-1.7 2 2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
       doble: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 3.5v-.5a1 1 0 0 0-1-1H3.5a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1H4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
@@ -520,6 +555,33 @@ const EDITOR_BRIDGE = `
       'label.tinta{position:relative;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:7px;cursor:pointer;font:700 13px/1 Georgia,serif}' +
       'label.tinta:hover{background:rgba(255,255,255,.18)}label.tinta i{position:absolute;left:6px;right:6px;bottom:3px;height:3px;border-radius:2px;background:#fff}' +
       'label.tinta input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;padding:0;border:0}' +
+      '.panel{position:fixed;top:0;right:0;bottom:0;width:min(320px,92vw);box-sizing:border-box;display:flex;flex-direction:column;background:#fff;color:#0f172a;border-left:1px solid #e2e8f0;' +
+      'box-shadow:-8px 0 28px rgba(15,23,42,.16);font:400 13px/1.4 system-ui,-apple-system,sans-serif;pointer-events:auto;white-space:normal;text-align:left}' +
+      '.panel.izq{right:auto;left:0;border-left:0;border-right:1px solid #e2e8f0;box-shadow:8px 0 28px rgba(15,23,42,.16)}' +
+      '.panel header{display:flex;align-items:center;gap:4px;padding:12px 10px 8px 14px}.panel h2{all:unset;flex:1;font-weight:700;font-size:14px}' +
+      '.panel button{color:#475569}.panel button:hover{background:#f1f5f9}.panel button:focus-visible{outline:2px solid #4f46e5;outline-offset:1px}' +
+      '.panel .x{width:28px;height:28px;padding:0;justify-content:center;font-size:14px}' +
+      '.tabs{display:flex;gap:14px;padding:0 14px;border-bottom:1px solid #e2e8f0}' +
+      '.tabs button{height:32px;padding:0 2px;border-radius:0;border-bottom:2px solid transparent;font-weight:600}.tabs button:hover{background:none;color:#0f172a}' +
+      '.tabs button[aria-selected="true"]{color:#4338ca;border-bottom-color:#4f46e5}' +
+      '.cuerpo{flex:1;overflow:auto;padding:14px 14px 24px}' +
+      '.g{margin:0 0 18px}.g>h3{all:unset;display:block;margin:0 0 7px;font-weight:700;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#64748b}' +
+      '.f{display:block;margin:0 0 9px}.f>span{display:block;font-size:11.5px;color:#475569;margin:0 0 3px}' +
+      '.panel textarea,.panel input[type=text]{all:unset;box-sizing:border-box;display:block;width:100%;padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;color:#0f172a;background:#fff;white-space:pre-wrap;overflow-wrap:anywhere;cursor:text}' +
+      '.panel input[type=text]{white-space:nowrap;overflow:hidden}.panel textarea{min-height:34px;resize:none;overflow:hidden}' +
+      '.panel textarea:focus,.panel input[type=text]:focus{border-color:#4f46e5;box-shadow:0 0 0 3px rgba(79,70,229,.18)}' +
+      '.mal{color:#be123c;font-size:11.5px;margin:-4px 0 8px}.nota{color:#64748b;font-size:12.5px;margin:0}' +
+      '.fila{display:flex;align-items:center;gap:8px;margin:0 0 9px;font-size:12.5px;color:#334155}.fila>span{flex:1}' +
+      '.mini{width:60px;height:44px;object-fit:cover;border-radius:6px;border:1px solid #e2e8f0;background:#f8fafc}' +
+      '.panel button.b{color:#3730a3;background:#eef2ff;height:28px;font-weight:600;font-size:12px}.panel button.b:hover{background:#e0e7ff}' +
+      '.panel button.b.r{color:#be123c;background:#fff1f2}.panel button.b.r:hover{background:#ffe4e6}' +
+      '.panel button.b[aria-pressed="true"]{background:#4f46e5;color:#fff}' +
+      '.item{border:1px solid #e2e8f0;border-radius:10px;padding:9px 10px 2px;margin:0 0 8px}' +
+      '.cab{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 7px;font-size:11.5px;font-weight:600;color:#475569}' +
+      '.sw{display:flex;gap:4px;flex-wrap:wrap}' +
+      '.panel button.tono{width:26px;height:26px;padding:0;border-radius:50%;border:1px solid #cbd5e1}.panel button.tono[aria-pressed="true"]{box-shadow:0 0 0 2px #fff,0 0 0 4px #4f46e5}' +
+      '.panel input[type=color]{width:34px;height:28px;padding:0;border:1px solid #cbd5e1;border-radius:7px;background:#fff;cursor:pointer}' +
+      'label.ch{display:flex;align-items:center;gap:6px;font-size:12px;color:#334155;margin:0 0 9px;cursor:pointer}' +
       '[hidden]{display:none!important}';
     sombra.appendChild(estilo);
     var caja = document.createElement('div'); caja.className = 'caja'; caja.hidden = true;
@@ -535,6 +597,7 @@ const EDITOR_BRIDGE = `
     var bArriba = boton('', ICONO.mas, 'Arriba', 'Añadir un componente encima de este elemento');
     var bAbajo = boton('', ICONO.mas, 'Abajo', 'Añadir un componente debajo de este elemento');
     var bImagen = boton('', ICONO.imagen, 'Cambiar', 'Cambiar la imagen');
+    var bEditar = boton('', ICONO.lapiz, 'Editar', 'Editar el contenido y el estilo de este elemento');
     // El formato del texto: lo que un editor visual tiene siempre a mano.
     var sep4 = document.createElement('span'); sep4.className = 'sep';
     var bNegra = boton('t', '', 'N', 'Negrita');
@@ -563,21 +626,23 @@ const EDITOR_BRIDGE = `
     var duda = document.createElement('span'); duda.className = 'que'; duda.textContent = '¿Quitarlo?'; duda.hidden = true;
     var bSi = boton('si', '', 'Sí, quitar', 'Quitar este elemento de la pieza'); bSi.hidden = true;
     var bNo = boton('', '', 'No', 'Dejarlo como está'); bNo.hidden = true;
-    [que, sep1, bArriba, bAbajo, bImagen, sep4, bNegra, bCursiva, bAlinea, tinta, bMenos, bMas, bLimpia, sep3, bSube, bBaja, bDoble, sep2, bQuitar, duda, bSi, bNo].forEach(function(x){ caja.appendChild(x); });
+    [que, bEditar, sep1, bArriba, bAbajo, bImagen, sep4, bNegra, bCursiva, bAlinea, tinta, bMenos, bMas, bLimpia, sep3, bSube, bBaja, bDoble, sep2, bQuitar, duda, bSi, bNo].forEach(function(x){ caja.appendChild(x); });
     sombra.appendChild(caja);
     (document.body || document.documentElement).appendChild(anfitrion);
 
     var actual = null, fijo = null, salida = 0, pintado = 0;
     function elegido(){ return fijo || actual; }
     function dudar(si){
-      var el = elegido(), copia = !!el && el.hasAttribute('data-lb-copia');
-      [que, sep2, bQuitar, sep3, bDoble].forEach(function(x){ x.hidden = si; });
+      var el = elegido(), copia = !!el && el.hasAttribute('data-lb-copia'), libre = esSuelto(el);
+      que.hidden = si; bEditar.hidden = si;
+      // Lo que no es un bloque —un botón, un enlace suelto— se edita, pero no se mueve ni se quita.
+      [sep2, bQuitar, sep3, bDoble].forEach(function(x){ x.hidden = si || libre; });
       // Junto a una copia no se puede anclar un componente: se añade junto a un bloque de origen.
-      [sep1, bArriba, bAbajo].forEach(function(x){ x.hidden = si || copia; });
-      bImagen.hidden = si || !imagenDe(el);
-      bSube.hidden = si || !vecino(el, -1); bBaja.hidden = si || !vecino(el, 1);
+      [sep1, bArriba, bAbajo].forEach(function(x){ x.hidden = si || copia || libre; });
+      bImagen.hidden = si || libre || !imagenDe(el);
+      bSube.hidden = si || libre || !vecino(el, -1); bBaja.hidden = si || libre || !vecino(el, 1);
       // El formato es de los bloques con texto: una imagen o un separador no lo llevan.
-      var conTexto = !!el && !/^(IMG|HR|VIDEO)$/.test(el.tagName) && !!(el.textContent || '').trim();
+      var conTexto = !!el && !libre && !/^(IMG|HR|VIDEO)$/.test(el.tagName) && !!(el.textContent || '').trim();
       FORMATO.forEach(function(x){ x.hidden = si || !conTexto; });
       if (conTexto && !si) pintarFormato(el);
       [duda, bSi, bNo].forEach(function(x){ x.hidden = !si; });
@@ -655,10 +720,28 @@ const EDITOR_BRIDGE = `
       try { document.getSelection().removeAllRanges(); } catch (e) {}
       rotular(el); pintarFormato(el); pedir();
     }
-    function rotular(el){
-      que.textContent = (/^H[1-6]$/.test(el.tagName) ? 'Título' : (NOMBRES[el.tagName] || 'Bloque')) +
-        (el.hasAttribute('data-lb-copia') ? ' · copia' : '') + (parte(el) ? ' · selección' : '');
+    // ── Lo que no es un bloque ──
+    // Un botón, un enlace suelto, un rótulo, un incrustado: no se mueven ni se
+    // duplican, pero su contenido se cambia igual que el de cualquier bloque.
+    var SUELTOS = { A: 'Enlace', BUTTON: 'Botón', IFRAME: 'Incrustado', AUDIO: 'Audio' };
+    function suelto(t){
+      if (!t || !t.closest || t.closest('[data-lb-kit],[data-lb-guion]')) return null;
+      var m = t.closest('iframe,audio'); if (m) return m;
+      var s = t.closest('[data-lb-t],[data-lb-ct]');
+      if (s) return s.closest('a[href],button') || s.parentElement;
+      // El clic en el margen de un botón o de un rótulo cae en él y no en su texto.
+      var c = t.closest('a[href],button');
+      if (c) return c;
+      for (var k = 0; k < t.children.length; k++) if (t.children[k].hasAttribute('data-lb-t') || t.children[k].hasAttribute('data-lb-ct')) return t;
+      return null;
     }
+    function objetivo(t){ return (t && t.closest && t.closest('[data-lb-b],[data-lb-copia]')) || suelto(t); }
+    function esSuelto(el){ return !!el && !el.hasAttribute('data-lb-b') && !el.hasAttribute('data-lb-copia'); }
+    function nombreDe(el){
+      if (esSuelto(el)) return SUELTOS[el.tagName] || 'Texto';
+      return (/^H[1-6]$/.test(el.tagName) ? 'Título' : (NOMBRES[el.tagName] || 'Bloque')) + (el.hasAttribute('data-lb-copia') ? ' · copia' : '');
+    }
+    function rotular(el){ que.textContent = nombreDe(el) + (parte(el) ? ' · selección' : ''); }
     // Pulsar la barra no debe soltar lo seleccionado en el texto.
     caja.addEventListener('mousedown', function(ev){ if (ev.target !== cTinta) ev.preventDefault(); });
     var fmtPendiente = 0;
@@ -700,7 +783,10 @@ const EDITOR_BRIDGE = `
       if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth || (!r.width && !r.height)) { caja.hidden = true; return; }
       caja.hidden = false;
       var w = caja.offsetWidth, h = caja.offsetHeight;
-      var x = Math.min(Math.max(8, r.right - w), innerWidth - w - 8);
+      // Con el panel abierto, la barra se queda en lo que el panel deja libre.
+      var pw = abierto ? panel.offsetWidth : 0, aIzq = !!pw && panel.classList.contains('izq');
+      var minX = 8 + (aIzq ? pw : 0), maxX = innerWidth - w - 8 - (aIzq ? 0 : pw);
+      var x = Math.max(minX, Math.min(Math.max(minX, r.right - w), maxX));
       // Encima del elemento; si no cabe, debajo; y si tampoco, dentro, arriba.
       var y = r.top - h - 6;
       if (y < 6) y = r.bottom + 6 + h <= innerHeight ? r.bottom + 6 : Math.max(6, r.top + 6);
@@ -721,11 +807,13 @@ const EDITOR_BRIDGE = `
       if (el) { el.classList.add('lb-sel'); actual = el; mostrar(el, true); }
       else if (!actual) caja.hidden = true;
       else mostrar(actual, true);
+      if (abierto) { if (el) pintarPanel(); else cerrarPanel(); }
+      recordar();
     }
     document.addEventListener('mouseover', function(event){
       var t = event.target;
       if (t === anfitrion) { clearTimeout(salida); return; }
-      var el = t && t.closest ? t.closest('[data-lb-b],[data-lb-copia]') : null;
+      var el = objetivo(t);
       clearTimeout(salida);
       if (el) { if (!fijo && el !== actual) { actual = el; caja.hidden = true; mostrar(el); } else if (!fijo) pedir(); return; }
       // Hay un hueco entre el elemento y su barra: se da tiempo a cruzarlo.
@@ -734,13 +822,18 @@ const EDITOR_BRIDGE = `
     document.addEventListener('click', function(event){
       var t = event.target;
       if (t === anfitrion || !t || !t.closest) return;
-      var el = t.closest('[data-lb-b],[data-lb-copia]');
+      var el = objetivo(t);
       if (el) fijar(el);
       else if (!t.closest('[data-lb-guion]')) fijar(null);
     }, true);
     document.addEventListener('focusin', function(event){
-      var el = event.target && event.target.closest ? event.target.closest('[data-lb-b],[data-lb-copia]') : null;
+      var el = objetivo(event.target);
       if (el) fijar(el);
+    });
+    // Doble clic sobre una imagen: cambiarla, sin pasar por la barra.
+    document.addEventListener('dblclick', function(event){
+      var img = event.target && event.target.closest ? event.target.closest('img[data-lb-i]') : null;
+      if (img) avisar({ type: 'image', at: Number(img.getAttribute('data-lb-i')), src: img.getAttribute('src') || '', alt: img.getAttribute('alt') || '' });
     });
     window.addEventListener('keydown', function(event){
       if (event.key !== 'Escape' || !fijo) return;
@@ -757,6 +850,7 @@ const EDITOR_BRIDGE = `
         hacer(el, Number(el.getAttribute('data-lb-b')), el.getAttribute('data-lb-copia') || '');
       });
     }
+    en(bEditar, function(el){ if (fijo !== el) fijar(el); if (abierto) cerrarPanel(); else abrirPanel(); });
     en(bArriba, function(el, at){ avisar({ type: 'add-before', at: at }); });
     en(bAbajo, function(el, at){ avisar({ type: 'add-after', at: at }); });
     en(bImagen, function(el){
@@ -781,8 +875,10 @@ const EDITOR_BRIDGE = `
       return function(el, at, copia){
         var v = vecino(el, dir); if (!v) return;
         var destino = Number(v.getAttribute('data-lb-b')), donde = dir < 0 ? 'before' : 'after';
-        var html = lbLimpia(el, copia || nuevoId()); if (!cabe(html)) return;
+        var id = copia || nuevoId();
+        var html = lbLimpia(el, id); if (!cabe(html)) return;
         caja.hidden = true;
+        recordar(id);
         // Un bloque de origen que se mueve pasa a ser una copia en su sitio nuevo.
         if (copia) avisar({ type: 'copy-update', id: copia, html: html, at: destino, where: donde, reload: true });
         else avisar({ type: 'copy-add', at: destino, where: donde, html: html, removeAt: at });
@@ -828,7 +924,365 @@ const EDITOR_BRIDGE = `
       formatear(el, { color: cTinta.value });
     });
     tinta.addEventListener('click', function(){ var el = elegido(); if (el && !fijo) fijar(el); });
-    window.__lbBarra = { anfitrion: anfitrion, caja: caja };
+    // ── El panel «Editar» ──
+    // Como la barra lateral de un editor por bloques: el contenido del
+    // componente elegido, campo a campo según lo que es cada cosa —un texto, una
+    // imagen, un enlace, un video—, y en otra pestaña su estilo.
+    function nodo(tag, clase, texto){ var x = document.createElement(tag); if (clase) x.className = clase; if (texto) x.textContent = texto; return x; }
+    function accion(clase, texto, titulo, hacer){
+      var b = nodo('button', clase, texto); b.type = 'button';
+      if (titulo) { b.title = titulo; b.setAttribute('aria-label', titulo); }
+      b.addEventListener('click', function(ev){ ev.preventDefault(); hacer(b); });
+      return b;
+    }
+    var pestana = 'contenido', abierto = false, pares = [];
+    var panel = nodo('aside', 'panel'); panel.hidden = true; panel.setAttribute('aria-label', 'Editar el elemento');
+    var cabecera = nodo('header'), titulo = nodo('h2');
+    cabecera.appendChild(titulo);
+    cabecera.appendChild(accion('x', '⇄', 'Pasar el panel al otro lado', function(){ panel.classList.toggle('izq'); encajar(); recordar(); }));
+    cabecera.appendChild(accion('x', '✕', 'Cerrar el panel', function(){ cerrarPanel(); }));
+    var tabs = nodo('div', 'tabs'); tabs.setAttribute('role', 'tablist');
+    var tContenido = accion('', 'Contenido', '', function(){ pestana = 'contenido'; pintarPanel(); recordar(); });
+    var tEstilo = accion('', 'Estilo', '', function(){ pestana = 'estilo'; pintarPanel(); recordar(); });
+    [tContenido, tEstilo].forEach(function(t){ t.setAttribute('role', 'tab'); tabs.appendChild(t); });
+    var cuerpo = nodo('div', 'cuerpo');
+    panel.appendChild(cabecera); panel.appendChild(tabs); panel.appendChild(cuerpo);
+    sombra.appendChild(panel);
+
+    function cerrarPanel(){ abierto = false; panel.hidden = true; bEditar.setAttribute('aria-pressed', 'false'); pares = []; encajar(); recordar(); }
+    // La pieza se aparta para que el panel no la tape, como en un editor por
+    // bloques. En una ventana estrecha no cabe: ahí el panel va por encima.
+    function encajar(){
+      var raiz = document.documentElement, pw = abierto && innerWidth >= 900 ? panel.offsetWidth : 0, aIzq = panel.classList.contains('izq');
+      raiz.style.marginLeft = pw && aIzq ? pw + 'px' : '';
+      raiz.style.marginRight = pw && !aIzq ? pw + 'px' : '';
+      pedir();
+    }
+    window.addEventListener('resize', function(){ if (abierto) encajar(); });
+    function abrirPanel(){
+      var el = fijo; if (!el) return;
+      abierto = true; panel.hidden = false; bEditar.setAttribute('aria-pressed', 'true');
+      // A la izquierda, como en Rise; si el elemento quedaría debajo, al otro lado.
+      var r = el.getBoundingClientRect(), pw = panel.offsetWidth;
+      panel.classList.toggle('izq', innerWidth >= 900 || !((r.left + r.right) / 2 < pw && innerWidth > pw * 1.6));
+      encajar(); pintarPanel(); recordar();
+    }
+    function pintarPanel(){
+      if (!abierto) return;
+      var el = fijo;
+      if (!el || !el.isConnected) { cerrarPanel(); return; }
+      var libre = esSuelto(el);
+      if (libre) pestana = 'contenido';
+      titulo.textContent = nombreDe(el);
+      tEstilo.hidden = libre;
+      tContenido.setAttribute('aria-selected', pestana === 'contenido' ? 'true' : 'false');
+      tEstilo.setAttribute('aria-selected', pestana === 'estilo' ? 'true' : 'false');
+      var alto = cuerpo.scrollTop;
+      cuerpo.textContent = ''; pares = [];
+      if (pestana === 'contenido') pintarContenido(el, libre); else pintarEstilo(el);
+      cuerpo.scrollTop = alto;
+      requestAnimationFrame(function(){ pares.forEach(function(p){ crecer(p.campo); }); });
+    }
+    function crecer(ta){ ta.style.height = 'auto'; ta.style.height = (ta.scrollHeight + 2) + 'px'; }
+    function grupo(nombre){ var g = nodo('section', 'g'); if (nombre) g.appendChild(nodo('h3', '', nombre)); cuerpo.appendChild(g); return g; }
+    function pCampo(donde, rotulo, control){
+      var f = nodo('label', 'f'); if (rotulo) f.appendChild(nodo('span', '', rotulo));
+      f.appendChild(control); donde.appendChild(f); return f;
+    }
+    function entrada(valor, pista){
+      var i = nodo('input'); i.type = 'text'; i.value = valor || ''; i.spellcheck = false;
+      if (pista) i.placeholder = pista;
+      return i;
+    }
+    // Lo que no tiene número de origen vive en una copia o en un bloque
+    // reescrito: se cambia en el sitio y se guarda su bloque entero.
+    function guardarDentro(x){
+      var b = x.closest('[data-lb-copia],[data-lb-b]');
+      if (b) lbGuardar(b);
+    }
+    function urlBuena(v){
+      if (!v || /[\\s<>"'\\u0060]/.test(v)) return false;
+      var m = /^([a-z][a-z0-9+.-]*):/i.exec(v);
+      return !m || /^(https?|mailto|tel)$/i.test(m[1]);
+    }
+    // Lo que se copia de la barra del navegador no es lo que se incrusta.
+    function incrustable(m, v){
+      if (m.tagName !== 'IFRAME') return v;
+      var y = /^https?:\\/\\/(?:www\\.|m\\.)?(?:youtube\\.com\\/watch\\?(?:.*&)?v=|youtu\\.be\\/)([\\w-]{6,})/i.exec(v);
+      if (y) return 'https://www.youtube.com/embed/' + y[1];
+      var vi = /^https?:\\/\\/(?:www\\.)?vimeo\\.com\\/(\\d+)/i.exec(v);
+      if (vi) return 'https://player.vimeo.com/video/' + vi[1];
+      return v;
+    }
+    function decir(slot){ return (slot.textContent || '').replace(/\\s+/g, ' ').trim(); }
+    function rotuloDe(slot){
+      var p = slot.parentElement, t = p ? p.tagName : '';
+      if (slot.closest('a[href]')) return 'Texto del enlace';
+      if (slot.closest('button')) return 'Texto del botón';
+      if (slot.closest('figcaption,caption')) return 'Pie';
+      if (slot.closest('th')) return 'Encabezado';
+      if (/^(STRONG|B|EM|I|MARK|U)$/.test(t)) return 'Texto resaltado';
+      return 'Texto';
+    }
+    function campoTexto(donde, slot, rotulo){
+      var ta = nodo('textarea'); ta.rows = 1; ta.value = decir(slot);
+      ta.addEventListener('keydown', function(ev){ if (ev.key === 'Enter') ev.preventDefault(); });
+      ta.addEventListener('input', function(){
+        var crudo = slot.textContent || '', antes = '', despues = '';
+        // Los espacios de alrededor separan este texto de sus vecinos: se quedan.
+        if (crudo.trim()) { antes = (crudo.match(/^\\s*/) || [''])[0]; despues = (crudo.match(/\\s*$/) || [''])[0]; }
+        var v = antes + ta.value.replace(/\\s*\\n\\s*/g, ' ') + despues;
+        if (slot.childNodes.length === 1 && slot.firstChild.nodeType === 3) slot.firstChild.nodeValue = v; else slot.textContent = v;
+        slot.dispatchEvent(new Event('input', { bubbles: true }));
+        crecer(ta); pedir();
+      });
+      ta.addEventListener('focus', function(){ try { slot.scrollIntoView({ block: 'nearest' }); } catch (e) {} });
+      pares.push({ slot: slot, campo: ta });
+      pCampo(donde, rotulo, ta);
+    }
+    // Lo que se teclea en la pieza se ve también en su campo.
+    document.addEventListener('input', function(event){
+      if (!abierto || !pares.length) return;
+      var s = event.target && event.target.closest ? event.target.closest('[data-lb-t],[data-lb-ct]') : null;
+      if (!s) return;
+      pares.forEach(function(p){ if (p.slot === s && sombra.activeElement !== p.campo) { p.campo.value = decir(s); crecer(p.campo); } });
+    });
+
+    function pintarContenido(el, libre){
+      var algo = false;
+      var slots = Array.prototype.slice.call(el.querySelectorAll('[data-lb-t],[data-lb-ct]'));
+
+      // Una lista o una tabla es un conjunto: sus elementos se añaden y se quitan.
+      var unidades = null, unidad = '';
+      if (/^(UL|OL)$/.test(el.tagName)) { unidades = Array.prototype.filter.call(el.children, function(x){ return x.tagName === 'LI'; }); unidad = 'Elemento'; }
+      else if (el.tagName === 'TABLE') { unidades = Array.prototype.slice.call(el.querySelectorAll('tr')); unidad = 'Fila'; }
+      if (unidades && unidades.length) {
+        algo = true;
+        // Añadir o quitar reescribe el bloque; con imágenes de origen dentro se perdería poder cambiarlas.
+        var seToca = !libre && !el.querySelector('[data-lb-i]');
+        var gu = grupo(unidad === 'Fila' ? 'Filas' : 'Elementos de la lista');
+        unidades.forEach(function(u, k){
+          var it = nodo('div', 'item'), cab = nodo('div', 'cab');
+          cab.appendChild(nodo('span', '', unidad + ' ' + (k + 1)));
+          if (seToca && unidades.length > 1) cab.appendChild(accion('b r', 'Quitar', unidad === 'Fila' ? 'Quitar esta fila' : 'Quitar este elemento de la lista', function(){
+            u.parentNode.removeChild(u); asentar(el); pintarPanel();
+          }));
+          it.appendChild(cab);
+          slots.filter(function(s){ return u.contains(s); }).forEach(function(s){ campoTexto(it, s, ''); });
+          gu.appendChild(it);
+        });
+        if (seToca) gu.appendChild(accion('b', unidad === 'Fila' ? '+ Añadir fila' : '+ Añadir elemento', '', function(){
+          var ultimo = unidades[unidades.length - 1], nuevo = ultimo.cloneNode(true), k = 0;
+          Array.prototype.forEach.call(nuevo.querySelectorAll('[data-lb-t],[data-lb-ct]'), function(s){
+            s.textContent = unidad === 'Fila' || k++ ? 'Texto' : 'Nuevo elemento';
+          });
+          ultimo.parentNode.insertBefore(nuevo, ultimo.nextSibling);
+          asentar(el); pintarPanel();
+        }));
+        slots = slots.filter(function(s){ return !unidades.some(function(u){ return u.contains(s); }); });
+      }
+
+      if (slots.length) {
+        algo = true;
+        var gt = grupo(slots.length > 1 ? 'Textos' : 'Texto');
+        slots.forEach(function(s){ var r = rotuloDe(s); campoTexto(gt, s, slots.length > 1 || r !== 'Texto' ? r : ''); });
+      }
+
+      var fotos = el.tagName === 'IMG' ? [el] : Array.prototype.slice.call(el.querySelectorAll('img'));
+      if (fotos.length) {
+        algo = true;
+        var gi = grupo(fotos.length > 1 ? 'Imágenes' : 'Imagen');
+        fotos.forEach(function(img){
+          var it = nodo('div', 'item'), fila = nodo('div', 'fila'), mini = nodo('img', 'mini');
+          mini.src = img.currentSrc || img.src; mini.alt = '';
+          fila.appendChild(mini);
+          var num = img.hasAttribute('data-lb-i');
+          if (num) fila.appendChild(accion('b', 'Cambiar imagen', '', function(){
+            avisar({ type: 'image', at: Number(img.getAttribute('data-lb-i')), src: img.getAttribute('src') || '', alt: img.getAttribute('alt') || '' });
+          }));
+          it.appendChild(fila);
+          if (!num) {
+            var dir = entrada(img.getAttribute('src'), 'https://…'), malI = nodo('div', 'mal', 'Pega una dirección que empiece por https://'); malI.hidden = true;
+            dir.addEventListener('change', function(){
+              var v = dir.value.trim();
+              if (!/^https:\\/\\/[^\\s<>"']+$/.test(v)) { malI.hidden = false; return; }
+              malI.hidden = true; img.setAttribute('src', v); img.removeAttribute('srcset'); mini.src = v; guardarDentro(img); pedir();
+            });
+            pCampo(it, 'Dirección de la imagen', dir); it.appendChild(malI);
+          }
+          var alt = entrada(img.getAttribute('alt'), 'Qué se ve en la imagen'); alt.spellcheck = true;
+          alt.addEventListener('change', function(){
+            img.setAttribute('alt', alt.value);
+            if (num) avisar({ type: 'alt', at: Number(img.getAttribute('data-lb-i')), value: alt.value }); else guardarDentro(img);
+          });
+          pCampo(it, 'Descripción para quien no la ve', alt);
+          gi.appendChild(it);
+        });
+      }
+
+      var lazos = [], propio = el.closest('a[href]');
+      if (propio && !lbFuera(propio)) lazos.push(propio);
+      Array.prototype.forEach.call(el.querySelectorAll('a[href]'), function(a){ lazos.push(a); });
+      if (lazos.length) {
+        algo = true;
+        var gl = grupo(lazos.length > 1 ? 'Enlaces' : 'Enlace');
+        lazos.forEach(function(a){
+          var it = nodo('div', 'item'), dicho = (a.textContent || '').replace(/\\s+/g, ' ').trim();
+          if (dicho && lazos.length > 1) { var cab = nodo('div', 'cab'); cab.appendChild(nodo('span', '', dicho.length > 44 ? dicho.slice(0, 43) + '…' : dicho)); it.appendChild(cab); }
+          var u = entrada(a.getAttribute('href'), 'https://…');
+          var mal = nodo('div', 'mal', 'Escribe una dirección web (https://…), un correo o un ancla (#…).'); mal.hidden = true;
+          var ch = nodo('input'); ch.type = 'checkbox'; ch.checked = a.getAttribute('target') === '_blank';
+          var guardarLazo = function(){
+            var v = u.value.trim();
+            if (/^www\\./i.test(v)) v = 'https://' + v;
+            else if (/^[^\\s@:\\/]+@[^\\s@]+\\.[^\\s@]+$/.test(v)) v = 'mailto:' + v;
+            if (!urlBuena(v)) { mal.hidden = false; return; }
+            mal.hidden = true; u.value = v;
+            a.setAttribute('href', v);
+            if (ch.checked) { a.setAttribute('target', '_blank'); a.setAttribute('rel', 'noopener'); } else a.removeAttribute('target');
+            if (a.hasAttribute('data-lb-a')) avisar({ type: 'link', at: Number(a.getAttribute('data-lb-a')), url: v, blank: ch.checked });
+            else guardarDentro(a);
+          };
+          u.addEventListener('change', guardarLazo); ch.addEventListener('change', guardarLazo);
+          pCampo(it, 'Adónde lleva', u); it.appendChild(mal);
+          var lc = nodo('label', 'ch'); lc.appendChild(ch); lc.appendChild(document.createTextNode('Abrir en otra pestaña')); it.appendChild(lc);
+          gl.appendChild(it);
+        });
+      }
+
+      var medios = /^(VIDEO|AUDIO|IFRAME)$/.test(el.tagName) ? [el] : Array.prototype.slice.call(el.querySelectorAll('video,audio,iframe'));
+      if (medios.length) {
+        algo = true;
+        var gm = grupo(medios.length > 1 ? 'Videos, audios e incrustados' : medios[0].tagName === 'IFRAME' ? 'Contenido incrustado' : medios[0].tagName === 'AUDIO' ? 'Audio' : 'Video');
+        medios.forEach(function(m){
+          var fuente = m.querySelector('source');
+          var u = entrada(m.getAttribute('src') || (fuente ? fuente.getAttribute('src') : ''), 'https://…');
+          var mal = nodo('div', 'mal', 'Pega una dirección que empiece por https://'); mal.hidden = true;
+          u.addEventListener('change', function(){
+            var v = incrustable(m, u.value.trim());
+            if (!/^https:\\/\\/[^\\s<>"']+$/.test(v)) { mal.hidden = false; return; }
+            mal.hidden = true; u.value = v; lbPonerMedio(m, v);
+            if (m.hasAttribute('data-lb-m')) avisar({ type: 'media', at: Number(m.getAttribute('data-lb-m')), url: v }); else guardarDentro(m);
+          });
+          pCampo(gm, m.tagName === 'IFRAME' ? 'Dirección de lo que se incrusta' : m.tagName === 'AUDIO' ? 'Dirección del audio' : 'Dirección del video', u); gm.appendChild(mal);
+        });
+      }
+
+      if (!algo) cuerpo.appendChild(nodo('p', 'nota', libre ? 'Este elemento no tiene contenido que cambiar aquí.' : 'Este elemento no tiene contenido que cambiar. Su aspecto está en «Estilo».'));
+    }
+
+    function opciones(donde, rotulo, lista, activo, elegir){
+      var f = nodo('div', 'f'); f.appendChild(nodo('span', '', rotulo));
+      var sw = nodo('div', 'sw');
+      lista.forEach(function(o){
+        var b = accion('b', o[0], '', function(){ elegir(o[1]); pintarPanel(); });
+        b.setAttribute('aria-pressed', o[1] === activo ? 'true' : 'false'); sw.appendChild(b);
+      });
+      f.appendChild(sw); donde.appendChild(f);
+    }
+    function colorDe(donde, rotulo, valor, prop, el, quitar){
+      var fila = nodo('div', 'fila'), c = nodo('input'); c.type = 'color'; c.value = valor;
+      c.setAttribute('list', 'lb-tintas'); c.setAttribute('aria-label', rotulo);
+      // Se ve en la pieza mientras se elige y se guarda al soltar.
+      var poner = function(aun){
+        if (prop === 'background-color') { fondo(el, c.value, aun); return; }
+        var o = {}; o[prop] = c.value; formatear(el, o, aun);
+      };
+      c.addEventListener('input', function(){ poner('aun-no'); });
+      c.addEventListener('change', function(){ poner(); pintarPanel(); });
+      fila.appendChild(c); fila.appendChild(nodo('span', '', rotulo));
+      if (quitar) fila.appendChild(accion('b', quitar, '', function(){ var o = {}; o[prop] = null; formatear(el, o); pintarPanel(); }));
+      donde.appendChild(fila);
+    }
+    function luz(hex){
+      var n = parseInt(hex.slice(1), 16);
+      var c = [n >> 16 & 255, n >> 8 & 255, n & 255].map(function(v){ v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+      return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    }
+    // Si el texto deja de leerse sobre el fondo nuevo, pasa a claro o a oscuro.
+    function fondo(el, hex, aun){
+      var o = { 'background-color': hex };
+      var lf = luz(hex), lt = luz(aHex(getComputedStyle(el).color));
+      if ((el.textContent || '').trim() && (Math.max(lf, lt) + 0.05) / (Math.min(lf, lt) + 0.05) < 4.5) o.color = lf > 0.4 ? '#0f172a' : '#ffffff';
+      formatear(el, o, aun);
+    }
+    function pintarEstilo(el){
+      var cs = getComputedStyle(el), f = formatoDe(el);
+      var conTexto = !/^(IMG|HR|VIDEO)$/.test(el.tagName) && !!(el.textContent || '').trim();
+      if (conTexto) {
+        var gt = grupo('Texto');
+        colorDe(gt, 'Color del texto', aHex(cs.color), 'color', el, f.color ? 'Original' : '');
+        var marcas = nodo('div', 'sw');
+        [['Negrita', 'font-weight', Number(cs.fontWeight) >= 600, '700', '400'],
+         ['Cursiva', 'font-style', cs.fontStyle === 'italic', 'italic', 'normal'],
+         ['Subrayado', 'text-decoration', String(cs.textDecorationLine || cs.textDecoration || '').indexOf('underline') >= 0, 'underline', 'none']].forEach(function(m){
+          var b = accion('b', m[0], '', function(){ var o = {}; o[m[1]] = m[2] ? m[4] : m[3]; formatear(el, o); pintarPanel(); });
+          b.setAttribute('aria-pressed', m[2] ? 'true' : 'false'); marcas.appendChild(b);
+        });
+        var fm = nodo('div', 'f'); fm.appendChild(marcas); gt.appendChild(fm);
+        var ft = nodo('div', 'f'); ft.appendChild(nodo('span', '', 'Tamaño · ' + (Math.round((parseFloat(cs.fontSize) || 16) * 10) / 10) + ' px'));
+        var st = nodo('div', 'sw');
+        st.appendChild(accion('b', 'A−', 'Texto más pequeño', function(){ talla(1 / 1.1)(el); pintarPanel(); }));
+        st.appendChild(accion('b', 'A+', 'Texto más grande', function(){ talla(1.1)(el); pintarPanel(); }));
+        if (f['font-size']) st.appendChild(accion('b', 'Original', '', function(){ formatear(el, { 'font-size': null }); pintarPanel(); }));
+        ft.appendChild(st); gt.appendChild(ft);
+        var a = cs.textAlign; a = a === 'center' ? 'center' : (a === 'right' || a === 'end') ? 'right' : a === 'justify' ? 'justify' : 'left';
+        opciones(gt, 'Alineación', [['Izquierda', 'left'], ['Centro', 'center'], ['Derecha', 'right'], ['Justificado', 'justify']], a, function(v){ formatear(el, { 'text-align': v }); });
+      }
+      var gf = grupo('Fondo y forma');
+      var tonos = [['Claro', '#ffffff'], ['Gris', '#f1f5f9'], ['Oscuro', '#1e293b'], ['Negro', '#000000']];
+      (window.__lbEstilos || []).forEach(function(row){
+        var v = row.color && /^#[0-9a-fA-F]{6}$/.test(row.value) ? row.value.toLowerCase() : '';
+        if (v && tonos.length < 9 && !tonos.some(function(t){ return t[1] === v; })) tonos.push(['Color de la pieza', v]);
+      });
+      var fto = nodo('div', 'f'), sto = nodo('div', 'sw'); fto.appendChild(nodo('span', '', 'Fondo'));
+      tonos.forEach(function(t){
+        var b = accion('tono', '', t[0] + ' · ' + t[1], function(){ fondo(el, t[1]); pintarPanel(); });
+        b.style.background = t[1]; b.setAttribute('aria-pressed', (f['background-color'] || '').toLowerCase() === t[1] ? 'true' : 'false');
+        sto.appendChild(b);
+      });
+      fto.appendChild(sto); gf.appendChild(fto);
+      colorDe(gf, 'Otro color de fondo', f['background-color'] ? aHex(cs.backgroundColor) : '#ffffff', 'background-color', el, f['background-color'] ? 'Sin fondo' : '');
+      opciones(gf, 'Espacio arriba y abajo', [['Original', ''], ['Pequeño', '8px'], ['Medio', '20px'], ['Grande', '40px']], f['padding-top'] || '', function(v){ formatear(el, { 'padding-top': v || null, 'padding-bottom': v || null }); });
+      opciones(gf, 'Esquinas', [['Originales', ''], ['Suaves', '8px'], ['Redondas', '20px']], f['border-radius'] || '', function(v){ formatear(el, { 'border-radius': v || null }); });
+      if (/^(IMG|FIGURE|VIDEO|TABLE)$/.test(el.tagName)) {
+        opciones(grupo('Tamaño'), 'Ancho', [['Original', ''], ['25 %', '25%'], ['50 %', '50%'], ['75 %', '75%'], ['100 %', '100%']], f.width || '', function(v){
+          var o = { width: v || null };
+          if (el.tagName === 'IMG' || el.tagName === 'VIDEO') o.height = v ? 'auto' : null;
+          formatear(el, o);
+        });
+      }
+      var hay = false; for (var k in f) hay = true;
+      if (hay || el.__lbRico) cuerpo.appendChild(accion('b r', 'Quitar todo el formato', 'Volver al aspecto que traía la pieza', function(){ bLimpia.click(); pintarPanel(); }));
+    }
+
+    // Muchos cambios recargan la pieza. Lo elegido y el panel vuelven como estaban.
+    function recordar(copiaNueva){
+      try {
+        var el = fijo;
+        sessionStorage.setItem('lbElegido', JSON.stringify({
+          d: location.pathname + location.search, t: Date.now(),
+          b: !copiaNueva && el && el.hasAttribute('data-lb-b') ? el.getAttribute('data-lb-b') : null,
+          c: typeof copiaNueva === 'string' ? copiaNueva : (el ? el.getAttribute('data-lb-copia') : null),
+          p: abierto, e: pestana, i: panel.classList.contains('izq')
+        }));
+      } catch (e) {}
+    }
+    anfitrion.addEventListener('pointerdown', function(){ recordar(); }, true);
+    try {
+      var antes = JSON.parse(sessionStorage.getItem('lbElegido') || 'null');
+      if (antes && antes.d === location.pathname + location.search && Date.now() - antes.t < 180000) {
+        var vuelve = antes.c ? document.querySelector('[data-lb-copia="' + String(antes.c).replace(/[^\\w-]/g, '') + '"]')
+          : antes.b !== null ? document.querySelector('[data-lb-b="' + Number(antes.b) + '"]') : null;
+        if (vuelve) {
+          pestana = antes.e === 'estilo' ? 'estilo' : 'contenido';
+          try { vuelve.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+          fijar(vuelve);
+          if (antes.p) { abrirPanel(); panel.classList.toggle('izq', !!antes.i); encajar(); }
+        }
+      }
+    } catch (e) {}
+    window.__lbBarra = { anfitrion: anfitrion, caja: caja, panel: panel };
   })();
 
   // Ir a una sección desde el menú, y decirle al menú en cuál se está. Solo
@@ -1668,6 +2122,7 @@ const EDITOR_CSS = `
 .lb-block{position:relative}
 .lb-block:hover{box-shadow:0 0 0 1px rgba(79,70,229,.3)}
 .lb-block.lb-sel{box-shadow:0 0 0 2px #4f46e5}
+.lb-sel:not(.lb-block){outline:2px solid #4f46e5;outline-offset:2px}
 /* Al saltar desde el menú, la sección se señala un momento: en un documento
    largo, sin eso no se sabe dónde ha caído el salto. */
 @keyframes lb-aqui{from{background:rgba(79,70,229,.22)}to{background:transparent}}
