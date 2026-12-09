@@ -6,7 +6,7 @@
  * La IA nunca escribe directo: propone, y quien edita decide si lo aplica.
  */
 import { useRef } from 'react'
-import { Check, ClipboardCheck, FileText, Paperclip, RotateCcw, Sparkles, Trash2 } from 'lucide-react'
+import { Check, ClipboardCheck, FileText, PanelLeftClose, Paperclip, RotateCcw, Sparkles, Trash2 } from 'lucide-react'
 import { folderSpec } from '../lib/folders'
 import { kindNoun } from '../lib/resources'
 import type { LbDirectives } from '../lib/directives'
@@ -20,8 +20,17 @@ export type AiEntry = { role: 'user' | 'assistant'; text: string }
 
 export function AssistantColumn({
   workspaceName, directives, kindLabel, usesBlocks, hasGuion, planning, sources, uploading, onUpload, onRemoveSource,
-  log, busy, busyText, hasProposal, onApply, onDiscard, instruction, onInstruction, onAsk,
+  log, busy, busyText, hasProposal, onApply, onDiscard, instruction, onInstruction, onAsk, piece, onHide, proposalNote,
 }: {
+  /**
+   * Si lo que hay delante es la pieza ya producida. Entonces el asistente no
+   * produce desde el guion: propone retoques sobre la página abierta.
+   */
+  piece?: boolean
+  /** Ocultar la columna; quien edita la vuelve a abrir desde «Asistente». */
+  onHide?: () => void
+  /** Qué trae la propuesta pendiente, dicho en una línea. */
+  proposalNote?: string
   workspaceName: string
   directives: LbDirectives
   /** El tipo de recurso, para decir qué se produce: «video», «pódcast»… */
@@ -52,7 +61,15 @@ export function AssistantColumn({
 
   return (
     <section aria-label="Asistente" className="flex min-h-[50vh] flex-col border-r border-slate-200 bg-white">
-      <div className="border-b border-slate-200 p-4">
+      <div className="flex items-center gap-2 border-b border-slate-200 px-4 py-2.5">
+        <Sparkles size={15} className="text-lb-accent-600" />
+        <div className="min-w-0 flex-1">
+          <div className="text-lb-sm font-black tracking-tight text-slate-800">Asistente</div>
+          <div className="truncate text-lb-2xs text-slate-500">{piece ? 'Ajusta la pieza producida contigo' : 'Produce el recurso desde el guion'}</div>
+        </div>
+        {onHide && <IconButton icon={PanelLeftClose} label="Ocultar el asistente" size="xs" onClick={onHide} />}
+      </div>
+      {!piece && <div className="border-b border-slate-200 p-4">
         <div className="flex items-center gap-2 text-lb-sm font-bold text-slate-700">
           <Paperclip size={14} className="text-slate-500" /> Insumos del experto disciplinar
           {sources.length > 0 && <span className="text-lb-2xs font-semibold text-slate-500">· {sources.length}</span>}
@@ -96,10 +113,26 @@ export function AssistantColumn({
         >
           Subir DOCX, PDF o texto
         </Button>
-      </div>
+      </div>}
 
       <div className="flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
-        {log.length === 0 && (
+        {log.length === 0 && piece && (
+          <div className="rounded-2xl border border-lb-accent-100 bg-gradient-to-b from-lb-accent-50/80 to-white p-4">
+            <div className="flex items-center gap-2 text-lb-sm font-bold text-lb-accent-700"><Sparkles size={15} /> Ajustemos la pieza</div>
+            <p className="mt-2 text-lb-sm leading-relaxed text-slate-600">
+              Dime qué cambiar en la página que tienes abierta y te propongo los retoques: corregir o acortar un texto,
+              quitar un bloque, añadir una nota, una lista o una comprobación. Nada se aplica hasta que lo aceptes, y se puede deshacer.
+            </p>
+            <ul className="mt-2 space-y-1 text-lb-xs text-slate-500">
+              {['Corrige la ortografía y la puntuación de esta página', 'Acorta el segundo párrafo sin perder la idea', 'Añade una comprobación de opción única al final'].map((example) => (
+                <li key={example}>
+                  <button type="button" onClick={() => onInstruction(example)} className="text-left underline decoration-dotted underline-offset-2 hover:text-lb-accent-600">«{example}»</button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {log.length === 0 && !piece && (
           <div className="rounded-2xl border border-lb-accent-100 bg-gradient-to-b from-lb-accent-50/80 to-white p-4">
             <div className="flex items-center gap-2 text-lb-sm font-bold text-lb-accent-700"><Sparkles size={15} /> Produzcamos el recurso</div>
             <p className="mt-2 text-lb-sm leading-relaxed text-slate-600">
@@ -144,9 +177,14 @@ export function AssistantColumn({
         {hasProposal && (
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5">
             <div className="text-lb-sm font-bold text-emerald-800">Propuesta pendiente</div>
-            <p className="mt-1 text-lb-xs text-emerald-900/80">Al aplicarla se reemplaza el contenido actual. Queda una versión guardada para volver atrás.</p>
+            {proposalNote && <p className="mt-1 text-lb-xs font-semibold text-emerald-900">{proposalNote}</p>}
+            <p className="mt-1 text-lb-xs text-emerald-900/80">
+              {piece
+                ? 'Al aplicarla se retoca la página abierta de la pieza. Se guarda como cualquier edición y «Deshacer» la revierte.'
+                : 'Al aplicarla se reemplaza el contenido actual. Queda una versión guardada para volver atrás.'}
+            </p>
             <div className="mt-2.5 flex gap-2">
-              <Button variant="success" icon={Check} onClick={onApply}>Aplicar al recurso</Button>
+              <Button variant="success" icon={Check} onClick={onApply}>{piece ? 'Aplicar a la pieza' : 'Aplicar al recurso'}</Button>
               <Button variant="ghost" onClick={onDiscard} className="text-emerald-900/70 hover:bg-emerald-100">Descartar</Button>
             </div>
           </div>
@@ -160,21 +198,21 @@ export function AssistantColumn({
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) onAsk('revise') }}
           rows={3}
           aria-label="Pide un cambio a la IA"
-          placeholder="Pide un cambio: «añade una comprobación al cierre», «acorta la lección 2»…"
+          placeholder={piece ? 'Pide un ajuste sobre esta página: «corrige la ortografía», «acorta el segundo párrafo»…' : 'Pide un cambio: «añade una comprobación al cierre», «acorta la lección 2»…'}
           className={`${fieldCls} resize-none rounded-xl`}
         />
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <Button variant="primary" icon={Sparkles} loading={busy} disabled={!instruction.trim()} onClick={() => onAsk('revise')}>
-            Pedir el cambio
+            {piece ? 'Pedir el ajuste' : 'Pedir el cambio'}
           </Button>
-          <Button
+          {!piece && <Button
             icon={RotateCcw}
             disabled={busy || (!sources.length && !hasGuion)}
             onClick={() => onAsk('draft')}
             title={hasGuion ? 'Vuelve a producir el recurso completo desde el guion' : 'Vuelve a producir el recurso completo desde los insumos'}
           >
             {hasGuion ? 'Rehacer desde el guion' : 'Rehacer desde insumos'}
-          </Button>
+          </Button>}
           <span className="ml-auto hidden text-lb-2xs text-slate-500 xl:inline">⌘ + Enter</span>
         </div>
       </div>

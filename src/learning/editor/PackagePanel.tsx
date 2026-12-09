@@ -35,7 +35,7 @@ import { escapeHtml, renderBlock } from '../lib/render-ova'
 import { KIT_MARK } from '../lib/render-ova-kit'
 import { BlockCard, emptyBlock } from './GuionEditor'
 import { SourceDialog } from './SourceDialog'
-import { learningApi, readAsDataUrl, toBase64 } from '../lib/api'
+import { learningApi, readAsDataUrl, toBase64, type AiPieceChange, type AiPieceRow } from '../lib/api'
 import { DeliveriesList } from './Deliveries'
 import { useDeliveries } from '../lib/deliveries'
 import { eyebrowCls, fieldCls, sideItemCls } from './ui'
@@ -77,6 +77,7 @@ type Incoming =
   | { source: 'lb-mirror'; type: 'image'; at: number; src: string; alt: string; copy?: string; block?: number; index?: number }
   | { source: 'lb-mirror'; type: 'add-before' | 'add-after' | 'remove'; at: number; copy?: string }
   | { source: 'lb-mirror'; type: 'kit-edit' | 'kit-remove' | 'kit-dup'; id: string; src: string }
+  | { source: 'lb-mirror'; type: 'outline'; id: string; rows: AiPieceRow[] }
   | { source: 'lb-mirror'; type: 'kit-move'; id: string; where: 'before' | 'after'; at?: number; near?: string }
   /** Duplicar o mover un bloque: su copia limpia, dónde va y, si se movió, cuál se quita. */
   | { source: 'lb-mirror'; type: 'copy-add'; at: number; where: 'before' | 'after'; html: string; removeAt?: number; near?: string }
@@ -168,8 +169,20 @@ function insertNear(rows: LbPatch[], copyId: string, side: 'before' | 'after', h
   return [...rows.slice(0, cut), { op: 'insert', at: source.at, where: source.where, html }, ...rows.slice(cut)]
 }
 
+/**
+ * Lo que el asistente necesita de la pieza abierta: leer la página tal como
+ * está —numerada por el propio marco— y dejar en ella los retoques que
+ * propone. Van por el mismo camino que los hechos a mano, así que se guardan,
+ * se ven y se deshacen igual.
+ */
+export type PieceAssist = {
+  outline: () => Promise<{ page: string; rows: AiPieceRow[] } | null>
+  apply: (page: string, changes: AiPieceChange[]) => number
+}
+
 export function PackagePanel({
   resourceId,
+  assist,
   pkg,
   onChange: emit,
   onUploaded,
@@ -182,6 +195,8 @@ export function PackagePanel({
 }: {
   /** Con las directivas del workspace se ofrece la biblioteca de componentes. */
   directives?: LbDirectives
+  /** Por aquí el asistente lee y retoca la página abierta. */
+  assist?: { current: PieceAssist | null }
   resourceId: string
   /** null mientras no haya paquete. */
   pkg: LbPackage | null
@@ -390,6 +405,12 @@ export function PackagePanel({
           patch({ op: 'remove', at: data.at })
           reload()
           return
+        case 'outline': {
+          const waiting = outlines.current.get(data.id)
+          outlines.current.delete(data.id)
+          waiting?.(Array.isArray(data.rows) ? data.rows : [])
+          return
+        }
         case 'kit-remove':
           replaceKit(data.id, null)
           reload()
@@ -527,6 +548,46 @@ export function PackagePanel({
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
   }, [patch, replaceKit, onChange, travel, directives])
+
+  // ── El asistente ──
+  const outlines = useRef(new Map<string, (rows: AiPieceRow[]) => void>())
+  useEffect(() => {
+    if (!assist) return
+    assist.current = {
+      outline: () => new Promise((resolve) => {
+        const target = frame.current?.contentWindow
+        const path = pageRef.current
+        if (!target || !path) { resolve(null); return }
+        const id = newId('o')
+        const timer = window.setTimeout(() => { outlines.current.delete(id); resolve(null) }, 4000)
+        outlines.current.set(id, (rows) => { window.clearTimeout(timer); resolve({ page: path, rows }) })
+        target.postMessage({ source: 'lb-panel', type: 'outline', id }, window.location.origin)
+      }),
+      apply: (path, changes) => {
+        const current = latest.current
+        // La propuesta es de una página: si ya se abrió otra, no se aplica a ciegas.
+        if (!current || path !== pageRef.current) return 0
+        let rows = [...(current.patches[path] || [])]
+        let done = 0
+        for (const change of changes) {
+          if (change.op === 'text') {
+            rows = [...rows.filter((row) => !(row.op === 'text' && row.at === change.at)), { op: 'text', at: change.at, value: change.value }]
+          } else if (change.op === 'remove') {
+            if (!rows.some((row) => row.op === 'remove' && row.at === change.at)) rows.push({ op: 'remove', at: change.at })
+          } else if (directives) {
+            rows.push({ op: 'insert', at: change.at, where: change.where, html: kitHtml({ ...change.block, id: newId('b') }, directives, newId('k')) })
+          } else continue
+          done += 1
+        }
+        if (!done) return 0
+        // Se recarga cuando ya está guardado: lo que se ve es la pieza servida con sus retoques.
+        awaitingSave.current = true
+        onChange({ ...current, patches: { ...current.patches, [path]: rows } })
+        return done
+      },
+    }
+    return () => { assist.current = null }
+  })
 
   useEffect(() => {
     if (pkg && !pkg.pages.some((row) => row.path === page)) setPage(pkg.pages[0]?.path || '')

@@ -12,7 +12,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Eye, FileText, History, MessageSquare, Package, PenLine, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { Eye, FileText, History, MessageSquare, Package, PenLine, ShieldCheck, Sparkles, type LucideIcon } from 'lucide-react'
 import { useDialogs } from '../cotizador/ui/dialogs'
 import type { LbIssue } from './lib/blocks'
 import {
@@ -40,7 +40,8 @@ import { RouteEditor } from './editor/RouteEditor'
 import { SceneEditor } from './editor/SceneEditor'
 import { VideoEditor } from './editor/VideoEditor'
 import { CommentsPanel } from './CommentsPanel'
-import type { CommentRow, StagesPayload } from './lib/api'
+import type { AiPieceChange, CommentRow, StagesPayload } from './lib/api'
+import type { PieceAssist } from './editor/PackagePanel'
 import { StagePanel } from './editor/StagePanel'
 import type { TeamMember } from './CommentBits'
 import { StageWriter } from './editor/StageWriter'
@@ -70,6 +71,17 @@ import { useFillHeight } from './lib/useFillHeight'
 function PreviewFrame({ src }: { src: string }) {
   const fill = useFillHeight<HTMLIFrameElement>(420, 0)
   return <iframe ref={fill.ref} style={fill.style} src={src} title="Vista previa del recurso" className="block min-h-[420px] w-full border-0 bg-white" />
+}
+
+/** Qué trae una propuesta sobre la pieza, en una frase: «3 textos, 1 bloque nuevo». */
+function describePiece(changes: AiPieceChange[]): string {
+  const count = (op: AiPieceChange['op']) => changes.filter((change) => change.op === op).length
+  const parts = [
+    count('text') ? `${count('text')} texto(s) retocados` : '',
+    count('insert') ? `${count('insert')} bloque(s) nuevos` : '',
+    count('remove') ? `${count('remove')} bloque(s) que se quitan` : '',
+  ].filter(Boolean)
+  return parts.join(', ')
 }
 
 /**
@@ -148,6 +160,10 @@ export function ResourceBuilder() {
   const [aiWait, setAiWait] = useState<'' | 'QUEUED' | 'RUNNING'>('')
   const [aiLog, setAiLog] = useState<AiEntry[]>([])
   const [proposal, setProposal] = useState<LbResourceContent | null>(null)
+  /** Por aquí el asistente lee y retoca la pieza producida que está abierta. */
+  const pieceAssist = useRef<PieceAssist | null>(null)
+  /** Los retoques que el asistente propone sobre una página de la pieza. */
+  const [pieceProposal, setPieceProposal] = useState<{ page: string; changes: AiPieceChange[] } | null>(null)
 
   const dirty = useRef(false)
   const timer = useRef<number | null>(null)
@@ -259,7 +275,7 @@ export function ResourceBuilder() {
    * corregir una palabra sobre el HTML reescribiera el guion entero.
    */
   const saveFinal = useCallback(
-    async (next: LbFinal | null) => {
+    async (next: LbFinal | null): Promise<boolean> => {
       setFinal(next)
       setSaving('saving')
       try {
@@ -267,9 +283,11 @@ export function ResourceBuilder() {
         setSaving('saved')
         setPreviewNonce((value) => value + 1)
         window.setTimeout(() => setSaving((state) => (state === 'saved' ? 'idle' : state)), 2000)
+        return true
       } catch (e: any) {
         setError(e.message)
         setSaving('idle')
+        return false
       }
     },
     [resourceId]
@@ -584,6 +602,41 @@ export function ResourceBuilder() {
   /** Si hay Guion del que producir: el asistente lo toma como fuente principal. */
   const hasGuion = !!stages?.stages.find((row) => row.stage === 'GUION')?.docs.length
 
+  /** Un ajuste sobre la pieza producida: el asistente ve la página abierta y propone retoques. */
+  const askPiece = async () => {
+    const asked = instruction.trim()
+    if (!asked || aiBusy) return
+    setAiLog((prev) => [...prev, { role: 'user', text: asked }])
+    setInstruction('')
+    setAiBusy(true); setError('')
+    try {
+      const outline = await pieceAssist.current?.outline()
+      if (!outline || !outline.rows.length) throw new Error('No pude leer la página abierta. Espera a que termine de cargar y vuelve a pedirlo.')
+      const payload = await learningApi.ai.piece(resourceId, asked, outline.rows, setAiWait)
+      const changes = payload.changes || []
+      if (!changes.length) {
+        setAiLog((prev) => [...prev, { role: 'assistant', text: payload.summary || 'No encontré qué cambiar con esa indicación. Dímelo de otra forma.' }])
+        return
+      }
+      setPieceProposal({ page: outline.page, changes })
+      setAiLog((prev) => [...prev, { role: 'assistant', text: `${payload.summary ? `${payload.summary} ` : ''}Propuesta lista: ${describePiece(changes)}. Revísala y decide si la aplicas.` }])
+    } catch (e: any) {
+      setAiLog((prev) => [...prev, { role: 'assistant', text: `No pude completarlo: ${e.message}` }])
+    } finally { setAiBusy(false); setAiWait('') }
+  }
+
+  const applyPiece = () => {
+    if (!pieceProposal) return
+    const done = pieceAssist.current?.apply(pieceProposal.page, pieceProposal.changes) || 0
+    setAiLog((prev) => [...prev, {
+      role: 'assistant',
+      text: done
+        ? `Hecho: ${done} retoque(s) aplicados a la pieza. Si algo no te convence, «Deshacer» lo revierte.`
+        : 'No pude aplicarla: la página abierta ya no es la de la propuesta. Vuelve a esa página y pídemelo de nuevo.',
+    }])
+    setPieceProposal(null)
+  }
+
   const askAi = async (mode: 'draft' | 'revise') => {
     if (mode === 'draft' && !sources.length && !hasGuion) { setError('Para producir hace falta el Guion, la Escritura o al menos un insumo'); return }
     if (mode === 'revise' && !instruction.trim()) return
@@ -667,10 +720,14 @@ export function ResourceBuilder() {
   // tarea) se producen adjuntando la pieza; con ella, se ven y se entregan.
   const draftable = !kindReady && !!spec.draftable
   const producible = kindReady || (draftable && !!final)
-  // El asistente escribe guiones de bloques; en los demás formatos todavía no ayuda.
-  const onEditorStage = tab === 'guion' || tab === 'revision' || (tab === 'final' && !final)
-  // El asistente escribe en el editor: en las demás etapas no tiene qué hacer.
-  const showChat = editProduced && kindReady && onEditorStage && aiWritesFor(resource.kind) && (desktop ? layout !== 'panel' : mobilePane === 'chat')
+  // Con la pieza ya producida delante, el asistente trabaja sobre ella: propone
+  // retoques de la página abierta. Un video o un audio no tienen página que retocar.
+  const pieceMode = tab === 'final' && !!final && final.kind !== 'MEDIA' && final.pages.length > 0 && familyOf(resource.kind) !== 'mirror'
+  // Sin pieza todavía, produce el recurso desde el guion, en el editor.
+  const onEditorStage = !final && (tab === 'guion' || tab === 'revision' || tab === 'final')
+  // Dónde está el asistente: junto a lo que se produce. En las demás etapas no tiene qué hacer.
+  const assistantHere = editProduced && can(role, 'ai.use') && (pieceMode || (kindReady && onEditorStage && aiWritesFor(resource.kind)))
+  const showChat = assistantHere && (desktop ? layout !== 'panel' : mobilePane === 'chat')
   const showPanel = !showChat || (desktop ? layout !== 'chat' : mobilePane === 'panel')
   const toggleColumn = (column: 'chat' | 'panel') => {
     setLayout((prev) => {
@@ -702,10 +759,11 @@ export function ResourceBuilder() {
       // La pieza importada no tiene pestaña aparte: su editor ya ES el paquete.
       : familyOf(resource.kind) === 'mirror'
       ? [T('guion', 'Recurso producido', Package), T('revision', 'Directivas', ShieldCheck)]
-      // Con la pieza ya producida, lo primero es ella: se ve y se retoca sobre
-      // el original. El editor de bloques queda al lado, como versión de trabajo.
+      // Con la pieza ya producida, todo se edita sobre ella: se ve y se retoca
+      // encima del original, a mano o con el asistente. La versión por bloques
+      // no se enseña: no es lo que se entrega y editarla no cambiaba la pieza.
       : final
-      ? [T('final', 'Recurso producido', Package), T('guion', 'Versión por bloques', PenLine), T('revision', 'Directivas', ShieldCheck)]
+      ? [T('final', 'Recurso producido', Package), T('revision', 'Directivas', ShieldCheck)]
       // Sin pieza todavía, el recurso es lo que se arma en el editor en línea.
       : [T('guion', 'Editor en línea', PenLine), T('final', 'Adjuntar la pieza producida', Package), T('revision', 'Directivas', ShieldCheck)],
     entregado: [
@@ -898,7 +956,7 @@ export function ResourceBuilder() {
       <StageBar stages={visibleStages} current={currentStage} statusOf={stageStatus} onOpen={openStage} route={stageRoute} />
 
       {/* El conmutador del teléfono solo tiene sentido donde está el asistente del recurso. */}
-      {!desktop && editProduced && kindReady && onEditorStage && aiWritesFor(resource.kind) && (
+      {!desktop && assistantHere && (
         <div className="shrink-0 border-b border-slate-200 bg-white px-3 py-1.5">
           <Segmented
             className="w-full"
@@ -931,20 +989,33 @@ export function ResourceBuilder() {
             log={aiLog}
             busy={aiBusy}
             busyText={aiWait === 'QUEUED' ? 'En la cola del asistente…' : aiWait === 'RUNNING' ? 'El asistente está escribiendo; puede tardar unos minutos…' : ''}
-            hasProposal={!!proposal}
-            onApply={applyProposal}
-            onDiscard={discardProposal}
+            piece={pieceMode}
+            onHide={desktop ? () => setLayout('panel') : undefined}
+            hasProposal={pieceMode ? !!pieceProposal : !!proposal}
+            proposalNote={pieceMode && pieceProposal ? describePiece(pieceProposal.changes) : undefined}
+            onApply={pieceMode ? applyPiece : applyProposal}
+            onDiscard={pieceMode ? () => setPieceProposal(null) : discardProposal}
             instruction={instruction}
             onInstruction={setInstruction}
-            onAsk={(mode) => void askAi(mode)}
+            onAsk={(mode) => void (pieceMode ? askPiece() : askAi(mode))}
           />
         )}
 
         {showPanel && (
           <section className="flex min-w-0 flex-col">
-            {tabs.length > 1 && (
-              <div className="shrink-0 border-b border-slate-200 bg-white px-3 sm:px-5">
-                <Tabs items={tabItems} value={tab} onChange={openTab} />
+            {(tabs.length > 1 || (desktop && assistantHere && !showChat)) && (
+              <div className="flex shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3 sm:px-5">
+                <div className="min-w-0 flex-1">{tabs.length > 1 && <Tabs items={tabItems} value={tab} onChange={openTab} />}</div>
+                {desktop && assistantHere && !showChat && (
+                  <button
+                    type="button"
+                    onClick={() => setLayout('both')}
+                    className="my-1.5 inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-lb-accent-200 bg-lb-accent-50 px-2.5 py-1.5 text-lb-xs font-bold text-lb-accent-700 hover:bg-lb-accent-100"
+                    title="Abrir el asistente de IA junto al recurso"
+                  >
+                    <Sparkles size={13} /> Asistente
+                  </button>
+                )}
               </div>
             )}
             {role !== 'GUEST' && stages && tab !== 'ficha' && (
@@ -1056,6 +1127,9 @@ export function ResourceBuilder() {
                 <FinalPanel
                   resourceId={resource.id}
                   directives={directives}
+                  assist={pieceAssist}
+                  published={published}
+                  confirm={confirm}
                   final={final}
                   kindLabel={spec.label}
                   onChange={saveFinal}

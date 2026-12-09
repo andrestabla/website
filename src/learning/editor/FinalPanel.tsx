@@ -14,13 +14,13 @@
  * fuente para rehacer la pieza cuando haga falta.
  */
 import { CheckCircle2, FileText, FileVideo, Loader2, Package, Upload } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { learningApi, toBase64 } from '../lib/api'
-import { describeFinal, type LbFinal, type LbPackage } from '../lib/final'
+import { describeFinal, pendingPages, workingPatches, type LbFinal, type LbPackage } from '../lib/final'
 import { DeliveriesList } from './Deliveries'
 import { useDeliveries } from '../lib/deliveries'
 import type { LbDirectives } from '../lib/directives'
-import { MAX_PACKAGE_MB, PackagePanel } from './PackagePanel'
+import { MAX_PACKAGE_MB, PackagePanel, type PieceAssist } from './PackagePanel'
 import { fieldCls } from './ui'
 
 export function FinalPanel({
@@ -30,16 +30,67 @@ export function FinalPanel({
   onChange,
   saving,
   directives,
+  assist,
+  published,
+  confirm,
 }: {
+  /** Si el recurso está publicado: confirmar los cambios actualiza lo que ve el público. */
+  published?: boolean
+  /** El diálogo de confirmación del builder. */
+  confirm?: (message: string, options?: { title?: string; okLabel?: string; danger?: boolean }) => Promise<boolean>
+  /** Por aquí el asistente lee y retoca la página abierta de la pieza. */
+  assist?: { current: PieceAssist | null }
   /** Marca y bloques del workspace, para la biblioteca de componentes. */
   directives?: LbDirectives
   resourceId: string
   final: LbFinal | null
   /** Cómo se llama este tipo de recurso, para hablar en su idioma. */
   kindLabel: string
-  onChange: (next: LbFinal | null) => void
+  onChange: (next: LbFinal | null) => void | Promise<boolean>
   saving?: 'idle' | 'saving' | 'saved'
 }) {
+  /** Lo último que pasó con los cambios, para decirlo: confirmados o descartados. */
+  const [done, setDone] = useState<'' | 'confirmed' | 'published' | 'discarded'>('')
+  const [working, setWorking] = useState(false)
+  /** Al descartar, el marco tiene que volver a pedirse para enseñar la pieza sin ellos. */
+  const [frameNonce, setFrameNonce] = useState(0)
+  const pending = pendingPages(final)
+  // En cuanto se vuelve a editar, el aviso de «confirmado» deja de ser verdad.
+  useEffect(() => { if (pending) setDone('') }, [pending])
+
+  const ask = async (message: string, options: { title: string; okLabel: string; danger?: boolean }) =>
+    confirm ? confirm(message, options) : window.confirm(message)
+
+  const confirmChanges = async () => {
+    if (!final?.draft || working) return
+    if (published) {
+      const ok = await ask(
+        'Este recurso está publicado.\n\nAl confirmar, la publicación se actualiza: quien tenga el enlace, el incrustado o el paquete en su plataforma verá los cambios.',
+        { title: 'Confirmar cambios y actualizar la publicación', okLabel: 'Confirmar y actualizar' }
+      )
+      if (!ok) return
+    }
+    setWorking(true)
+    const { draft, ...rest } = final
+    const saved = await onChange({ ...rest, patches: draft })
+    setWorking(false)
+    if (saved !== false) setDone(published ? 'published' : 'confirmed')
+  }
+
+  const discardChanges = async () => {
+    if (!final?.draft || working) return
+    const ok = await ask(
+      'Se descartan los cambios que no has confirmado y la pieza vuelve a como está guardada. No se puede deshacer.',
+      { title: 'Descartar los cambios sin confirmar', okLabel: 'Descartar', danger: true }
+    )
+    if (!ok) return
+    setWorking(true)
+    const { draft: _draft, ...rest } = final
+    const saved = await onChange(rest)
+    setWorking(false)
+    if (saved !== false) { setDone('discarded'); setFrameNonce((value) => value + 1) }
+  }
+
   // Un archivo de medios no se edita por dentro: se reproduce. Lo que se ve
   // aquí es de dónde salió, cómo suena o se ve, y su historial de versiones.
   if (final?.kind === 'MEDIA') {
@@ -56,18 +107,73 @@ export function FinalPanel({
   return (
     <div className="flex h-full flex-col">
       {final && (
-        <div className="px-4 pt-4">
-          <Banner final={final} onToggle={(deliver) => onChange({ ...final, deliver })} />
+        <div className="space-y-2 px-4 pt-4">
+          <Banner
+            final={final}
+            onToggle={async (deliver) => {
+              // Cambiar qué se entrega, con el recurso publicado, cambia lo que ve el público.
+              if (published && !(await ask(
+                deliver
+                  ? 'Este recurso está publicado.\n\nSi entregas esta pieza, el enlace público pasa a servir el archivo original.'
+                  : 'Este recurso está publicado.\n\nSi dejas de entregar esta pieza, el enlace público deja de servir el archivo original.',
+                { title: 'Actualizar la publicación', okLabel: 'Actualizar la publicación' }
+              ))) return
+              void onChange({ ...final, deliver })
+            }}
+          />
+          {pending > 0 && (
+            <div role="status" className="flex flex-wrap items-center gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-lb-sm text-amber-900">
+              <div className="min-w-0 flex-1">
+                <div className="font-bold">Hay cambios sin confirmar en {pending} página{pending === 1 ? '' : 's'}</div>
+                <div className="opacity-90">
+                  Están guardados como borrador y solo los ves tú.{' '}
+                  {published
+                    ? 'La publicación sigue como estaba hasta que los confirmes.'
+                    : 'La vista previa, la revisión y la entrega siguen como estaban hasta que los confirmes.'}
+                </div>
+              </div>
+              <button
+                onClick={() => void discardChanges()}
+                disabled={working}
+                className="shrink-0 rounded-lg border border-amber-300 px-3 py-1.5 text-lb-sm font-semibold text-amber-900 hover:bg-white disabled:opacity-50"
+              >
+                Descartar
+              </button>
+              <button
+                onClick={() => void confirmChanges()}
+                disabled={working}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-lb-accent-600 px-3 py-1.5 text-lb-sm font-bold text-white hover:bg-lb-accent-700 disabled:opacity-50"
+              >
+                {working ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />}
+                {published ? 'Confirmar y actualizar la publicación' : 'Confirmar cambios'}
+              </button>
+            </div>
+          )}
+          {!pending && done && (
+            <div role="status" className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-lb-sm font-semibold text-emerald-900">
+              <CheckCircle2 size={14} className="shrink-0 text-emerald-600" />
+              <span className="min-w-0 flex-1">
+                {done === 'published' ? 'Cambios confirmados. La publicación quedó actualizada.'
+                  : done === 'confirmed' ? 'Cambios confirmados. Ya se ven en la vista previa, la revisión y la entrega.'
+                  : 'Cambios descartados. La pieza está como estaba guardada.'}
+              </span>
+              <button onClick={() => setDone('')} className="text-lb-xs font-semibold text-emerald-800 hover:underline">Entendido</button>
+            </div>
+          )}
         </div>
       )}
       <div className="min-h-0 flex-1">
         <PackagePanel
+          key={frameNonce}
           resourceId={resourceId}
           directives={directives}
+          assist={assist}
           // La pieza de un video o de un pódcast es su archivo: aquí sí cabe.
           allowMedia
-          pkg={final && final.pages.length ? final : null}
-          onChange={(next: LbPackage) => (final ? onChange({ ...final, ...next }) : undefined)}
+          // Quien edita trabaja sobre el borrador; lo confirmado no se toca
+          // hasta que lo confirma (o actualiza la publicación).
+          pkg={final && final.pages.length ? { ...final, patches: workingPatches(final) } : null}
+          onChange={(next: LbPackage) => (final ? void onChange({ ...final, entry: next.entry, pages: next.pages, draft: next.patches }) : undefined)}
           onUploaded={(payload) => onChange((payload.final as LbFinal) ?? null)}
           onCleared={() => onChange(null)}
           saving={saving}

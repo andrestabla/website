@@ -1510,6 +1510,24 @@ const EDITOR_BRIDGE = `
   window.addEventListener('message', function(event){
     if (event.source !== parent) return;
     var data = event.data;
+    // El asistente pide la página: los bloques y sus tramos de texto, en el
+    // orden en que se leen y con los mismos números que usan los retoques.
+    if (data && data.source === 'lb-panel' && data.type === 'outline') {
+      var filas = [], visto = -1;
+      Array.prototype.forEach.call(document.body.querySelectorAll('[data-lb-b],[data-lb-t]'), function(el){
+        if (el.closest('[data-lb-kit],[data-lb-guion],[data-lb-barra],[data-lb-copia]')) return;
+        if (el.hasAttribute('data-lb-b')) {
+          visto = Number(el.getAttribute('data-lb-b'));
+          filas.push({ k: 'b', n: visto, tag: el.tagName.toLowerCase() });
+        }
+        if (el.hasAttribute('data-lb-t')) {
+          var dicho = el.textContent || '';
+          if (dicho.trim()) filas.push({ k: 't', n: Number(el.getAttribute('data-lb-t')), text: dicho });
+        }
+      });
+      parent.postMessage({ source: 'lb-mirror', type: 'outline', id: data.id, rows: filas }, '*');
+      return;
+    }
     if (!data || data.source !== 'lb-panel' || data.type !== 'goto') return;
     var cabeza = cabezas[data.at];
     if (!cabeza) return;

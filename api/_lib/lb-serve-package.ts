@@ -83,7 +83,10 @@ export async function servePackage(options: {
   /** Workspace dueño del recurso: permite leer el bucket por su API y no por la URL pública. */
   workspace?: { id?: string; integrations?: unknown } | null
 }): Promise<unknown> {
-  const { res, resourceId, publicId, pkg, requested, viewBase, editable, extra } = options
+  const { res, resourceId, publicId, requested, viewBase, editable, extra } = options
+  // Quien edita ve sus retoques aunque no los haya confirmado; los demás —el
+  // público, quien revisa, la vista previa— ven solo lo confirmado.
+  const pkg: LbPackage = editable && options.pkg.draft ? { ...options.pkg, patches: options.pkg.draft } : options.pkg
   const version = options.version ?? 1
   // Los archivos del paquete se piden al propio sitio, no al almacenamiento.
   // Si se pidieran allí, el navegador bloquearía las tipografías por CORS y la

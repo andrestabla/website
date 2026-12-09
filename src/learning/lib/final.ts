@@ -128,6 +128,30 @@ export type LbPackage = {
   pages: LbPackagePage[]
   /** Los retoques de cada página, en orden. Lo demás se sirve intacto. */
   patches: Record<string, LbPatch[]>
+  /**
+   * Los retoques tal como van en el editor mientras no se confirman. Editar
+   * no cambia lo que se entrega: lo que se retoca se guarda aquí, solo lo ve
+   * quien edita, y pasa a `patches` —lo publicado, la vista previa, la
+   * descarga— cuando se confirman los cambios. Sin este campo no hay nada
+   * pendiente.
+   */
+  draft?: Record<string, LbPatch[]>
+}
+
+/** Los retoques que ve quien edita: los pendientes de confirmar, si los hay. */
+export function workingPatches(pkg: LbPackage): Record<string, LbPatch[]> {
+  return pkg.draft ?? pkg.patches
+}
+
+/** En cuántas páginas hay retoques sin confirmar. */
+export function pendingPages(pkg: LbPackage | null | undefined): number {
+  if (!pkg?.draft) return 0
+  const paths = new Set([...Object.keys(pkg.draft), ...Object.keys(pkg.patches)])
+  let count = 0
+  for (const path of paths) {
+    if (JSON.stringify(pkg.draft[path] || []) !== JSON.stringify(pkg.patches[path] || [])) count += 1
+  }
+  return count
 }
 
 export const LB_FINAL_KINDS = ['PACKAGE', 'MEDIA'] as const
@@ -310,14 +334,25 @@ export function sanitizePackage(value: unknown): LbPackage {
     ;(patches[path] ||= []).push(patch)
   }
 
-  const rawPatches = (raw.patches && typeof raw.patches === 'object' ? raw.patches : {}) as Record<string, unknown>
-  for (const [rawKey, list] of Object.entries(rawPatches)) {
-    const path = safePath(rawKey)
-    if (!path || !Array.isArray(list)) continue
-    for (const candidate of (list as unknown[]).slice(0, MAX_PATCHES_PER_PAGE)) {
-      const patch = sanitizePatch(candidate)
-      if (patch) add(path, patch)
+  const readPatches = (source: unknown, into: (path: string, patch: LbPatch) => void) => {
+    for (const [rawKey, list] of Object.entries((source && typeof source === 'object' ? source : {}) as Record<string, unknown>)) {
+      const path = safePath(rawKey)
+      if (!path || !Array.isArray(list)) continue
+      for (const candidate of (list as unknown[]).slice(0, MAX_PATCHES_PER_PAGE)) {
+        const patch = sanitizePatch(candidate)
+        if (patch) into(path, patch)
+      }
     }
+  }
+  readPatches(raw.patches, add)
+
+  // Los retoques sin confirmar, si los hay. Un borrador vacío también cuenta:
+  // dice que lo pendiente es haberlo quitado todo.
+  let draft: Record<string, LbPatch[]> | undefined
+  if (raw.draft && typeof raw.draft === 'object' && !Array.isArray(raw.draft)) {
+    const pending: Record<string, LbPatch[]> = {}
+    readPatches(raw.draft, (path, patch) => { if (known.has(path)) (pending[path] ||= []).push(patch) })
+    draft = pending
   }
 
   // Formato anterior: `edits[ruta][índice] = texto`. Se lee para no perder lo
@@ -332,7 +367,9 @@ export function sanitizePackage(value: unknown): LbPackage {
     }
   }
 
-  return { entry: safePath(raw.entry) || pages[0]?.path || '', pages, patches }
+  const pkg: LbPackage = { entry: safePath(raw.entry) || pages[0]?.path || '', pages, patches }
+  if (draft) pkg.draft = draft
+  return pkg
 }
 
 /**

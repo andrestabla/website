@@ -1,6 +1,6 @@
 /** Cliente de la API del Learning Builder (sesión por cookie del sitio). */
 import type { LbNotifyKind } from './notify.js'
-import type { LbIssue } from './blocks.js'
+import type { LbBlock, LbIssue } from './blocks.js'
 import type { LbResourceContent } from './content.js'
 import type { LbDirectives } from './directives.js'
 import type { LbProvider, LbProviderSpec, LbProviderStatus } from './integrations.js'
@@ -230,6 +230,14 @@ export type CommentRow = {
 }
 
 export type AiResourceAnswer = { content: LbResourceContent; issues: LbIssue[]; providerUsed: string }
+/** Un retoque que el asistente propone sobre la pieza producida. */
+export type AiPieceChange =
+  | { op: 'text'; at: number; value: string }
+  | { op: 'remove'; at: number }
+  | { op: 'insert'; at: number; where: 'before' | 'after'; block: LbBlock }
+/** Una fila de la página que se le enseña al asistente: un bloque (b) o un tramo de texto (t). */
+export type AiPieceRow = { k: 'b'; n: number; tag: string } | { k: 't'; n: number; text: string }
+export type AiPieceAnswer = { changes: AiPieceChange[]; summary: string; providerUsed: string }
 export type AiPlanningAnswer = { proposal: LbPlanning; changed: LbPlanningField[]; notes: string; providerUsed: string }
 export type AiWriteAnswer = { html: string; notes: string; sources: Array<{ title: string; url: string }>; web: boolean; providerUsed: string }
 
@@ -523,6 +531,10 @@ export const learningApi = {
     revise: (resourceId: string, instruction: string, onStatus?: AiWaitStatus): Promise<AiResourceAnswer> =>
       waitForAi(post('/api/learning/ai', { op: 'revise', resourceId, instruction }),
         (jobId) => post('/api/learning/ai', { op: 'job', resourceId, jobId }), onStatus, aiJobKey.resource(resourceId)),
+    /** Un ajuste sobre la pieza producida: vuelve como retoques de la página abierta. */
+    piece: (resourceId: string, instruction: string, rows: AiPieceRow[], onStatus?: AiWaitStatus): Promise<AiPieceAnswer> =>
+      waitForAi(post('/api/learning/ai', { op: 'piece', resourceId, instruction, rows }),
+        (jobId) => post('/api/learning/ai', { op: 'job', resourceId, jobId }), onStatus),
     /** El trabajo que quedó en curso al recargar, si lo hay. */
     resume: (resourceId: string, onStatus?: AiWaitStatus): Promise<AiResourceAnswer> | null =>
       resumeAi(aiJobKey.resource(resourceId), (jobId) => post('/api/learning/ai', { op: 'job', resourceId, jobId }), onStatus),

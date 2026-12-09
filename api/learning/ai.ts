@@ -10,6 +10,10 @@
  *    ruta) la forma la describe lb-produce.ts.
  *  - `revise`: una petición puntual sobre lo ya producido (reescribir un
  *    apartado, añadir una comprobación, acortar un plano).
+ *  - `piece`: lo mismo, pero sobre la pieza producida —el HTML que se
+ *    entrega—. No la reescribe: propone retoques puntuales sobre la página
+ *    abierta (cambiar un texto, quitar un bloque, insertar un componente), que
+ *    son los mismos que hace a mano quien edita, y se deshacen igual.
  *
  * La IA nunca escribe directo en la base de datos: devuelve una propuesta que
  * el editor muestra para aceptar o descartar. Todo lo que vuelve pasa por el
@@ -21,7 +25,7 @@ import { lbDataSources, lbSources, loadResource } from '../_lib/lb-store.js'
 import { planningContextFor, planningPrompt } from '../_lib/lb-planning.js'
 import { canEditStage } from '../../src/learning/lib/roles.js'
 import { enqueueAiJob, localWorkerOnline, readAiJob } from '../_lib/lb-ai-queue.js'
-import { LB_BLOCK_SPECS, type LbBlockType } from '../../src/learning/lib/blocks.js'
+import { LB_BLOCK_SPECS, sanitizeBlock, type LbBlock, type LbBlockType } from '../../src/learning/lib/blocks.js'
 import { familyOf, sanitizeResourceContent, validateResourceContent, type LbResourceContent } from '../../src/learning/lib/content.js'
 import { kindSpec } from '../../src/learning/lib/resources.js'
 import { stageDocText } from '../_lib/lb-stages.js'
@@ -126,6 +130,40 @@ function finishContent(kind: string, data: any, directives: LbDirectives, previo
   return { content: proposal, issues: validateResourceContent(kind, proposal, directives) }
 }
 
+/** Un retoque que la IA propone sobre la pieza producida. */
+type PieceChange =
+  | { op: 'text'; at: number; value: string }
+  | { op: 'remove'; at: number }
+  | { op: 'insert'; at: number; where: 'before' | 'after'; block: LbBlock }
+
+const natural = (value: unknown): number | null => {
+  const n = Number(value)
+  return Number.isInteger(n) && n >= 0 && n < 100_000 ? n : null
+}
+
+/** Lo que propuso la IA para la pieza, saneado; null si no dijo nada que sirva. */
+function finishPiece(data: any, allowed: LbBlockType[]): { changes: PieceChange[]; summary: string } | null {
+  const rows: any[] = Array.isArray(data?.changes) ? data.changes.slice(0, 80) : []
+  const changes: PieceChange[] = []
+  for (const row of rows) {
+    const op = String(row?.op || '')
+    if (op === 'text') {
+      const at = natural(row.t)
+      const value = typeof row.value === 'string' ? row.value.replace(/<[^>]+>/g, '').slice(0, 6000) : ''
+      if (at !== null && value.trim()) changes.push({ op, at, value })
+    } else if (op === 'remove') {
+      const at = natural(row.b)
+      if (at !== null) changes.push({ op, at })
+    } else if (op === 'insert') {
+      const at = natural(row.b)
+      const block = sanitizeBlock(row.block, allowed)
+      if (at !== null && block) changes.push({ op, at, where: row.where === 'before' ? 'before' : 'after', block })
+    }
+  }
+  const summary = text(data?.summary, 700)
+  return changes.length || summary ? { changes, summary } : null
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST')
@@ -158,9 +196,88 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!job || job.resourceId !== resourceId) return res.status(404).json({ ok: false, error: 'Ese trabajo no existe' })
       if (job.status === 'ERROR') return res.status(200).json({ ok: true, status: 'ERROR', error: job.error })
       if (job.status !== 'DONE') return res.status(200).json({ ok: true, status: job.status })
+      if (job.options?.context?.piece) {
+        const piece = finishPiece(job.result?.data, directives.instructional.blocks.filter((type) => type !== 'continue'))
+        if (!piece) return res.status(200).json({ ok: true, status: 'ERROR', error: 'La IA no devolvió retoques utilizables. Reintenta o di el cambio de otra forma.' })
+        return res.status(200).json({ ok: true, status: 'DONE', providerUsed: 'claude-mac', ...piece })
+      }
       const finished = finishContent(resource.kind, job.result?.data, directives, content)
       if (!finished) return res.status(200).json({ ok: true, status: 'ERROR', error: 'La IA no devolvió un recurso utilizable. Reintenta o ajusta la indicación.' })
       return res.status(200).json({ ok: true, status: 'DONE', providerUsed: 'claude-mac', ...finished })
+    }
+
+    // Un ajuste sobre la pieza producida. La página la manda el editor ya
+    // numerada —es el navegador quien cuenta textos y bloques—, así que lo que
+    // vuelve apunta a los mismos números que un retoque hecho a mano.
+    if (op === 'piece') {
+      const instruction = text(body.instruction, 2000)
+      if (!instruction) return res.status(400).json({ ok: false, error: 'Dime qué quieres cambiar' })
+      const rows: any[] = Array.isArray(body.rows) ? body.rows.slice(0, 4000) : []
+      let budget = 70_000
+      const lines: string[] = []
+      for (const row of rows) {
+        const n = natural(row?.n)
+        if (n === null) continue
+        const line = row.k === 'b'
+          ? `B${n} <${text(row.tag, 12).toLowerCase().replace(/[^a-z0-9]/g, '') || 'div'}>`
+          : row.k === 't' && typeof row.text === 'string' && row.text.trim()
+          ? `  T${n}: ${JSON.stringify(row.text.slice(0, 3000))}`
+          : ''
+        if (!line) continue
+        budget -= line.length
+        if (budget < 0) { lines.push('… (la página sigue; lo de más abajo no se puede retocar en esta petición)'); break }
+        lines.push(line)
+      }
+      if (!lines.some((line) => line.startsWith('  T'))) {
+        return res.status(400).json({ ok: false, error: 'Esta página no tiene textos que el asistente pueda retocar' })
+      }
+      const allowed = directives.instructional.blocks.filter((type) => type !== 'continue')
+      const style = directives.instructional.ai
+      const prompt = `Eres editor de recursos educativos digitales de ${workspace.name}. Ajustas una pieza YA PRODUCIDA («${resource.title}», ${kindSpec(resource.kind).label}) sin reescribirla: propones retoques puntuales sobre la página que está abierta, y nada más.
+
+ESTILO DEL WORKSPACE:
+Tono: ${style.tone}
+Nivel de lectura: ${style.readingLevel}
+${style.instructions ? `Manual de estilo del cliente:\n${style.instructions}` : ''}
+
+LA PÁGINA TAL COMO ESTÁ. Cada bloque lleva su número (B) y su etiqueta; debajo van sus tramos de texto, cada uno con su número (T):
+${lines.join('\n')}
+
+PETICIÓN:
+${instruction}
+
+Devuelve SOLO este JSON, sin Markdown alrededor:
+{ "summary": "qué cambiaste y dónde, en una o dos frases",
+  "changes": [
+    { "op": "text", "t": 40, "value": "el texto nuevo, completo, de ese tramo T" },
+    { "op": "remove", "b": 12 },
+    { "op": "insert", "b": 12, "where": "after", "block": { "type": "", "variant": "", "text": "", "caption": "", "items": [ { "title": "", "description": "" } ] } }
+  ] }
+
+REGLAS
+- Toca solo lo que la petición pide. Lo demás no aparece en "changes".
+- "value" es texto plano: sin HTML ni Markdown. Un párrafo puede tener varios T (por una negrita o un enlace): cambia solo los que haga falta y conserva los espacios que los separan.
+- Para quitar un párrafo, un título o una lista enteros usa "remove" con su B; no lo dejes vacío con "text".
+- Para añadir contenido usa "insert" junto a un B ("where": "before" o "after") con uno de estos bloques, y ningún otro "type". En sus textos puedes usar **negrita** y *cursiva*:
+${blockGuide(allowed)}
+- No inventes cifras, fuentes ni citas que no estén en la página.
+- Si la petición no se puede cumplir con estos retoques, devuelve "changes": [] y di por qué en "summary".`
+
+      if (await localWorkerOnline()) {
+        const jobId = await enqueueAiJob({
+          kind: 'resource.revise',
+          workspaceId: resource.workspaceId,
+          resourceId,
+          requestedById: check.session.userId,
+          prompt,
+          options: { json: true, context: { piece: true } },
+        })
+        return res.status(200).json({ ok: true, queued: true, jobId })
+      }
+      const answer = await generateJsonWithAI({ prompt, provider: 'claude-first', temperature: 0.3, maxTokens: 12_000 })
+      const piece = finishPiece(answer.data, allowed)
+      if (!piece) return res.status(502).json({ ok: false, error: 'La IA no devolvió retoques utilizables. Reintenta o di el cambio de otra forma.' })
+      return res.status(200).json({ ok: true, providerUsed: answer.providerUsed, ...piece })
     }
 
     // Las fuentes de datos abiertas del workspace se le nombran a la IA para
