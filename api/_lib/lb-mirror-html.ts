@@ -378,21 +378,144 @@ const EDITOR_BRIDGE = `
     kit.appendChild(bar);
   });
 
-  // La barra de cada bloque se monta una sola vez, al pasar por encima.
-  document.addEventListener('mouseover', function(event){
-    var el = event.target && event.target.closest ? event.target.closest('[data-lb-b]') : null;
-    if (!el || el.getAttribute('data-lb-bar')) return;
-    if (el.tagName === 'IMG' || el.tagName === 'HR') return;
-    el.setAttribute('data-lb-bar', '1');
-    var bar = document.createElement('span');
-    bar.className = 'lb-bar';
-    bar.setAttribute('contenteditable', 'false');
-    bar.innerHTML =
-      '<button type="button" data-lb-do="add-before" title="Añadir un componente encima">+ componente arriba</button>' +
-      '<button type="button" data-lb-do="add-after" title="Añadir un componente debajo">+ componente abajo</button>' +
-      '<button type="button" data-lb-do="remove" title="Quitar este bloque">quitar</button>';
-    el.appendChild(bar);
-  });
+  // ── La barra del elemento ──
+  // Una sola barra flotante, como la de un editor visual: aparece sobre el
+  // bloque por el que se pasa, se queda en el que se pulsa y dice qué es. Vive
+  // en su propia raíz, fuera de la pieza, así que no deja botones dentro de
+  // los párrafos ni depende de los estilos de nadie; por eso sirve también
+  // para una imagen o un separador, donde no se puede colgar nada.
+  if (bloques.length) (function(){
+    var NOMBRES = { P: 'Párrafo', UL: 'Lista', OL: 'Lista numerada', TABLE: 'Tabla', FIGURE: 'Figura', BLOCKQUOTE: 'Cita', IMG: 'Imagen', VIDEO: 'Video', HR: 'Separador', PRE: 'Código' };
+    var ICONO = {
+      mas: '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>',
+      imagen: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="6" cy="6.6" r="1.1" fill="currentColor"/><path d="m3 12 3.6-3.4 2.4 2 2-1.7 2 2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+      quitar: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 4.5h9M6.5 4.5V3h3v1.5M5 4.5l.6 8h4.8l.6-8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    };
+    var anfitrion = document.createElement('div');
+    anfitrion.setAttribute('data-lb-barra', '');
+    anfitrion.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;z-index:2147483500;pointer-events:none';
+    var sombra = anfitrion.attachShadow({ mode: 'open' });
+    var estilo = document.createElement('style');
+    estilo.textContent =
+      '.caja{position:fixed;left:0;top:0;display:flex;align-items:center;gap:2px;padding:3px;border-radius:10px;background:#1e1b4b;color:#fff;' +
+      'box-shadow:0 6px 20px rgba(15,23,42,.28);font:600 11.5px/1 system-ui,-apple-system,sans-serif;pointer-events:auto;white-space:nowrap}' +
+      '.caja[hidden]{display:none}' +
+      '.que{padding:0 8px 0 7px;color:#c7d2fe;letter-spacing:.02em;max-width:150px;overflow:hidden;text-overflow:ellipsis}' +
+      '.sep{width:1px;height:16px;background:rgba(255,255,255,.22);margin:0 2px}' +
+      'button{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 8px;border-radius:7px;cursor:pointer;color:#fff}' +
+      'button:hover{background:rgba(255,255,255,.18)}button:focus-visible{outline:2px solid #a5b4fc;outline-offset:1px}' +
+      'button.rojo:hover{background:#e11d48}button.si{background:#e11d48}button.si:hover{background:#be123c}' +
+      '[hidden]{display:none!important}';
+    sombra.appendChild(estilo);
+    var caja = document.createElement('div'); caja.className = 'caja'; caja.hidden = true;
+    caja.setAttribute('role', 'toolbar'); caja.setAttribute('aria-label', 'Acciones del elemento');
+    function boton(clase, icono, texto, titulo){
+      var b = document.createElement('button'); b.type = 'button'; if (clase) b.className = clase;
+      b.innerHTML = icono || ''; if (texto) b.appendChild(document.createTextNode(texto));
+      b.title = titulo; b.setAttribute('aria-label', titulo);
+      return b;
+    }
+    var que = document.createElement('span'); que.className = 'que';
+    var sep1 = document.createElement('span'); sep1.className = 'sep';
+    var bArriba = boton('', ICONO.mas, 'Arriba', 'Añadir un componente encima de este elemento');
+    var bAbajo = boton('', ICONO.mas, 'Abajo', 'Añadir un componente debajo de este elemento');
+    var bImagen = boton('', ICONO.imagen, 'Cambiar', 'Cambiar la imagen');
+    var sep2 = document.createElement('span'); sep2.className = 'sep';
+    var bQuitar = boton('rojo', ICONO.quitar, '', 'Quitar este elemento');
+    var duda = document.createElement('span'); duda.className = 'que'; duda.textContent = '¿Quitarlo?'; duda.hidden = true;
+    var bSi = boton('si', '', 'Sí, quitar', 'Quitar este elemento de la pieza'); bSi.hidden = true;
+    var bNo = boton('', '', 'No', 'Dejarlo como está'); bNo.hidden = true;
+    [que, sep1, bArriba, bAbajo, bImagen, sep2, bQuitar, duda, bSi, bNo].forEach(function(x){ caja.appendChild(x); });
+    sombra.appendChild(caja);
+    (document.body || document.documentElement).appendChild(anfitrion);
+
+    var actual = null, fijo = null, salida = 0, pintado = 0;
+    function elegido(){ return fijo || actual; }
+    function dudar(si){
+      [que, sep1, bArriba, bAbajo, sep2, bQuitar].forEach(function(x){ x.hidden = si; });
+      bImagen.hidden = si || !imagenDe(elegido());
+      [duda, bSi, bNo].forEach(function(x){ x.hidden = !si; });
+    }
+    function imagenDe(el){
+      if (!el) return null;
+      return el.hasAttribute('data-lb-i') ? el : el.querySelector('[data-lb-i]');
+    }
+    function colocar(){
+      pintado = 0;
+      var el = elegido();
+      if (!el || !el.isConnected) { caja.hidden = true; return; }
+      var r = el.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth || (!r.width && !r.height)) { caja.hidden = true; return; }
+      caja.hidden = false;
+      var w = caja.offsetWidth, h = caja.offsetHeight;
+      var x = Math.min(Math.max(8, r.right - w), innerWidth - w - 8);
+      // Encima del elemento; si no cabe, debajo; y si tampoco, dentro, arriba.
+      var y = r.top - h - 6;
+      if (y < 6) y = r.bottom + 6 + h <= innerHeight ? r.bottom + 6 : Math.max(6, r.top + 6);
+      caja.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)';
+    }
+    function pedir(){ if (!pintado) pintado = requestAnimationFrame(colocar); }
+    function mostrar(el){
+      if (el === elegido() && !caja.hidden) return;
+      que.textContent = /^H[1-6]$/.test(el.tagName) ? 'Título' : (NOMBRES[el.tagName] || 'Bloque');
+      dudar(false);
+      pedir();
+    }
+    function fijar(el){
+      if (fijo === el) return;
+      if (fijo) fijo.classList.remove('lb-sel');
+      fijo = el;
+      if (el) { el.classList.add('lb-sel'); actual = el; que.textContent = ''; mostrar(el); }
+      else if (!actual) caja.hidden = true;
+      else mostrar(actual);
+    }
+    document.addEventListener('mouseover', function(event){
+      var t = event.target;
+      if (t === anfitrion) { clearTimeout(salida); return; }
+      var el = t && t.closest ? t.closest('[data-lb-b]') : null;
+      clearTimeout(salida);
+      if (el) { if (!fijo && el !== actual) { actual = el; caja.hidden = true; mostrar(el); } else if (!fijo) pedir(); return; }
+      // Hay un hueco entre el elemento y su barra: se da tiempo a cruzarlo.
+      if (!fijo) salida = setTimeout(function(){ actual = null; caja.hidden = true; }, 350);
+    });
+    document.addEventListener('click', function(event){
+      var t = event.target;
+      if (t === anfitrion || !t || !t.closest) return;
+      var el = t.closest('[data-lb-b]');
+      if (el) fijar(el);
+      else if (!t.closest('[data-lb-guion]')) fijar(null);
+    }, true);
+    document.addEventListener('focusin', function(event){
+      var el = event.target && event.target.closest ? event.target.closest('[data-lb-b]') : null;
+      if (el) fijar(el);
+    });
+    window.addEventListener('keydown', function(event){
+      if (event.key !== 'Escape' || !fijo) return;
+      if (!duda.hidden) { dudar(false); pedir(); return; }
+      fijar(null);
+    }, true);
+    document.addEventListener('scroll', pedir, { passive: true, capture: true });
+    window.addEventListener('resize', pedir);
+
+    function en(b, hacer){
+      b.addEventListener('click', function(ev){
+        ev.preventDefault(); ev.stopPropagation();
+        var el = elegido(); if (!el) return;
+        hacer(el, Number(el.getAttribute('data-lb-b')));
+      });
+    }
+    en(bArriba, function(el, at){ avisar({ type: 'add-before', at: at }); });
+    en(bAbajo, function(el, at){ avisar({ type: 'add-after', at: at }); });
+    en(bImagen, function(el){
+      var img = imagenDe(el); if (!img) return;
+      avisar({ type: 'image', at: Number(img.getAttribute('data-lb-i')), src: img.getAttribute('src') || '', alt: img.getAttribute('alt') || '' });
+    });
+    // Quitar pide una confirmación en la misma barra: es lo único que no se ve venir.
+    en(bQuitar, function(el){ if (!fijo) fijar(el); dudar(true); pedir(); bNo.focus(); });
+    en(bNo, function(){ dudar(false); pedir(); });
+    en(bSi, function(el, at){ caja.hidden = true; avisar({ type: 'remove', at: at }); });
+    window.__lbBarra = { anfitrion: anfitrion, caja: caja };
+  })();
 
   // Ir a una sección desde el menú, y decirle al menú en cuál se está. Solo
   // se atiende al panel que tiene esta pieza dentro: cualquier otra ventana
@@ -1230,11 +1353,7 @@ const EDITOR_CSS = `
 .lb-img:hover{box-shadow:0 0 0 3px #4f46e5}
 .lb-block{position:relative}
 .lb-block:hover{box-shadow:0 0 0 1px rgba(79,70,229,.3)}
-.lb-bar{position:absolute;top:0;right:0;display:none;gap:1px;z-index:2147483000;
-  background:#4f46e5;border-radius:0 0 0 6px;padding:1px}
-.lb-block:hover > .lb-bar{display:flex}
-.lb-bar button{all:unset;cursor:pointer;color:#fff;font:600 11px/1 system-ui;padding:5px 7px;border-radius:4px}
-.lb-bar button:hover{background:rgba(255,255,255,.28)}
+.lb-block.lb-sel{box-shadow:0 0 0 2px #4f46e5}
 /* Al saltar desde el menú, la sección se señala un momento: en un documento
    largo, sin eso no se sabe dónde ha caído el salto. */
 @keyframes lb-aqui{from{background:rgba(79,70,229,.22)}to{background:transparent}}
