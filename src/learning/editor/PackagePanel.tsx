@@ -585,7 +585,8 @@ export function PackagePanel({
         let done = 0
         for (const change of changes) {
           if (change.op === 'text') {
-            rows = [...rows.filter((row) => !(row.op === 'text' && row.at === change.at)), { op: 'text', at: change.at, value: change.value }]
+            // Los espacios de los bordes los conserva la pieza al aplicar el texto: aquí sobran.
+            rows = [...rows.filter((row) => !(row.op === 'text' && row.at === change.at)), { op: 'text', at: change.at, value: change.value.trim() }]
           } else if (change.op === 'remove') {
             if (!rows.some((row) => row.op === 'remove' && row.at === change.at)) rows.push({ op: 'remove', at: change.at })
           } else if (directives) {
@@ -1638,6 +1639,9 @@ function FindReplace({ tools, page }: { tools: { current: PieceAssist | null }; 
       )}
       {found && found.hits > 0 && (
         <p className="text-lb-2xs leading-snug text-slate-500">En {found.changes.length} {found.changes.length === 1 ? 'texto' : 'textos'} de esta página. Se guarda como un solo cambio.</p>
+      )}
+      {found && !found.hits && find.trim().includes(' ') && (
+        <p className="text-lb-2xs leading-snug text-slate-500">Una frase que cambia de formato a la mitad —parte en negrita, parte no— se busca por trozos.</p>
       )}
       {note && <p className="text-lb-2xs leading-snug text-slate-600" role="status">{note}</p>}
     </div>
