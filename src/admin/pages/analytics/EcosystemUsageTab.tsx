@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
-import { Users, Clock, Activity, Trophy, RefreshCw, ExternalLink, Info, ArrowLeft, LogIn } from 'lucide-react'
+import { Users, Clock, Activity, Trophy, RefreshCw, ExternalLink, Info, ArrowLeft, LogIn, Download, Loader2 } from 'lucide-react'
 
 /**
  * Analítica de uso de los usuarios de AlgoritmoT en cada plataforma del
@@ -11,7 +11,7 @@ import { Users, Clock, Activity, Trophy, RefreshCw, ExternalLink, Info, ArrowLef
 
 type ActionCount = { label: string; count: number }
 
-type PlatformRow = {
+export type PlatformRow = {
   key: string
   label: string
   external: boolean
@@ -25,7 +25,7 @@ type PlatformRow = {
   actions: ActionCount[]
 }
 
-type UserPlatform = {
+export type UserPlatform = {
   permitted: boolean
   entries: number
   pageViews: number
@@ -35,7 +35,7 @@ type UserPlatform = {
   actions: ActionCount[]
 }
 
-type UserRow = {
+export type UserRow = {
   id: string
   username: string
   displayName: string
@@ -49,7 +49,7 @@ type UserRow = {
   platforms: Record<string, UserPlatform>
 }
 
-type UsageData = {
+export type UsageData = {
   range: { days: number; since: string; until: string }
   trackingSince: string | null
   totals: { users: number; activeUsers: number; sessions: number; minutes: number }
@@ -220,6 +220,8 @@ export function EcosystemUsageTab() {
   const [data, setData] = useState<UsageData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -294,6 +296,21 @@ export function EcosystemUsageTab() {
     () => (data?.users || []).filter((u) => u.active || u.sessions > 0),
     [data]
   )
+
+  const exportMatrix = async () => {
+    if (!data) return
+    setExporting(true)
+    setExportError(null)
+    try {
+      const { exportEcosystemMatrix } = await import('./exportEcosystemUsage')
+      await exportEcosystemMatrix({ data, users: matrixUsers, platforms: matrixPlatforms })
+    } catch (err) {
+      console.error('Exportar matriz del ecosistema', err)
+      setExportError('No se pudo generar el archivo de Excel. Intenta de nuevo.')
+    } finally {
+      setExporting(false)
+    }
+  }
 
   const chartData = useMemo(() => {
     if (!data) return []
@@ -484,12 +501,24 @@ export function EcosystemUsageTab() {
           {/* Matriz usuario × plataforma */}
           {!selectedUser && (
             <div className="bg-white border border-slate-200">
-              <div className="p-6 border-b border-slate-100">
-                <h3 className="font-black uppercase tracking-widest text-xs text-slate-900">Usuarios × plataformas</h3>
-                <p className="text-xs text-slate-500 mt-1">
-                  Tiempo activo en cada plataforma. «·» habilitada sin uso en el periodo; «—» sin acceso. Pasa el cursor
-                  por una celda para ver el detalle y haz clic en un usuario para ver su actividad.
-                </p>
+              <div className="p-6 border-b border-slate-100 flex flex-wrap items-start justify-between gap-4">
+                <div className="max-w-3xl">
+                  <h3 className="font-black uppercase tracking-widest text-xs text-slate-900">Usuarios × plataformas</h3>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Tiempo activo en cada plataforma. «·» habilitada sin uso en el periodo; «—» sin acceso. Pasa el cursor
+                    por una celda para ver el detalle y haz clic en un usuario para ver su actividad.
+                  </p>
+                  {exportError && <p className="text-xs font-semibold text-red-600 mt-2">{exportError}</p>}
+                </div>
+                <button
+                  onClick={() => void exportMatrix()}
+                  disabled={exporting || matrixUsers.length === 0}
+                  className="h-10 px-4 border border-slate-200 bg-white text-xs font-black uppercase tracking-widest text-slate-600 hover:border-brand-primary hover:text-brand-primary inline-flex items-center gap-2 disabled:opacity-50 whitespace-nowrap"
+                  title={`Descarga la tabla de los últimos ${data.range.days} días en .xlsx`}
+                >
+                  {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                  Exportar a Excel
+                </button>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
