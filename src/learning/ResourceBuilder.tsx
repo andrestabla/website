@@ -774,7 +774,10 @@ export function ResourceBuilder() {
   const producible = kindReady || (draftable && !!final)
   // Con la pieza ya producida delante, el asistente trabaja sobre ella: propone
   // retoques de la página abierta. Un video o un audio no tienen página que retocar.
-  const pieceMode = tab === 'final' && !!final && final.kind !== 'MEDIA' && final.pages.length > 0 && familyOf(resource.kind) !== 'mirror'
+  // Una pieza importada es su propio paquete: se retoca igual.
+  const pieceMode = familyOf(resource.kind) === 'mirror'
+    ? tab === 'guion' && kindReady && ((content as LbMirrorContent).pages?.length || 0) > 0
+    : tab === 'final' && !!final && final.kind !== 'MEDIA' && final.pages.length > 0
   // Sin pieza todavía, produce el recurso desde el guion, en el editor.
   const onEditorStage = !final && (tab === 'guion' || tab === 'revision' || tab === 'final')
   // Dónde está el asistente: junto a lo que se produce. En las demás etapas no tiene qué hacer.
@@ -1190,6 +1193,8 @@ export function ResourceBuilder() {
                     return (
                       <MirrorEditor
                         key={editorNonce}
+                        assist={pieceAssist}
+                        saving={saving}
                         resourceId={resource.id}
                         directives={directives}
                         issues={issues}

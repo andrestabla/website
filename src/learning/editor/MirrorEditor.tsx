@@ -12,7 +12,7 @@ import type { LbDirectives } from '../lib/directives'
 import { LB_MIRROR_ORIGIN_LABEL, type LbMirrorContent } from '../lib/mirror'
 import { sanitizeMirror } from '../lib/mirror'
 import { CoverFields } from './CoverFields'
-import { PackagePanel } from './PackagePanel'
+import { PackagePanel, type PieceAssist } from './PackagePanel'
 
 export function MirrorEditor({
   resourceId,
@@ -20,7 +20,13 @@ export function MirrorEditor({
   directives,
   issues,
   onChange,
+  assist,
+  saving,
 }: {
+  /** Por aquí el asistente lee y retoca la página abierta de la pieza. */
+  assist?: { current: PieceAssist | null }
+  /** Estado de guardado del builder: el marco se recarga cuando lo retocado ya está guardado. */
+  saving?: 'idle' | 'saving' | 'saved'
   resourceId: string
   content: LbMirrorContent
   directives: LbDirectives
@@ -86,6 +92,8 @@ export function MirrorEditor({
           <PackagePanel
             resourceId={resourceId}
             directives={directives}
+            assist={assist}
+            saving={saving}
             pkg={content.pages.length ? content : null}
             onChange={(next) => onChange({ ...content, ...next })}
             onUploaded={(payload) => onChange(sanitizeMirror(payload.content))}

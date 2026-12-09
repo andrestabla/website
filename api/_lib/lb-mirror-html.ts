@@ -1443,7 +1443,7 @@ const EDITOR_BRIDGE = `
       });
       fto.appendChild(sto); gf.appendChild(fto);
       colorDe(gf, 'Otro color de fondo', f['background-color'] ? aHex(cs.backgroundColor) : '#ffffff', 'background-color', el, f['background-color'] ? 'Sin fondo' : '');
-      opciones(gf, 'Espacio arriba y abajo', [['Original', ''], ['Pequeño', '8px'], ['Medio', '20px'], ['Grande', '40px']], f['padding-top'] || '', function(v){ formatear(el, { 'padding-top': v || null, 'padding-bottom': v || null }); });
+      opciones(gf, 'Espacio arriba y abajo', [['Original', ''], ['Pequeño', '8px'], ['Medio', '20px'], ['Grande', '40px']], f['padding-top'] || '', function(v){ formatear(el, { 'padding-top': v || null, 'padding-bottom': v || null }); pintarPanel(); });
       // A medida: de nada a 200 px, arriba y abajo a la vez o por separado.
       var ra = nodo('input'), rb = nodo('input'), la = nodo('span'), lab = nodo('span'), liga = nodo('input');
       [[ra, cs.paddingTop], [rb, cs.paddingBottom]].forEach(function(x){
@@ -1457,7 +1457,8 @@ const EDITOR_BRIDGE = `
       };
       [ra, rb].forEach(function(r){
         r.addEventListener('input', function(){ espaciar(r, 'aun-no'); });
-        r.addEventListener('change', function(){ espaciar(r); });
+        // Al soltar, el panel se repinta: así «Pequeño», «Medio» y «Grande» dicen lo que hay.
+        r.addEventListener('change', function(){ espaciar(r); pintarPanel(); });
       });
       medir();
       var fa = nodo('label', 'f'); fa.appendChild(la); fa.appendChild(ra); gf.appendChild(fa);
