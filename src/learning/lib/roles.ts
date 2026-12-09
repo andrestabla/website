@@ -157,7 +157,8 @@ const BY_ROLE: Record<LbRole, LbCapability[]> = {
   GUEST: GUEST_CAPS,
   AUDITOR: AUDITOR_CAPS,
   AUTHOR: WRITER_CAPS,
-  INSTRUCTIONAL: WRITER_CAPS,
+  // El diseñador instruccional ve, además, cómo quedó compartido el recurso: no lo cambia.
+  INSTRUCTIONAL: [...WRITER_CAPS, 'share.view'],
   GRAPHIC: GRAPHIC_CAPS,
   MANAGER: MANAGER_CAPS,
 }
