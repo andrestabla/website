@@ -339,13 +339,30 @@ const EDITOR_BRIDGE = `
     };
   });
 
+  // El texto dibujado dentro de una figura (SVG) no admite un <span>: dejaría de
+  // verse. Se envuelve en su propio <tspan> y se reescribe desde el panel, que
+  // ahí no se puede teclear en el sitio. Lo que el SVG no dibuja —su título, su
+  // descripción— conserva su número y no se envuelve.
+  var LB_SVG = 'http://www.w3.org/2000/svg';
+  function lbHueco(node){
+    var p = node.parentNode;
+    if (!p || p.namespaceURI !== LB_SVG) {
+      var span = document.createElement('span');
+      span.className = 'lb-slot';
+      span.setAttribute('contenteditable', 'plaintext-only');
+      return span;
+    }
+    if (!/^(text|tspan|textPath)$/.test(p.localName)) return null;
+    var ts = document.createElementNS(LB_SVG, 'tspan');
+    ts.setAttribute('class', 'lb-slot');
+    return ts;
+  }
   textos.forEach(function(node, index){
-    var span = document.createElement('span');
+    var span = lbHueco(node);
+    if (!span) return;
     span.setAttribute('data-lb-t', String(lbNum(node, index)));
-    span.className = 'lb-slot';
     node.parentNode.insertBefore(span, node);
     span.appendChild(node);
-    span.setAttribute('contenteditable', 'plaintext-only');
     // Lo que decía al llegar: sirve para reconocer el mismo texto en el programa.
     span.__lbAntes = (node.nodeValue || '').trim();
   });
@@ -417,7 +434,7 @@ const EDITOR_BRIDGE = `
   function lbLimpiaNodo(el){
     var c = el.cloneNode(true);
     Array.prototype.slice.call(c.querySelectorAll('script,[data-lb-barra],.lb-bar,.lb-kitbar')).forEach(function(x){ x.parentNode.removeChild(x); });
-    Array.prototype.slice.call(c.querySelectorAll('span.lb-slot')).forEach(function(x){
+    Array.prototype.slice.call(c.querySelectorAll('span.lb-slot,tspan.lb-slot')).forEach(function(x){
       while (x.firstChild) x.parentNode.insertBefore(x.firstChild, x);
       x.parentNode.removeChild(x);
     });
@@ -435,10 +452,10 @@ const EDITOR_BRIDGE = `
     var w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null), n, suyos = [];
     while ((n = w.nextNode())) if (n.nodeValue && n.nodeValue.trim()) suyos.push(n);
     suyos.forEach(function(node){
-      var span = document.createElement('span');
-      span.setAttribute('data-lb-ct', ''); span.className = 'lb-slot';
+      var span = lbHueco(node);
+      if (!span) return;
+      span.setAttribute('data-lb-ct', '');
       node.parentNode.insertBefore(span, node); span.appendChild(node);
-      span.setAttribute('contenteditable', 'plaintext-only');
     });
   }
   function lbGuardar(el){
@@ -784,11 +801,14 @@ const EDITOR_BRIDGE = `
     // ── Lo que no es un bloque ──
     // Un botón, un enlace suelto, un rótulo, un incrustado: no se mueven ni se
     // duplican, pero su contenido se cambia igual que el de cualquier bloque.
-    var SUELTOS = { A: 'Enlace', BUTTON: 'Botón', IFRAME: 'Incrustado', AUDIO: 'Audio' };
+    var SUELTOS = { A: 'Enlace', BUTTON: 'Botón', IFRAME: 'Incrustado', AUDIO: 'Audio', svg: 'Figura' };
     function suelto(t){
       if (!t || !t.closest || t.closest('[data-lb-kit],[data-lb-guion]')) return null;
       var m = t.closest('iframe,audio'); if (m) return m;
       var s = t.closest('[data-lb-t],[data-lb-ct]');
+      // Una figura dibujada se elige entera: sus rótulos se reescriben juntos, en el panel.
+      var fig = t.closest('svg');
+      if (fig && !fig.closest('a[href],button') && fig.querySelector('[data-lb-t],[data-lb-ct]')) return fig;
       if (s) return s.closest('a[href],button') || s.parentElement;
       // El clic en el margen de un botón o de un rótulo cae en él y no en su texto.
       var c = t.closest('a[href],button');
@@ -911,6 +931,12 @@ const EDITOR_BRIDGE = `
       var el = objetivo(t);
       if (el) fijar(el);
       else if (!t.closest('[data-lb-guion]')) fijar(null);
+      var rot = el && t.closest('tspan.lb-slot');
+      if (rot) {
+        if (pestana !== 'contenido') { pestana = 'contenido'; if (abierto) pintarPanel(); }
+        if (!abierto) abrirPanel();
+        pares.forEach(function(p){ if (p.slot === rot) { try { p.campo.focus(); p.campo.select(); } catch (e) {} } });
+      }
     }, true);
     document.addEventListener('focusin', function(event){
       var el = objetivo(event.target);
@@ -1237,6 +1263,7 @@ const EDITOR_BRIDGE = `
       var p = slot.parentElement, t = p ? p.tagName : '';
       if (slot.closest('a[href]')) return 'Texto del enlace';
       if (slot.closest('button')) return 'Texto del botón';
+      if (slot.namespaceURI === 'http://www.w3.org/2000/svg') return 'Rótulo de la figura';
       if (slot.closest('figcaption,caption')) return 'Pie';
       if (slot.closest('th')) return 'Encabezado';
       if (/^(STRONG|B|EM|I|MARK|U)$/.test(t)) return 'Texto resaltado';
@@ -2552,6 +2579,9 @@ const EDITOR_CSS = `
 .lb-slot:hover{cursor:text;background:rgba(79,70,229,.10);box-shadow:0 0 0 2px rgba(79,70,229,.25)}
 .lb-slot:focus{outline:0;background:rgba(79,70,229,.14);box-shadow:0 0 0 2px #4f46e5}
 .lb-slot.lb-changed{background:rgba(16,185,129,.14);box-shadow:0 0 0 2px rgba(16,185,129,.45)}
+tspan.lb-slot{cursor:pointer}
+tspan.lb-slot:hover{text-decoration:underline;text-decoration-thickness:2px}
+tspan.lb-slot.lb-changed{text-decoration:underline;text-decoration-color:#10b981;text-decoration-thickness:2px}
 .lb-img{cursor:pointer;transition:box-shadow .12s}
 .lb-img:hover{box-shadow:0 0 0 3px #4f46e5}
 .lb-block{position:relative}
