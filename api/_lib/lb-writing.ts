@@ -15,6 +15,7 @@
 import { planningPrompt, type LbPlanningContext } from './lb-planning.js'
 import type { LbDirectives } from '../../src/learning/lib/directives.js'
 import { kindSpec } from '../../src/learning/lib/resources.js'
+import { LB_NOTE_SPECS, LB_NOTE_TONES } from '../../src/learning/lib/doc-notes.js'
 
 export type LbWritingStage = 'TEXTO' | 'GUION'
 
@@ -69,7 +70,7 @@ REGLAS DE COMPOSICIÓN
 const RISE_CANON = `Guion narrativo de OVA para Articulate Rise: un documento vertical que se lee de arriba abajo, como una hoja de Word. NO es un guion por pantallas: no hay IDs P01, ni tablas «Campo | Contenido», ni menú, ni contraportada.
 
 PRINCIPIO
-El documento es el texto del recurso: lo que aquí se lee es lo que el estudiante leerá en pantalla, completo y en su orden. Las indicaciones para producción van aparte, en una línea propia con esta forma exacta: <p><em>[Producción] …</em></p> (tipo de bloque de Rise, tratamiento de imagen, advertencias de montaje). Nada de lo que va en una línea [Producción] se monta como texto para el estudiante.
+El documento es el texto del recurso: lo que aquí se lee es lo que el estudiante leerá en pantalla, completo y en su orden. Las indicaciones para producción van aparte, en su recuadro: <aside data-nota="produccion"><p>…</p></aside> (tipo de bloque de Rise, tratamiento de imagen, advertencias de montaje). Nada de lo que va en un recuadro de producción, de imagen o de interacción se monta como texto para el estudiante.
 
 ESTRUCTURA
 - <h2>Lección 0 – Introducción</h2>: frase de portada (una sola oración de impacto, en <p><strong>…</strong></p>), texto de portada en dos o tres párrafos, <h3>Qué encontrarás en este recurso</h3>, <h3>Propósito</h3>, <h3>Objetivos</h3> (los resultados de aprendizaje, en lista) y <h3>Ruta del recurso</h3> (una línea por lección con lo que se hace en ella).
@@ -79,14 +80,14 @@ ESTRUCTURA
 - <h2>Anexos</h2>: «Anexo A · Pasajes por validar» (lo que precisa visto bueno del experto), «Anexo B · Cobertura» (tabla tema de la Escritura → lección) y «Anexo C · Piezas sugeridas» (video, infografía o pódcast, cada una con su guion breve).
 
 DENTRO DE CADA LECCIÓN
-- Abre con una frase de impacto (statement) en <p><strong>…</strong></p>, precedida de su línea [Producción].
+- Abre con una frase de impacto (statement) en <p><strong>…</strong></p>, precedida de su recuadro de producción.
 - Prosa completa en <p>, en segunda persona del singular, con verbos de acción cognitiva (identifica, compara, distingue, clasifica, justifica). Todo el contenido de la Escritura llega al documento; no se resume ni se omite.
 - Notas del recurso en <blockquote>, con uno de estos rótulos en negrita al inicio: «Idea clave», «Importante», «Pregunta orientadora», «Para recordar», «Aplicación al caso». Pocas y con función; la «Idea clave» se reserva para las tesis de mayor peso.
-- Interacciones nativas de Rise (proceso, acordeón, pestañas, tarjetas, clasificación, línea de tiempo, escenario): un <h3> con su título visible, su línea [Producción] que dice cuál es, una frase de instrucción y una lista <ol> con un <li> por elemento: «Rótulo — contenido completo que se despliega». Se eligen por la relación del contenido, no para decorar.
+- Interacciones nativas de Rise (proceso, acordeón, pestañas, tarjetas, clasificación, línea de tiempo, escenario): un <h3> con su título visible, su recuadro <aside data-nota="interaccion"> que dice cuál es y cómo responde, una frase de instrucción y una lista <ol> con un <li> por elemento: «Rótulo — contenido completo que se despliega». Se eligen por la relación del contenido, no para decorar.
 - El contenido tabular va en <table> con su fila de encabezado en <th>, nunca como imagen.
 - Una sola comprobación por lección, al final, bajo <h3>Comprobación</h3>. Varía la forma de una lección a otra (selección única, selección múltiple, relacionar, ordenar, clasificar). Enunciado en <p>, opciones en <ol>; cada correcta termina con « ✔»; después, la retroalimentación en cursiva, una línea por opción: <p><em>Si elegiste a: …</em></p>. Opciones plausibles, de la misma extensión, sin «todas/ninguna de las anteriores».
-- Una pieza complementaria (video, infografía, pódcast) se anuncia donde va con <p><em>[Producción] PIEZA SUGERIDA · tipo · qué muestra</em></p> y su guion queda en el Anexo C.
-- Las imágenes se piden en una línea [Producción] («Imagen: qué muestra y por qué ayuda. Texto alternativo: …»); no toda lección necesita una.`
+- Una pieza complementaria (video, infografía, pódcast) se anuncia donde va con <aside data-nota="produccion"><p>PIEZA SUGERIDA · tipo · qué muestra</p></aside> y su guion queda en el Anexo C.
+- Las imágenes y las gráficas se piden en <aside data-nota="imagen"><p>qué muestra y por qué ayuda. Texto alternativo: …</p></aside>; no toda lección necesita una.`
 
 const GUION_SHAPE: Record<string, string> = {
   OVA: SCREENS_CANON,
@@ -102,6 +103,32 @@ En una presentación interactiva la mayoría de las pantallas son «Infografía 
   CUESTIONARIO: `Cuestionario: para cada pregunta un <h3> «Pregunta N», el enunciado (un caso breve cuando sirva para analizar), cuatro opciones a), b), c) y d) de igual extensión y sin opciones parcialmente correctas, la clave («Respuesta correcta: …») y la retroalimentación de cada opción.`,
   TAREA: `Tarea: propósito, consigna, pasos numerados, entregable (formato, extensión), criterios de evaluación y una rúbrica en tabla (<th>Criterio</th><th>Excelente</th><th>Aceptable</th><th>Insuficiente</th>).`,
   IMPORT: `Guion del recurso por partes, con su texto completo y las notas de producción de cada parte.`,
+}
+
+/** Dónde rinde cada recuadro según lo que se guioniza. */
+const VISUAL_BY_KIND: Record<string, string> = {
+  OVA: 'Cada lección lleva al menos: el recuadro de producción de su frase de impacto, una imagen o gráfica cuando un dato o un caso lo pida, un esquema por cada proceso, jerarquía o comparación que hoy esté contado en prosa, el recuadro de interacción delante de cada interactivo, una instrucción para el estudiante antes de cada actividad y una idea clave al cerrar.',
+  LECTURA: 'Cada apartado abre con una instrucción para el estudiante (qué buscar al leer) y cierra con una idea clave. Los procesos, las jerarquías y las comparaciones se dibujan en un esquema además de explicarse. Los datos y los casos piden su imagen o gráfica (di el tipo: barras, líneas, mapa, foto del caso). Las notas al margen llevan glosario, datos curiosos y preguntas de reflexión. La maquetación (destacados, infografía, saltos de página) va en recuadros de producción.',
+  VIDEO: 'Además de la tabla de escenas: recuadros de producción para música, ritmo y transiciones; de imagen o gráfica para cada gráfico animado, rótulo o material de apoyo; un esquema del arco del video al inicio; y notas al margen para quien locuta (énfasis, pausas, intención).',
+  PODCAST: 'Además de la tabla de voces: recuadros de producción para cortinas, efectos y silencios; un esquema de la estructura del episodio al inicio; y notas al margen con la intención de cada voz.',
+  INFOGRAFIA: 'El esquema es el centro: dibuja la estructura de lectura de la infografía. Cada ícono, gráfica o ilustración tiene su recuadro de imagen; la paleta, la jerarquía y el formato van en producción.',
+  JUEGO: 'Un esquema con el flujo de niveles o retos; un recuadro de interacción por mecánica; instrucciones para el estudiante tal como las leerá; y producción para sonidos, puntaje y estados.',
+  CUESTIONARIO: 'Instrucciones para el estudiante al inicio y antes de cada bloque de preguntas; una idea clave con el criterio que evalúa cada pregunta; notas al margen para el docente (dificultad, error frecuente); imagen o gráfica cuando la pregunta se apoya en un dato.',
+  TAREA: 'Instrucciones para el estudiante paso a paso; un esquema del proceso de entrega; idea clave con lo que se evalúa; notas al margen para el docente; producción para los archivos o plantillas que se adjuntan.',
+  ROUTE: 'Un esquema de la ruta completa al inicio y otro por módulo; instrucciones para el estudiante en cada actividad; notas al margen para el docente.',
+}
+
+/** El lenguaje visual de un guion que se entrega como documento. */
+function visualLanguage(kind: string): string {
+  const tones = LB_NOTE_TONES.map((tone) => `  · <aside data-nota="${tone}">…</aside> — ${LB_NOTE_SPECS[tone].label}: ${LB_NOTE_SPECS[tone].hint}.`).join('\n')
+  return `LENGUAJE VISUAL DEL GUION (obligatorio)
+El guion debe leerse de un vistazo: quien lo abre distingue por el color qué es texto del recurso y qué es indicación. Usa recuadros de color, cada uno con párrafos o listas dentro:
+${tones}
+- Un esquema se escribe como lista dentro de su recuadro: <ol> cuando hay orden (se dibuja como flujo con flechas, de dos a seis pasos de pocas palabras) y <ul> cuando son partes de un todo. Debajo de la lista, un párrafo que diga qué debe entender quien lo mira.
+- Una gráfica se pide en un recuadro de imagen con: tipo de gráfica, variables de cada eje, datos o fuente de los datos, y qué conclusión debe verse. Si los datos están en el contenido, ponlos además en una <table>.
+- Resalta con <mark> los términos que el recurso define y las cifras que no pueden cambiar.
+- Los recuadros son breves (una a tres frases) y van junto a lo que comentan, no agrupados al final. No conviertas en recuadro el contenido que el estudiante debe leer: ese va en el cuerpo.
+${VISUAL_BY_KIND[kind] || VISUAL_BY_KIND.LECTURA}`
 }
 
 /** Qué contiene la Escritura según el tipo: contenido para aprender o base de la actividad. */
@@ -135,6 +162,8 @@ export function writingPrompt(options: {
   // Un OVA de lecciones (tipo Rise) se guioniza en hoja vertical; solo el de
   // pantallas va por pantallas.
   const rise = resource.kind === 'OVA' && options.layout !== 'slides'
+  // El guion por pantallas se entrega en PowerPoint y ya tiene su forma; los demás son documentos ilustrados.
+  const illustrated = stage === 'GUION' && !(resource.kind === 'INTERACTIVE' || (resource.kind === 'OVA' && options.layout === 'slides'))
   const shape = stage === 'GUION' ? (rise ? RISE_CANON : GUION_SHAPE[resource.kind] || GUION_SHAPE.OVA) : escrituraShape(resource.kind)
 
   return `Eres ${stage === 'GUION' ? 'diseñador instruccional y guionista' : 'autor disciplinar'} de ${options.workspaceName}. Escribes ${stage === 'GUION' ? 'el GUION (la adecuación instruccional, narrativa y didáctica)' : 'la ESCRITURA (el contenido)'} de un recurso de tipo «${spec.label}» titulado «${resource.title}», del curso «${resource.course || '—'}», unidad «${resource.unit || '—'}».
@@ -148,7 +177,7 @@ ${mode === 'revise' ? 'TAREA: devuelve el documento completo ya modificado segú
 
 FORMA DEL DOCUMENTO:
 ${shape}
-
+${illustrated ? `\n${visualLanguage(resource.kind)}\n` : ''}
 ESTILO DEL WORKSPACE:
 Tono: ${ai.tone}
 Nivel de lectura: ${ai.readingLevel}
@@ -161,7 +190,7 @@ REGLAS:
     ? 'Puedes buscar en la web para actualizar datos, normas y ejemplos. Prefiere fuentes académicas, oficiales o de organismos reconocidos. Cada dato tomado de la web se cita en el texto y entra en «sources».'
     : 'No tienes búsqueda web: usa solo los insumos, la planeación y lo ya escrito. No inventes cifras, normas ni referencias.'}
 - No inventes referencias bibliográficas: cita solo fuentes reales que estén en los insumos, en la planeación o que hayas consultado.
-- El HTML solo puede usar: h2, h3, p, strong, em, ul, ol, li, blockquote, table, tr, th, td, a (con href https). Nada de estilos, clases, scripts ni imágenes.
+- El HTML solo puede usar: h2, h3, p, strong, em, ${illustrated ? 'mark, ' : ''}ul, ol, li, blockquote, table, tr, th, td, a (con href https)${illustrated ? ' y aside con su atributo data-nota' : ''}. Nada de estilos, clases, scripts ni imágenes.
 
 Devuelve SOLO un objeto JSON, sin Markdown alrededor, con esta forma exacta:
 { "html": "<h2>…</h2><p>…</p>", "notes": "una o dos frases: qué hiciste y qué falta decidir", "sources": [ { "title": "", "url": "https://…" } ] }`

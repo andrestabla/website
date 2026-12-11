@@ -10,6 +10,8 @@
  * Lo importa la UI y también el API, así que no puede depender de React.
  */
 
+import { LB_NOTE_SPECS, noteTone } from './doc-notes.js'
+
 export type LbDocMark = { type: string; attrs?: Record<string, unknown> }
 export type LbDocNode = {
   type: string
@@ -98,6 +100,7 @@ function renderNode(node: LbDocNode, depth = 0): string {
     case 'taskList': return `<ul class="lb-tareas">${inner()}</ul>`
     case 'taskItem': return `<li>${node.attrs?.checked ? '☑' : '☐'} ${inner()}</li>`
     case 'blockquote': return `<blockquote>${inner()}</blockquote>`
+    case 'nota': return `<aside data-nota="${noteTone(node.attrs?.tono)}">${inner()}</aside>`
     case 'codeBlock': return `<pre><code>${(node.content || []).map((child) => escapeHtml(String(child.text ?? ''))).join('')}</code></pre>`
     case 'horizontalRule': return '<hr>'
     case 'hardBreak': return '<br>'
@@ -162,6 +165,15 @@ export function docText(doc: LbDocNode, max = 120_000): string {
       case 'heading': lines.push(`${'#'.repeat(Math.min(4, Number(node.attrs?.level) || 2))} ${inline(node)}`); return
       case 'paragraph': { const text = inline(node).trim(); if (text) lines.push(prefix + text); return }
       case 'listItem': (node.content || []).forEach((child) => walk(child, '- ')); return
+      // Una nota del guion se lee con su rótulo delante: «[Producción] …».
+      case 'nota': {
+        const tag = `[${LB_NOTE_SPECS[noteTone(node.attrs?.tono)].label}]`
+        for (const child of node.content || []) {
+          if (child.type === 'paragraph') walk(child, `${tag} `)
+          else { lines.push(tag); walk(child) }
+        }
+        return
+      }
       case 'tableRow': lines.push(`| ${(node.content || []).map((cell) => cellText(cell)).join(' | ')} |`); return
       default: (node.content || []).forEach((child) => walk(child, prefix))
     }

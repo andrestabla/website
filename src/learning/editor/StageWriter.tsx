@@ -11,7 +11,7 @@
  * propuesta se ve aparte y se decide: reemplazar, añadir al final o descartar.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useEditor, EditorContent, type Editor } from '@tiptap/react'
+import { useEditor, EditorContent, Node, mergeAttributes, type Editor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { Highlight } from '@tiptap/extension-highlight'
 import { Placeholder } from '@tiptap/extension-placeholder'
@@ -24,6 +24,7 @@ import {
 import { useDialogs } from '../../cotizador/ui/dialogs'
 import { aiJobKey, forgetAiJob, learningApi, timeAgo, type StagesPayload } from '../lib/api'
 import { docIsEmpty, type LbDocNode } from '../lib/doc'
+import { LB_NOTE_SPECS, LB_NOTE_TONES, noteTone, notesCss } from '../lib/doc-notes'
 import { aiFixInstruction, takeAiFix, type AiFixItem } from '../lib/ai-fix'
 import type { LbDocStage, LbStageSpec } from '../lib/stages'
 import { textareaCls } from './ui'
@@ -37,7 +38,32 @@ import { uploadImage } from './ImageUpload'
 
 const AUTOSAVE_MS = 2500
 
+/**
+ * La nota de color de un guion: instrucción, producción, imagen, esquema…
+ * Viaja como <aside data-nota="…"> y su rótulo lo pone la hoja de estilos.
+ */
+const Nota = Node.create({
+  name: 'nota',
+  group: 'block',
+  content: 'block+',
+  defining: true,
+  addAttributes() {
+    return {
+      tono: {
+        default: 'produccion',
+        parseHTML: (element: HTMLElement) => noteTone(element.getAttribute('data-nota')),
+        renderHTML: (attrs: { tono?: string }) => ({ 'data-nota': noteTone(attrs.tono) }),
+      },
+    }
+  },
+  parseHTML() { return [{ tag: 'aside[data-nota]' }] },
+  renderHTML({ HTMLAttributes }) { return ['aside', mergeAttributes(HTMLAttributes), 0] },
+})
+
+const NOTES_CSS = notesCss('.lb-prose')
+
 const extensions = (placeholder: string) => [
+  Nota,
   StarterKit.configure({ heading: { levels: [1, 2, 3, 4] }, link: { openOnClick: false, autolink: true } }),
   Highlight,
   TableKit.configure({ table: { resizable: false } }),
@@ -88,6 +114,23 @@ function Toolbar({ editor, onLink, onImage }: { editor: Editor; onLink: () => vo
           <button type="button" onClick={() => chain().deleteTable().run()} className="rounded px-1.5 py-1 font-semibold text-slate-500 hover:bg-rose-50 hover:text-rose-600">quitar tabla</button>
         </span>
       )}
+      <span className="mx-1 h-5 w-px bg-slate-200" />
+      <select
+        aria-label="Nota de color"
+        title="Recuadro de color: instrucción, producción, imagen, esquema…"
+        value={editor.isActive('nota') ? noteTone(editor.getAttributes('nota').tono) : ''}
+        onChange={(event) => {
+          const value = event.target.value
+          if (value === 'quitar') chain().lift('nota').run()
+          else if (editor.isActive('nota')) chain().updateAttributes('nota', { tono: value }).run()
+          else if (value) chain().wrapIn('nota', { tono: value }).run()
+        }}
+        className="h-8 max-w-[150px] rounded-md border border-slate-200 bg-white px-1.5 text-lb-xs font-semibold text-slate-600"
+      >
+        <option value="">Nota de color…</option>
+        {LB_NOTE_TONES.map((tone) => <option key={tone} value={tone} title={LB_NOTE_SPECS[tone].hint}>{LB_NOTE_SPECS[tone].label}</option>)}
+        {editor.isActive('nota') && <option value="quitar">Quitar el recuadro</option>}
+      </select>
       <div className="flex-1" />
       <ToolButton label="Deshacer" onClick={() => chain().undo().run()}><Undo2 size={15} /></ToolButton>
       <ToolButton label="Rehacer" onClick={() => chain().redo().run()}><Redo2 size={15} /></ToolButton>
@@ -381,6 +424,7 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
   return (
     <div ref={fill.ref} style={fill.style} className="grid grid-cols-1 lg:min-h-[420px] lg:grid-cols-[minmax(0,1fr)_360px]">
       {dialogs}
+      <style>{NOTES_CSS}</style>
       <section className="flex min-h-0 flex-col bg-slate-100">
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-2">
           <span className="min-w-0 flex-1 truncate text-lb-xs text-slate-500" aria-live="polite">{status}</span>

@@ -7,9 +7,10 @@
  * con su equivalente más cercano.
  */
 import {
-  AlignmentType, Document, ExternalHyperlink, HeadingLevel, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType,
+  AlignmentType, BorderStyle, Document, ExternalHyperlink, HeadingLevel, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType,
 } from 'docx'
 import type { LbDocNode } from '../../src/learning/lib/doc.js'
+import { LB_NOTE_SPECS, noteTone } from '../../src/learning/lib/doc-notes.js'
 
 type Inline = TextRun | ExternalHyperlink
 
@@ -65,6 +66,29 @@ function blocks(node: LbDocNode, list?: { ordered: boolean; level: number }): Ar
       case 'blockquote':
         for (const inner of blocks(child)) out.push(inner instanceof Paragraph ? inner : inner)
         break
+      case 'nota': {
+        // Un recuadro de color: una celda sombreada con su filete y su rótulo.
+        const spec = LB_NOTE_SPECS[noteTone(child.attrs?.tono)]
+        const color = spec.color.slice(1).toUpperCase()
+        const none = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' }
+        const inner = blocks(child)
+        out.push(new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          rows: [new TableRow({
+            children: [new TableCell({
+              shading: { fill: spec.bg.slice(1).toUpperCase() },
+              margins: { top: 100, bottom: 100, left: 180, right: 160 },
+              borders: { top: none, bottom: none, right: none, left: { style: BorderStyle.SINGLE, size: 24, color } },
+              children: [
+                new Paragraph({ children: [new TextRun({ text: spec.label.toUpperCase(), bold: true, color, size: 16 })] }),
+                ...(inner.length ? inner : [new Paragraph('')]),
+              ],
+            })],
+          })],
+        }))
+        out.push(new Paragraph(''))
+        break
+      }
       case 'codeBlock':
         out.push(new Paragraph({ children: [new TextRun({ text: (child.content || []).map((row) => row.text ?? '').join(''), font: 'Consolas' })] }))
         break
