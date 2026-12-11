@@ -77,7 +77,6 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
   /** En vez del documento, lo que cambió en él respecto a la versión anterior. */
   const [showDiff, setShowDiff] = useState(false)
 
-  const accept = LB_DOC_STAGE_FORMATS[stage].map((format) => `.${format}`).join(',')
   const formatsLabel = LB_DOC_STAGE_FORMATS[stage].map((format) => (format === 'docx' ? 'Word (.docx)' : 'PowerPoint (.pptx)')).join(' o ')
   const reviewUrl = state?.reviewToken ? `${window.location.origin}/revision/${state.reviewToken}` : ''
 
@@ -198,7 +197,8 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
     <input
       ref={fileRef}
       type="file"
-      accept={accept}
+      // Sin filtro de tipos: en macOS el selector dejaba en gris documentos de Word
+      // válidos (los de carpetas de OneDrive). El formato se comprueba al elegir.
       className="hidden"
       onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(file); event.target.value = '' }}
     />
