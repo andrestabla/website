@@ -726,6 +726,9 @@ function slidesScript(mode: LbRenderMode, completion: LbDirectives['exports']['c
     if (root.classList.contains('is-fluid')) window.scrollTo(0, 0);
   }
 
+  // El editor en línea vuelve a la pantalla en la que se estaba tras cada cambio.
+  window.__lbShow = show; window.__lbAt = function(){ return current; };
+
   function next(){
     if (blocked(current)) return;
     // Después de la ayuda del primer recorrido se sigue adelante; si se abrió

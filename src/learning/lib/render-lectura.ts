@@ -218,6 +218,8 @@ function lecturaScript(mode: LbRenderMode, completion: LbDirectives['exports']['
     section.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
+  window.__lbShow = function(index){ var section = sections[index]; if (section) section.scrollIntoView({ behavior: 'auto', block: 'start' }); };
+  window.__lbAt = function(){ return current; };
   navItems.forEach(function(item, i){ item.addEventListener('click', function(){ go(i); }); });
   document.addEventListener('click', function(event){
     var target = event.target.closest('[data-go]');

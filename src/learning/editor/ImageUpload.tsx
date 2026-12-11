@@ -12,7 +12,7 @@
  * pantalla, que es para lo que se va a usar.
  */
 import { createContext, useContext, useRef, useState } from 'react'
-import { ImagePlus, Loader2 } from 'lucide-react'
+import { ImagePlus, Loader2, Sparkles } from 'lucide-react'
 import { learningApi, readAsDataUrl } from '../lib/api'
 
 /** El recurso que se está editando; lo pone el builder y lo leen los campos de imagen. */
@@ -52,6 +52,49 @@ export async function uploadImage(resourceId: string, file: File, stage: ImageSt
   }
   const payload = await learningApi.media.image(resourceId, await readAsDataUrl(ready), ready.name, stage)
   return payload.url
+}
+
+/**
+ * El texto alternativo que el guion dejó escrito en la indicación de la imagen
+ * («Texto alternativo: «…»»); si no lo trae, la propia indicación.
+ */
+export function altFromBrief(brief: string): string {
+  const match = /Texto alternativo:\s*«([^»]+)»/i.exec(brief)
+  return (match ? match[1] : brief).trim().slice(0, 280)
+}
+
+/** Crea con IA la imagen que describe la indicación del hueco. */
+export function ImageGenerateButton({ brief, onCreated, label = 'Crear con IA', className = '' }: {
+  brief: string
+  onCreated: (url: string) => void
+  label?: string
+  className?: string
+}) {
+  const resourceId = useContext(ResourceIdContext)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  if (!resourceId) return null
+  const run = async () => {
+    setBusy(true); setError('')
+    try { onCreated((await learningApi.media.generate(resourceId, brief)).url) }
+    catch (e: any) { setError(e?.message || 'No se pudo crear la imagen') }
+    finally { setBusy(false) }
+  }
+  return (
+    <span className={`relative inline-flex shrink-0 ${className}`}>
+      <button
+        type="button"
+        onClick={() => void run()}
+        disabled={busy || brief.trim().length < 8}
+        title={brief.trim().length < 8 ? 'Describe primero qué debe mostrar la imagen' : 'Crear la imagen a partir de su indicación. Tarda cerca de un minuto.'}
+        className="inline-flex h-full items-center gap-1.5 rounded-lg border border-violet-300 bg-white px-2.5 py-2 text-lb-xs font-bold text-violet-800 hover:bg-violet-50 disabled:opacity-60"
+      >
+        {busy ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+        {busy ? 'Creando…' : label}
+      </button>
+      {error && <span role="alert" className="absolute right-0 top-full z-10 mt-1 w-64 rounded-lg bg-rose-600 px-2.5 py-1.5 text-lb-xs font-semibold text-white shadow-lg">{error}</span>}
+    </span>
+  )
 }
 
 /** El botón que acompaña a un campo de dirección de imagen. */

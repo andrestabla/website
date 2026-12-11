@@ -560,6 +560,9 @@ export const learningApi = {
     /** Sube una imagen al almacenamiento del workspace y devuelve su URL. */
     image: (resourceId: string, dataUrl: string, fileName: string, stage: 'texto' | 'guion' | 'producido' = 'producido'): Promise<{ url: string; bytes: number }> =>
       post('/api/learning/media', { op: 'image', resourceId, dataUrl, fileName, stage }),
+    /** Crea con IA la imagen que pide la indicación de un hueco y devuelve su URL. */
+    generate: (resourceId: string, brief: string): Promise<{ url: string; bytes: number }> =>
+      post('/api/learning/media', { op: 'generate', resourceId, brief }),
   },
   /** Subida por trozos del paquete original de una pieza importada. */
   /**

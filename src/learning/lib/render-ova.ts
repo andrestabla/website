@@ -974,6 +974,8 @@ function riseScript(mode: LbRenderMode, completion: LbDirectives['exports']['com
     if (window.LBSCORM) window.LBSCORM.bookmark(String(index));
   }
 
+  // El editor en línea vuelve a la pantalla en la que se estaba tras cada cambio.
+  window.__lbShow = show; window.__lbAt = function(){ return current; };
   navItems.forEach(function(item, i){ item.addEventListener('click', function(){ show(i); }); });
   document.addEventListener('click', function(event){
     var go = event.target.closest('[data-go]');

@@ -11,14 +11,16 @@
  * «Editar». Es la misma caja que se publica, no una imitación: la pinta el
  * motor de render (BlockPreview), de modo que no pueden separarse.
  */
-import { ImageUploadButton } from './ImageUpload'
-import { useMemo, useState } from 'react'
+import { ImageGenerateButton, ImageUploadButton, ResourceIdContext, altFromBrief } from './ImageUpload'
+import { learningApi } from '../lib/api'
+import { useContext, useMemo, useRef, useState } from 'react'
 import {
   ChevronDown, ChevronUp, Copy, GripVertical, Plus, Trash2, AlertTriangle, Image as ImageIcon,
-  MessageSquare, Pencil, Eye, Rows3, Presentation,
+  MessageSquare, Pencil, Eye, Rows3, Presentation, X, LayoutList, MonitorPlay, Sparkles, Loader2,
 } from 'lucide-react'
 import { Segmented } from '../ui'
 import { BlockPreview } from './BlockPreview'
+import { LiveEditor, type LiveHandle, type LiveMessage } from './LiveEditor'
 import {
   LB_BLOCK_SPECS, defaultVariant, newId,
   type LbBlock, type LbBlockType, type LbContent, type LbIssue, type LbItem, type LbLesson,
@@ -83,8 +85,17 @@ function move<T>(list: T[], from: number, to: number): T[] {
   return copy
 }
 
+/** Qué tiene abierto el panel de opciones del editor sobre el recurso. */
+type LivePanel =
+  | { type: 'cover' }
+  | { type: 'lesson'; lessonId: string }
+  | { type: 'block'; lessonId: string; blockId: string }
+  | { type: 'add'; lessonId: string; index: number }
+
 export function GuionEditor({
   kind,
+  title,
+  workspaceName,
   content,
   directives,
   issues,
@@ -94,6 +105,9 @@ export function GuionEditor({
 }: {
   /** El tipo del recurso: decide qué plantilla de producción se ofrece. */
   kind?: string
+  /** Título del recurso y nombre del espacio: los usa el recurso al pintarse. */
+  title?: string
+  workspaceName?: string
   content: LbContent
   directives: LbDirectives
   issues: LbIssue[]
@@ -107,6 +121,47 @@ export function GuionEditor({
   const [selected, setSelected] = useState<string>('cover')
   // Dónde se inserta el componente que se elija: null = biblioteca cerrada.
   const [palette, setPalette] = useState<number | null>(null)
+  // El editor es el recurso ya producido; la lista de bloques queda como vista alterna.
+  const [mode, setMode] = useState<'live' | 'list'>(() => {
+    try { return sessionStorage.getItem('lbEditorModo') === 'list' ? 'list' : 'live' } catch { return 'live' }
+  })
+  const switchMode = (next: 'live' | 'list') => {
+    setMode(next); setPanel(null)
+    try { sessionStorage.setItem('lbEditorModo', next) } catch { /* sin almacenamiento, no se recuerda */ }
+  }
+  const [panel, setPanel] = useState<LivePanel | null>(null)
+  const live = useRef<LiveHandle>(null)
+  // Las imágenes que el guion pidió y nadie ha puesto: se pueden crear de una vez.
+  const resourceId = useContext(ResourceIdContext)
+  const latest = useRef(content)
+  latest.current = content
+  const missing = useMemo(
+    () => content.lessons.flatMap((row) => row.blocks.filter((block) => (block.type === 'image' || block.type === 'hotspots') && !block.media?.url && (block.brief || '').trim().length >= 8)),
+    [content.lessons]
+  )
+  const [making, setMaking] = useState<{ done: number; total: number } | null>(null)
+  const [makeError, setMakeError] = useState('')
+  const makeMissing = async () => {
+    if (!resourceId || making) return
+    const queue = missing.map((block) => ({ id: block.id, brief: block.brief || '' }))
+    setMakeError(''); setMaking({ done: 0, total: queue.length })
+    let failed = 0
+    for (let i = 0; i < queue.length; i += 1) {
+      try {
+        const { url } = await learningApi.media.generate(resourceId, queue[i].brief)
+        const now = latest.current
+        const next = { ...now, lessons: now.lessons.map((row) => ({ ...row, blocks: row.blocks.map((block) => (block.id === queue[i].id && !block.media?.url ? { ...block, media: { url, alt: altFromBrief(queue[i].brief) } } : block)) })) }
+        latest.current = next
+        onChange(next)
+      } catch (e: any) {
+        failed += 1
+        setMakeError(`${failed} de ${queue.length} no se pudieron crear. ${e?.message || ''}`.trim())
+      }
+      setMaking({ done: i + 1, total: queue.length })
+    }
+    setMaking(null)
+  }
+  const meta = useMemo(() => ({ title: title || content.cover?.title || '', workspaceName: workspaceName || '' }), [title, workspaceName, content.cover?.title])
 
   const lesson = useMemo(
     () => content.lessons.find((candidate) => candidate.id === selected) || null,
@@ -154,6 +209,81 @@ export function GuionEditor({
     setPalette(null)
   }
 
+  /** Dónde vive un componente, a partir de su ancla en el recurso. */
+  const locate = (anchor: string) => {
+    const id = anchor.replace(/^block:/, '')
+    for (const row of content.lessons) {
+      const index = row.blocks.findIndex((block) => block.id === id)
+      if (index >= 0) return { lesson: row, index, block: row.blocks[index] }
+    }
+    return null
+  }
+  const panelFor = (anchor: string): LivePanel | null => {
+    if (anchor === 'cover') return { type: 'cover' }
+    if (anchor.startsWith('lesson:')) {
+      const id = anchor.slice(7)
+      return content.lessons.some((row) => row.id === id) ? { type: 'lesson', lessonId: id } : null
+    }
+    const at = locate(anchor)
+    return at ? { type: 'block', lessonId: at.lesson.id, blockId: at.block.id } : null
+  }
+  /** Lo que se hace sobre el recurso llega aquí y cambia el contenido. */
+  const onLive = (message: LiveMessage) => {
+    if (message.type === 'select') {
+      if (!message.anchor) return
+      const next = panelFor(message.anchor)
+      if (!next) return
+      setSelected(next.type === 'cover' ? 'cover' : next.lessonId)
+      // Con el panel abierto, tocar otra pieza lo lleva a ella.
+      if (panel && panel.type !== 'add') setPanel(next)
+      return
+    }
+    if (message.type === 'edit') { const next = panelFor(message.anchor); if (next) setPanel(next); return }
+    if (message.type === 'text') {
+      if (message.anchor === 'cover') { onChange({ ...content, cover: { ...(content.cover || {}), [message.field]: message.value } }); return }
+      if (message.anchor.startsWith('lesson:')) { if (message.value) patchLesson(message.anchor.slice(7), { title: message.value }); return }
+      const at = locate(message.anchor)
+      if (at) patchBlocks(at.lesson.id, at.lesson.blocks.map((row) => (row.id === at.block.id ? { ...row, text: message.value } : row)))
+      return
+    }
+    if (message.type === 'add') {
+      if (message.anchor.startsWith('lesson:')) {
+        const row = content.lessons.find((candidate) => candidate.id === message.anchor.slice(7))
+        if (row) setPanel({ type: 'add', lessonId: row.id, index: row.blocks.length })
+        return
+      }
+      const at = locate(message.anchor)
+      if (at) setPanel({ type: 'add', lessonId: at.lesson.id, index: at.index + 1 })
+      return
+    }
+    const at = locate(message.anchor)
+    if (!at) return
+    if (message.type === 'move') patchBlocks(at.lesson.id, move(at.lesson.blocks, at.index, at.index + message.delta))
+    else if (message.type === 'duplicate') {
+      const blocks = [...at.lesson.blocks]
+      blocks.splice(at.index + 1, 0, { ...structuredClone(at.block), id: newId('b') })
+      patchBlocks(at.lesson.id, blocks)
+    } else if (message.type === 'remove') {
+      patchBlocks(at.lesson.id, at.lesson.blocks.filter((row) => row.id !== at.block.id))
+      setPanel((open) => (open?.type === 'block' && open.blockId === at.block.id ? null : open))
+    }
+  }
+  /** Añade un componente en un punto del recurso y abre sus opciones. */
+  const addBlockAt = (lessonId: string, index: number, type: LbBlockType) => {
+    const row = content.lessons.find((candidate) => candidate.id === lessonId)
+    if (!row) return
+    const created = emptyBlock(type)
+    const blocks = [...row.blocks]
+    blocks.splice(index, 0, created)
+    patchBlocks(lessonId, blocks)
+    setPanel({ type: 'block', lessonId, blockId: created.id })
+    window.setTimeout(() => live.current?.go(`block:${created.id}`), 700)
+  }
+  const pick = (id: string) => {
+    setSelected(id)
+    if (mode === 'live') live.current?.go(id === 'cover' ? 'cover' : `lesson:${id}`)
+  }
+
   const paletteByGroup = useMemo(() => {
     const groups: Record<string, LbBlockType[]> = {}
     for (const type of instructional.blocks) {
@@ -196,7 +326,7 @@ export function GuionEditor({
       {/* Índice */}
       <aside className="border-b border-slate-200 bg-slate-50 p-3 md:border-b-0 md:border-r">
         <button
-          onClick={() => setSelected('cover')}
+          onClick={() => pick('cover')}
           className={`mb-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-lb-sm font-semibold ${
             selected === 'cover' ? 'bg-lb-accent-600 text-white' : 'text-slate-600 hover:bg-white'
           }`}
@@ -212,7 +342,7 @@ export function GuionEditor({
           return (
             <div key={row.id} className="group flex items-center gap-1">
               <button
-                onClick={() => setSelected(row.id)}
+                onClick={() => pick(row.id)}
                 className={`flex min-w-0 flex-1 items-center gap-2 rounded-lg px-3 py-2 text-left text-lb-sm ${
                   selected === row.id ? 'bg-lb-accent-600 font-semibold text-white' : 'text-slate-600 hover:bg-white'
                 }`}
@@ -248,10 +378,140 @@ export function GuionEditor({
         >
           <Plus size={13} /> Añadir {instructional.lessonLabel.toLowerCase()}
         </button>
+        {resourceId && (missing.length > 0 || making) && (
+          <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-2.5">
+            <div className="text-lb-xs font-bold text-amber-900">
+              {making ? `Creando imágenes: ${making.done} de ${making.total}` : `${missing.length === 1 ? 'Falta 1 imagen' : `Faltan ${missing.length} imágenes`} por poner`}
+            </div>
+            <p className="mt-0.5 text-lb-2xs leading-snug text-amber-900/80">Las directivas no dejan publicar con huecos de imagen. El asistente puede crearlas a partir de su indicación; cada una tarda cerca de un minuto.</p>
+            <button
+              type="button"
+              onClick={() => void makeMissing()}
+              disabled={!!making}
+              className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-violet-700 px-2.5 py-2 text-lb-xs font-bold text-white hover:bg-violet-800 disabled:opacity-60"
+            >
+              {making ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+              {making ? 'Creando…' : missing.length === 1 ? 'Crear la imagen con IA' : `Crear las ${missing.length} con IA`}
+            </button>
+            {makeError && <p className="mt-1.5 text-lb-2xs font-semibold text-rose-700" role="alert">{makeError}</p>}
+          </div>
+        )}
+        <div className="mt-4 border-t border-slate-200 pt-3">
+          <div className="mb-1 px-1 text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-500">Cómo editar</div>
+          <Segmented
+            items={[
+              { key: 'live', label: 'Sobre el recurso', icon: MonitorPlay },
+              { key: 'list', label: 'Lista', icon: LayoutList },
+            ]}
+            value={mode}
+            onChange={(next) => switchMode(next === 'list' ? 'list' : 'live')}
+          />
+          <p className="mt-1.5 px-1 text-lb-2xs leading-snug text-slate-500">
+            {mode === 'live'
+              ? 'Es el recurso tal como se publica. Escribe sobre los títulos y párrafos; toca un componente para ver sus opciones.'
+              : 'Los componentes de cada sección, uno debajo de otro.'}
+          </p>
+        </div>
       </aside>
 
+      {mode === 'live' && (
+        <div className="relative min-h-0 min-w-0">
+          {/* Con las opciones abiertas el recurso se estrecha: no queda tapado. */}
+          <div className={`h-full ${panel ? 'lg:pr-[460px]' : ''}`}>
+            <LiveEditor ref={live} kind={kind || 'OVA'} meta={meta} content={content} directives={directives} issues={issues} onMessage={onLive} />
+          </div>
+          {panel && (() => {
+            const row = panel.type === 'cover' ? null : content.lessons.find((candidate) => candidate.id === panel.lessonId) || null
+            const block = panel.type === 'block' ? row?.blocks.find((candidate) => candidate.id === panel.blockId) || null : null
+            if (panel.type !== 'cover' && !row) return null
+            if (panel.type === 'block' && !block) return null
+            const heading = panel.type === 'cover' ? 'Portada'
+              : panel.type === 'lesson' ? `Encabezado de la ${instructional.lessonLabel.toLowerCase()}`
+              : panel.type === 'add' ? 'Añadir un componente'
+              : LB_BLOCK_SPECS[block!.type].label
+            return (
+              <aside className="absolute inset-y-0 right-0 z-10 flex w-[460px] max-w-full flex-col border-l border-slate-200 bg-white shadow-2xl" aria-label="Opciones de lo elegido">
+                <header className="flex items-center gap-2 border-b border-slate-200 px-4 py-2.5">
+                  <span className="flex-1 truncate text-lb-sm font-black text-slate-800">{heading}</span>
+                  <button type="button" onClick={() => setPanel(null)} className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100" aria-label="Cerrar las opciones"><X size={16} /></button>
+                </header>
+                <div className="min-h-0 flex-1 overflow-y-auto p-4">
+                  {panel.type === 'cover' && <CoverEditor kind={kind} content={content} instructional={instructional} onChange={onChange} bare />}
+                  {panel.type === 'lesson' && row && (
+                    <div className="space-y-3">
+                      <label className="block text-lb-sm">
+                        <span className="mb-1 block font-semibold text-slate-600">Título</span>
+                        <input value={row.title} onChange={(e) => patchLesson(row.id, { title: e.target.value })} className={inputCls} />
+                      </label>
+                      <label className="block text-lb-sm">
+                        <span className="mb-1 block font-semibold text-slate-600">Antetítulo</span>
+                        <input value={row.kicker || ''} onChange={(e) => patchLesson(row.id, { kicker: e.target.value || undefined })} className={inputCls} placeholder="«La decisión», «El punto de partida»" maxLength={60} />
+                      </label>
+                      <label className="block text-lb-sm">
+                        <span className="mb-1 block font-semibold text-slate-600">Sección que cubre</span>
+                        <select value={row.sectionKey || ''} onChange={(e) => patchLesson(row.id, { sectionKey: e.target.value || undefined })} className={inputCls}>
+                          <option value="">Sin sección</option>
+                          {instructional.sections.map((section) => (
+                            <option key={section.key} value={section.key}>{section.title}{section.required ? ' (obligatoria)' : ''}</option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                  )}
+                  {panel.type === 'add' && row && (
+                    <div className="space-y-4">
+                      {Object.entries(paletteByGroup).map(([group, types]) => (
+                        <div key={group}>
+                          <div className="mb-1.5 text-lb-2xs font-bold uppercase tracking-wide text-slate-500">{GROUP_LABEL[group]}</div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {types.map((type) => (
+                              <button
+                                key={type}
+                                type="button"
+                                onClick={() => addBlockAt(row.id, panel.index, type)}
+                                title={LB_BLOCK_SPECS[type].hint}
+                                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-lb-sm font-semibold text-slate-700 hover:border-lb-accent-400 hover:text-lb-accent-600"
+                              >
+                                {LB_BLOCK_SPECS[type].label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {panel.type === 'block' && row && block && (() => {
+                    const index = row.blocks.findIndex((candidate) => candidate.id === block.id)
+                    return (
+                      <BlockCard
+                        key={block.id}
+                        open
+                        block={block}
+                        index={index}
+                        directives={directives}
+                        issues={blockIssues.get(block.id) || []}
+                        comments={commentsByAnchor?.get(`block:${block.id}`)}
+                        onOpenComments={onOpenComments && (() => onOpenComments(`block:${block.id}`))}
+                        onChange={(next) => patchBlocks(row.id, row.blocks.map((candidate) => (candidate.id === block.id ? next : candidate)))}
+                        onMove={(delta) => patchBlocks(row.id, move(row.blocks, index, index + delta))}
+                        onDuplicate={() => {
+                          const blocks = [...row.blocks]
+                          blocks.splice(index + 1, 0, { ...structuredClone(block), id: newId('b') })
+                          patchBlocks(row.id, blocks)
+                        }}
+                        onRemove={() => { patchBlocks(row.id, row.blocks.filter((candidate) => candidate.id !== block.id)); setPanel(null) }}
+                      />
+                    )
+                  })()}
+                </div>
+              </aside>
+            )
+          })()}
+        </div>
+      )}
+
       {/* Contenido */}
-      <div className="min-w-0 overflow-y-auto p-4 sm:p-6">
+      <div className={`min-w-0 overflow-y-auto p-4 sm:p-6 ${mode === 'live' ? 'hidden' : ''}`}>
         {selected === 'cover' ? (
           <CoverEditor kind={kind} content={content} instructional={instructional} onChange={onChange} />
         ) : !lesson ? (
@@ -363,8 +623,11 @@ function CoverEditor({
   content,
   instructional,
   onChange,
+  bare,
 }: {
   kind?: string
+  /** Dentro del panel de opciones: sin su propio título. */
+  bare?: boolean
   content: LbContent
   instructional: LbDirectives['instructional']
   onChange: (next: LbContent) => void
@@ -377,7 +640,7 @@ function CoverEditor({
 
   return (
     <div className="max-w-2xl space-y-4">
-      <h3 className="text-lb-lg font-black tracking-tight">Portada</h3>
+      {!bare && <h3 className="text-lb-lg font-black tracking-tight">Portada</h3>}
       {!choosesLayout && (
         <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-lb-sm">
           <span className="block font-semibold text-slate-700">Plantilla de producción: {template.name}</span>
@@ -521,7 +784,10 @@ export function BlockCard({
   onMove,
   onDuplicate,
   onRemove,
+  open,
 }: {
+  /** Abierto desde el recurso: va directo a sus opciones. */
+  open?: boolean
   block: LbBlock
   index: number
   directives: LbDirectives
@@ -535,7 +801,7 @@ export function BlockCard({
 }) {
   const spec = LB_BLOCK_SPECS[block.type]
   // Un bloque recién puesto se abre solo: nadie añade una caja para mirarla.
-  const [editing, setEditing] = useState(() => isEmptyBlock(block))
+  const [editing, setEditing] = useState(() => !!open || isEmptyBlock(block))
   const patch = (value: Partial<LbBlock>) => onChange({ ...block, ...value })
   const items = block.items || []
   const setItems = (next: LbItem[]) => patch({ items: next })
@@ -595,14 +861,15 @@ export function BlockCard({
       )}
 
       {/* El hueco de una imagen por poner: qué debe mostrar y el botón para subirla. */}
-      {!editing && (block.type === 'image' || block.type === 'hotspots') && !block.media?.url && (
-        <div className="mx-4 mb-4 flex items-center gap-3 rounded-lg border border-dashed border-amber-300 bg-amber-50 px-4 py-3">
+      {(block.type === 'image' || block.type === 'hotspots') && !block.media?.url && (
+        <div className={`mx-4 flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-amber-300 bg-amber-50 px-4 py-3 ${editing ? 'mt-3' : 'mb-4'}`}>
           <ImageIcon size={18} className="shrink-0 text-amber-600" />
           <div className="min-w-0 flex-1 text-lb-sm">
             <div className="text-lb-2xs font-black uppercase tracking-[0.12em] text-amber-700">Imagen por poner</div>
             <div className="text-slate-700">{block.brief || 'Sin indicación. Ábrelo para describir la imagen o sube el archivo.'}</div>
           </div>
-          <ImageUploadButton onUploaded={(url) => patch({ media: { url, alt: block.media?.alt || block.brief?.slice(0, 280) } })} />
+          {block.brief && <ImageGenerateButton brief={block.brief} onCreated={(url) => patch({ media: { url, alt: block.media?.alt || altFromBrief(block.brief || '') } })} />}
+          <ImageUploadButton onUploaded={(url) => patch({ media: { url, alt: block.media?.alt || altFromBrief(block.brief || '') } })} />
         </div>
       )}
 

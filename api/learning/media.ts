@@ -1,8 +1,11 @@
 /**
  * Learning Builder · subir una imagen a la pieza.
  *
- *   op=image → guarda la imagen en el almacenamiento del workspace y
- *              devuelve su URL, lista para colgarla de un retoque.
+ *   op=image    → guarda la imagen en el almacenamiento del workspace y
+ *                 devuelve su URL, lista para colgarla de un retoque.
+ *   op=generate → crea la imagen que pide la indicación de un hueco («Falta
+ *                 poner la imagen: …») con el modelo de imágenes, con la
+ *                 paleta del workspace, y la guarda igual que una subida.
  *
  * Va al bucket del cliente cuando el workspace tiene el suyo, igual que todo
  * lo demás: una imagen que el editor sube pasa a formar parte del material
@@ -14,7 +17,9 @@
  */
 import crypto from 'node:crypto'
 import { denied, guard, requireModule } from '../_lib/lb-auth.js'
-import { canEditStage } from '../../src/learning/lib/roles.js'
+import { can, canEditStage } from '../../src/learning/lib/roles.js'
+import { sanitizeDirectives } from '../../src/learning/lib/directives.js'
+import { missingCredential, resolveCredential } from '../_lib/lb-integrations.js'
 import { contentTypeFor } from '../_lib/lb-mirror-html.js'
 import { loadResource } from '../_lib/lb-store.js'
 import { resourceFolder, workspaceBucket } from '../_lib/lb-storage.js'
@@ -39,7 +44,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const gate = await requireModule(req)
     if (!gate.ok) return denied(res, gate)
-    if (String(body.op || '') !== 'image') {
+    const op = String(body.op || '')
+    if (op !== 'image' && op !== 'generate') {
       return res.status(400).json({ ok: false, error: `Operación desconocida: ${body.op}` })
     }
     if (!resourceId) return res.status(400).json({ ok: false, error: 'Falta el recurso' })
@@ -59,6 +65,38 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ok: false,
         error: stage === 'producido' ? 'La pieza producida la cambian el gestor y el diseñador gráfico' : 'Tu rol no escribe esta etapa',
       })
+    }
+
+    if (op === 'generate') {
+      if (!can(check.role, 'ai.use')) return res.status(403).json({ ok: false, error: 'Tu rol no usa el asistente' })
+      // El texto alternativo es para el lector de pantalla: si se queda en la
+      // indicación, el modelo lo dibuja como pie dentro de la figura.
+      const brief = String(body.brief || '').replace(/Texto alternativo:\s*«[^»]*»\.?/gi, '').replace(/\s+/g, ' ').trim().slice(0, 1400)
+      if (brief.length < 8) return res.status(400).json({ ok: false, error: 'Describe primero qué debe mostrar la imagen' })
+      const credential = await resolveCredential(workspace, 'openai')
+      if (!credential?.values.apiKey) return res.status(400).json({ ok: false, error: missingCredential('openai') })
+      const brand = sanitizeDirectives(workspace.directives).graphic
+      const prompt = `${brief}
+
+Es una figura para un recurso educativo universitario en español. Estilo: ilustración vectorial plana y limpia, de línea clara, con mucho aire y fondo blanco; sin marcas de agua, sin logotipos, sin marcos ni sombras pesadas. Paleta: color principal ${brand.accent}, oscuro ${brand.accentDark}, acento ${brand.highlight || '#f5b301'}, y grises neutros. Si la descripción pide rótulos o textos, escríbelos en español, pocos, grandes y legibles, exactamente con las palabras que da la descripción y con su ortografía; no añadas ningún otro texto. Formato horizontal.`
+      const answer = await fetch('https://api.openai.com/v1/images/generations', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${credential.values.apiKey}`,
+          'Content-Type': 'application/json',
+          ...(credential.values.orgId ? { 'OpenAI-Organization': credential.values.orgId } : {}),
+        },
+        body: JSON.stringify({ model: process.env.LB_IMAGE_MODEL || 'gpt-image-2', prompt, size: '1536x1024', quality: 'medium', n: 1 }),
+        signal: AbortSignal.timeout(110_000),
+      })
+      const json: any = await answer.json().catch(() => null)
+      if (!answer.ok) return res.status(502).json({ ok: false, error: json?.error?.message || `El modelo de imágenes respondió ${answer.status}` })
+      const b64 = String(json?.data?.[0]?.b64_json || '')
+      if (!b64) return res.status(502).json({ ok: false, error: 'El modelo de imágenes no devolvió la imagen' })
+      const key = `${resourceFolder(workspace.code, resource.code)}/media/figura-${crypto.randomUUID().slice(0, 8)}.png`
+      const bucket = await workspaceBucket(workspace)
+      const stored = await bucket.put(key, Buffer.from(b64, 'base64'), 'image/png', MAX_IMAGE_BYTES)
+      return res.status(200).json({ ok: true, url: stored.url, bytes: stored.bytes, storage: bucket.source })
     }
 
     // Llega como data URL desde el selector de archivos del navegador.

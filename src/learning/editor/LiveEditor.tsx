@@ -1,0 +1,364 @@
+/**
+ * Learning Builder — el editor en línea es el recurso ya producido.
+ *
+ * Lo que se ve aquí no es una lista de cajas ni un formulario: es la página
+ * que recibe el estudiante, pintada por el mismo motor que la publica, con una
+ * capa encima para trabajarla. Se escribe sobre los títulos y los párrafos, y
+ * al tocar un componente aparece su barra: editar, subir, bajar, duplicar,
+ * eliminar y añadir debajo.
+ *
+ * Cada cambio vuelve a pintar el recurso. Para que no parpadee hay dos marcos:
+ * el nuevo se carga escondido, vuelve a la pantalla y a la altura en las que
+ * se estaba, y solo entonces se cambia por el anterior. Mientras se escribe
+ * dentro del recurso no se repinta: el texto ya está en pantalla.
+ */
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import type { LbContent, LbIssue } from '../lib/blocks'
+import type { LbDirectives } from '../lib/directives'
+import { renderLecturaHtml } from '../lib/render-lectura'
+import { renderOvaHtml, type LbRenderMeta } from '../lib/render-ova'
+
+export type LiveMessage =
+  | { type: 'select'; anchor: string | null }
+  | { type: 'edit'; anchor: string }
+  | { type: 'move'; anchor: string; delta: number }
+  | { type: 'duplicate'; anchor: string }
+  | { type: 'remove'; anchor: string }
+  | { type: 'add'; anchor: string }
+  | { type: 'text'; anchor: string; field: string; value: string }
+
+export type LiveHandle = { go: (anchor: string) => void }
+
+/** El hueco de una imagen que todavía no se ha puesto: en el recurso publicado no sale; aquí sí, para poder ponerla. */
+function placeholder(brief: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="520" viewBox="0 0 1200 520"><rect width="1200" height="520" fill="#fff7ed"/><rect x="14" y="14" width="1172" height="492" rx="18" fill="none" stroke="#f59e0b" stroke-width="3" stroke-dasharray="14 12"/><g fill="none" stroke="#d97706" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" transform="translate(540 150)"><rect x="0" y="0" width="120" height="96" rx="12"/><circle cx="36" cy="34" r="10"/><path d="M8 84l34-34 22 22 18-18 30 30"/></g><text x="600" y="320" text-anchor="middle" font-family="system-ui,sans-serif" font-size="34" font-weight="700" fill="#b45309">Imagen por poner</text><text x="600" y="366" text-anchor="middle" font-family="system-ui,sans-serif" font-size="22" fill="#92400e">Tócala para subirla o describirla</text></svg>`
+  void brief
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+}
+
+/** El contenido tal como lo pinta el editor: con los huecos de imagen a la vista. */
+function withPlaceholders(content: LbContent): LbContent {
+  return {
+    ...content,
+    lessons: content.lessons.map((lesson) => ({
+      ...lesson,
+      blocks: lesson.blocks.map((block) =>
+        (block.type === 'image' || block.type === 'hotspots') && !block.media?.url
+          ? { ...block, media: { url: placeholder(block.brief || ''), alt: block.brief || 'Imagen por poner' }, caption: block.caption || (block.brief ? `Imagen por poner: ${block.brief}` : 'Imagen por poner') }
+          : block
+      ),
+    })),
+  }
+}
+
+const LIVE_CSS = String.raw`
+html{scroll-behavior:auto !important}
+[data-lb-anchor^="block:"]{position:relative}
+[data-lb-anchor^="block:"]:hover{outline:2px dashed color-mix(in srgb,var(--lb-accent) 55%,transparent);outline-offset:4px;cursor:pointer}
+.lbe-sel,.lbe-sel:hover{outline:2px solid var(--lb-accent) !important;outline-offset:4px}
+[data-lbe-field]{cursor:text;border-radius:4px;transition:box-shadow .15s}
+[data-lbe-field]:hover{box-shadow:0 0 0 2px color-mix(in srgb,var(--lb-accent) 30%,transparent)}
+[data-lbe-field]:focus{outline:none;box-shadow:0 0 0 2px var(--lb-accent)}
+.lbe-bad{outline:2px solid #e11d48 !important;outline-offset:4px}
+.lbe-bad::before{content:attr(data-lbe-issue);position:absolute;z-index:3;left:8px;top:8px;max-width:calc(100% - 16px);background:#e11d48;color:#fff;font:700 12px/1.35 system-ui,sans-serif;padding:5px 9px;border-radius:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lbe-bar{position:fixed;z-index:2147483000;display:none;gap:2px;padding:4px;background:#0f172a;border-radius:10px;box-shadow:0 8px 24px -8px rgba(15,23,42,.5);font:600 12px/1 system-ui,sans-serif}
+.lbe-bar.is-on{display:flex}
+.lbe-bar button{border:0;background:none;color:#e2e8f0;padding:7px 9px;border-radius:7px;cursor:pointer;font:inherit;white-space:nowrap}
+.lbe-bar button:hover{background:#334155;color:#fff}
+.lbe-bar button.lbe-main{background:var(--lb-accent);color:#fff}
+.lbe-bar button.lbe-del:hover{background:#be123c}
+.lbe-bar i{width:1px;background:#334155;margin:4px 3px}
+.lbe-add{padding:18px 0 6px;text-align:center}
+.lbe-add button{border:2px dashed color-mix(in srgb,var(--lb-accent) 45%,#cbd5e1);background:#fff;color:var(--lb-accent-dark);border-radius:12px;padding:12px 22px;font:700 14px/1 system-ui,sans-serif;cursor:pointer;width:100%;max-width:820px}
+.lbe-add button:hover{background:var(--lb-tint)}
+`
+
+/**
+ * La capa de edición dentro del recurso. Habla con el builder por mensajes y
+ * no guarda nada: lo que cambia se lo dice a quien tiene el contenido.
+ */
+const LIVE_BRIDGE = String.raw`
+(function(){
+  var S = window.__lbe || {};
+  var SLIDES = !!document.querySelector('.sl-screen');
+  var sel = null, selAnchor = '';
+  function post(message){ message.lbe = 1; window.parent.postMessage(message, '*'); }
+  function find(anchor){ return anchor ? document.querySelector('[data-lb-anchor="' + anchor + '"]') : null; }
+  function kindOf(anchor){ return anchor === 'cover' ? 'cover' : anchor.indexOf('lesson:') === 0 ? 'lesson' : 'block'; }
+
+  // ── La barra del componente elegido ──
+  var bar = document.createElement('div');
+  bar.className = 'lbe-bar';
+  document.body.appendChild(bar);
+  function button(label, title, cls, run){
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = label; b.title = title; if (cls) b.className = cls;
+    b.addEventListener('click', function(event){ event.stopPropagation(); run(); });
+    bar.appendChild(b);
+  }
+  function rule(){ bar.appendChild(document.createElement('i')); }
+  function paint(){
+    bar.innerHTML = '';
+    if (!sel) { bar.classList.remove('is-on'); return; }
+    var anchor = selAnchor, kind = kindOf(anchor);
+    button(kind === 'cover' ? 'Editar la portada' : kind === 'lesson' ? 'Editar el encabezado' : 'Editar', 'Abrir sus opciones', 'lbe-main', function(){ post({ type: 'edit', anchor: anchor }); });
+    if (kind === 'block') {
+      rule();
+      button('↑', 'Subir', '', function(){ post({ type: 'move', anchor: anchor, delta: -1 }); });
+      button('↓', 'Bajar', '', function(){ post({ type: 'move', anchor: anchor, delta: 1 }); });
+      button('Duplicar', 'Duplicar este componente', '', function(){ post({ type: 'duplicate', anchor: anchor }); });
+      button('Eliminar', 'Eliminar este componente', 'lbe-del', function(){ post({ type: 'remove', anchor: anchor }); });
+      rule();
+      button('+ Añadir debajo', 'Añadir un componente debajo de este', '', function(){ post({ type: 'add', anchor: anchor }); });
+    }
+    bar.classList.add('is-on');
+    place();
+  }
+  function place(){
+    if (!sel) return;
+    var rect = sel.getBoundingClientRect();
+    if (!rect.width || rect.bottom < 0 || rect.top > window.innerHeight) { bar.style.visibility = 'hidden'; return; }
+    bar.style.visibility = 'visible';
+    var top = rect.top - bar.offsetHeight - 10;
+    if (top < 8) top = Math.min(Math.max(8, rect.top + 8), window.innerHeight - bar.offsetHeight - 8);
+    var left = Math.min(Math.max(8, rect.left), window.innerWidth - bar.offsetWidth - 8);
+    bar.style.top = top + 'px'; bar.style.left = left + 'px';
+  }
+  function choose(el, anchor, quiet){
+    if (sel) sel.classList.remove('lbe-sel');
+    sel = el || null; selAnchor = el ? anchor : '';
+    if (sel) sel.classList.add('lbe-sel');
+    paint();
+    if (!quiet) post({ type: 'select', anchor: sel ? anchor : null });
+  }
+
+  document.addEventListener('click', function(event){
+    var target = event.target;
+    if (!target.closest) return;
+    if (target.closest('.lbe-bar')) return;
+    var plus = target.closest('.lbe-add button');
+    if (plus) { post({ type: 'add', anchor: plus.getAttribute('data-anchor') }); return; }
+    if (target.closest('a[href]')) event.preventDefault();
+    var el = target.closest('[data-lb-anchor]');
+    if (!el) { choose(null); return; }
+    var anchor = el.getAttribute('data-lb-anchor');
+    if (kindOf(anchor) === 'lesson' && !target.closest('h1,h2,.lb-lesson__hero,.lc-sec__head,.lc-sec__k')) { choose(null); return; }
+    choose(el, anchor);
+    setTimeout(report, 80);
+  }, true);
+  document.addEventListener('dblclick', function(event){
+    var el = event.target.closest && event.target.closest('[data-lb-anchor]');
+    if (el && !event.target.closest('[data-lbe-field]')) post({ type: 'edit', anchor: el.getAttribute('data-lb-anchor') });
+  });
+  window.addEventListener('scroll', place, true);
+  window.addEventListener('resize', place);
+
+  // ── Escribir sobre el recurso ──
+  function md(node){
+    var out = '';
+    Array.prototype.forEach.call(node.childNodes, function(child){
+      if (child.nodeType === 3) { out += child.nodeValue; return; }
+      if (child.nodeType !== 1 || child.getAttribute('aria-hidden') === 'true') return;
+      var tag = child.tagName, inner = md(child);
+      if (tag === 'BR') out += '\n';
+      else if (tag === 'STRONG' || tag === 'B') out += inner.trim() ? '**' + inner + '**' : inner;
+      else if (tag === 'EM' || tag === 'I') out += inner.trim() ? '*' + inner + '*' : inner;
+      else if (tag === 'P' || tag === 'DIV') out += (out && !/\n\n$/.test(out) ? '\n\n' : '') + inner + '\n\n';
+      else out += inner;
+    });
+    return out;
+  }
+  function editable(el, anchor, field, multi){
+    if (!el || el.hasAttribute('data-lbe-field')) return;
+    el.setAttribute('data-lbe-field', field);
+    el.setAttribute('contenteditable', 'true');
+    el.setAttribute('spellcheck', 'true');
+    var timer = 0;
+    function send(){
+      var value = md(el).replace(/ /g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+      if (!multi) value = value.replace(/\s*\n+\s*/g, ' ');
+      post({ type: 'text', anchor: anchor, field: field, value: value });
+    }
+    el.addEventListener('input', function(){ clearTimeout(timer); timer = setTimeout(send, 250); });
+    el.addEventListener('focus', function(){ post({ type: 'typing', on: true }); });
+    el.addEventListener('blur', function(){ clearTimeout(timer); send(); post({ type: 'typing', on: false }); });
+    el.addEventListener('keydown', function(event){
+      event.stopPropagation();
+      if (event.key === 'Escape') { el.blur(); return; }
+      if (event.key === 'Enter' && !multi) { event.preventDefault(); el.blur(); }
+    });
+    el.addEventListener('paste', function(event){
+      event.preventDefault();
+      var text = (event.clipboardData || window.clipboardData).getData('text/plain');
+      document.execCommand('insertText', false, multi ? text : text.replace(/\s*\n+\s*/g, ' '));
+    });
+  }
+  function owner(el){ var at = el.closest('[data-lb-anchor]'); return at ? at.getAttribute('data-lb-anchor') : ''; }
+  if (!SLIDES) {
+    [
+      ['.lb-cover h1, .lc-head h1', 'title', false],
+      ['.lb-cover__sub, .lc-sub', 'subtitle', false],
+      ['.lb-cover__kicker, .lc-kicker', 'kicker', false],
+      ['.lb-cover__summary, .lc-summary', 'summary', true],
+      ['.lb-lesson__hero h1, .lc-sec__t', 'title', false],
+      ['.lb-lesson__lead, .lc-lead', 'text', false]
+    ].forEach(function(row){
+      Array.prototype.forEach.call(document.querySelectorAll(row[0]), function(el){ var anchor = owner(el); if (anchor) editable(el, anchor, row[1], row[2]); });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-lb-anchor^="block:"]'), function(block){
+      var anchor = block.getAttribute('data-lb-anchor');
+      if (block.classList.contains('lb-block--heading')) editable(block.querySelector('.lb-shead h2, .lb-h2, .lb-h3'), anchor, 'text', false);
+      else if (block.classList.contains('lb-block--paragraph')) editable(block.querySelector('.lb-prose'), anchor, 'text', true);
+    });
+    // Un botón al final de cada sección, para seguir construyendo sin salir del recurso.
+    Array.prototype.forEach.call(document.querySelectorAll('.lb-lesson, .lc-sec'), function(section){
+      var holder = document.createElement('div');
+      holder.className = 'lbe-add';
+      holder.innerHTML = '<button type="button">+ Añadir componente</button>';
+      holder.firstChild.setAttribute('data-anchor', section.getAttribute('data-lb-anchor'));
+      var next = section.querySelector('.lb-next');
+      if (next) { holder.style.maxWidth = '820px'; holder.style.margin = '0 auto'; holder.style.padding = '18px 40px 6px'; section.insertBefore(holder, next); }
+      else section.appendChild(holder);
+    });
+  }
+
+  // ── Lo que las directivas reclaman, señalado sobre el componente ──
+  Object.keys(S.issues || {}).forEach(function(id){
+    var el = find('block:' + id);
+    if (el) { el.classList.add('lbe-bad'); el.setAttribute('data-lbe-issue', S.issues[id]); }
+  });
+
+  // ── Dónde se está, para volver ahí tras cada cambio ──
+  var waiting = false;
+  function report(){ waiting = false; post({ type: 'where', screen: window.__lbAt ? window.__lbAt() : 0, scroll: window.scrollY }); }
+  window.addEventListener('scroll', function(){ if (!waiting) { waiting = true; setTimeout(report, 150); } }, { passive: true });
+
+  function screenOf(el){
+    var holder = el.closest('[data-screen]');
+    if (holder) return parseInt(holder.getAttribute('data-screen'), 10) || 0;
+    var slide = el.closest('.sl-screen');
+    return slide ? Array.prototype.indexOf.call(document.querySelectorAll('.sl-screen'), slide) : -1;
+  }
+  function go(anchor){
+    var el = find(anchor);
+    if (!el) return;
+    var rect = el.getBoundingClientRect();
+    if (!rect.width && window.__lbShow) { var n = screenOf(el); if (n >= 0) window.__lbShow(n); }
+    el.scrollIntoView({ block: kindOf(anchor) === 'block' ? 'center' : 'start' });
+    choose(el, anchor, true);
+    report();
+  }
+  window.addEventListener('message', function(event){
+    var data = event.data;
+    if (!data || !data.lbe) return;
+    if (data.type === 'go') go(data.anchor);
+  });
+
+  function restore(){
+    if (S.screen && window.__lbShow) window.__lbShow(S.screen);
+    window.scrollTo(0, S.scroll || 0);
+    var el = find(S.sel);
+    if (el && el.getBoundingClientRect().width) choose(el, S.sel, true);
+  }
+  restore();
+  window.addEventListener('load', function(){ if (S.scroll) window.scrollTo(0, S.scroll); place(); });
+  post({ type: 'ready' });
+})();
+`
+
+function renderLive(kind: string, meta: LbRenderMeta, content: LbContent, directives: LbDirectives): string {
+  const options = { meta, content: withPlaceholders(content), directives, mode: 'preview' as const }
+  return kind === 'LECTURA' ? renderLecturaHtml(options) : renderOvaHtml(options)
+}
+
+export const LiveEditor = forwardRef<LiveHandle, {
+  kind: string
+  meta: LbRenderMeta
+  content: LbContent
+  directives: LbDirectives
+  issues: LbIssue[]
+  onMessage: (message: LiveMessage) => void
+}>(function LiveEditor({ kind, meta, content, directives, issues, onMessage }, handle) {
+  const frames = [useRef<HTMLIFrameElement>(null), useRef<HTMLIFrameElement>(null)]
+  const [docs, setDocs] = useState<[string, string]>(['', ''])
+  const [active, setActive] = useState(0)
+  const [typing, setTyping] = useState(false)
+  const activeRef = useRef(0)
+  const pending = useRef<number | null>(null)
+  const shown = useRef('')
+  const where = useRef({ screen: 0, scroll: 0, sel: '' })
+  const send = useRef(onMessage)
+  send.current = onMessage
+
+  const issueMap = useMemo(() => {
+    const map: Record<string, string> = {}
+    for (const issue of issues) if (issue.level === 'error' && issue.blockId && !map[issue.blockId]) map[issue.blockId] = issue.message
+    return map
+  }, [issues])
+
+  const html = useMemo(() => {
+    try { return renderLive(kind, meta, content, directives) } catch { return '' }
+  }, [kind, meta, content, directives])
+  // Lo que identifica una pintura: el recurso y lo que se le señala encima.
+  const signature = useMemo(() => html + JSON.stringify(issueMap), [html, issueMap])
+
+  useEffect(() => {
+    if (!html || typing || signature === shown.current) return
+    const timer = window.setTimeout(() => {
+      const state = JSON.stringify({ ...where.current, issues: issueMap }).replace(/</g, '\\u003c')
+      const layer = `<style>${LIVE_CSS}</style><script>window.__lbe=${state}</script><script>${LIVE_BRIDGE}</script>`
+      const doc = html.includes('</body>') ? html.replace('</body>', `${layer}</body>`) : html + layer
+      const target = shown.current ? 1 - activeRef.current : activeRef.current
+      pending.current = target
+      shown.current = signature
+      setDocs((prev) => (target === 0 ? [doc, prev[1]] : [prev[0], doc]))
+    }, shown.current ? 220 : 0)
+    return () => window.clearTimeout(timer)
+  }, [html, signature, typing, issueMap])
+
+  useEffect(() => {
+    const listen = (event: MessageEvent) => {
+      const data = event.data
+      if (!data || !data.lbe) return
+      const from = frames.findIndex((frame) => frame.current?.contentWindow === event.source)
+      if (from < 0) return
+      if (data.type === 'ready') {
+        if (pending.current === from) { pending.current = null; activeRef.current = from; setActive(from) }
+        return
+      }
+      if (from !== activeRef.current) return
+      if (data.type === 'where') { where.current = { ...where.current, screen: Number(data.screen) || 0, scroll: Number(data.scroll) || 0 }; return }
+      if (data.type === 'typing') { setTyping(!!data.on); return }
+      if (data.type === 'select') where.current = { ...where.current, sel: data.anchor || '' }
+      send.current(data as LiveMessage)
+    }
+    window.addEventListener('message', listen)
+    return () => window.removeEventListener('message', listen)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useImperativeHandle(handle, () => ({
+    go: (anchor: string) => {
+      where.current = { ...where.current, sel: anchor }
+      frames[activeRef.current].current?.contentWindow?.postMessage({ lbe: 1, type: 'go', anchor }, '*')
+    },
+  }))
+
+  return (
+    <div className="relative h-full min-h-[420px] w-full overflow-hidden bg-white">
+      {[0, 1].map((index) => (
+        <iframe
+          key={index}
+          ref={frames[index]}
+          title={index === active ? 'El recurso, tal como se publica' : 'Preparando el cambio'}
+          aria-hidden={index !== active}
+          tabIndex={index === active ? 0 : -1}
+          srcDoc={docs[index]}
+          sandbox="allow-scripts allow-same-origin allow-popups allow-presentation"
+          className="absolute inset-0 h-full w-full border-0"
+          style={index === active ? { zIndex: 2 } : { zIndex: 1, visibility: 'hidden', pointerEvents: 'none' }}
+        />
+      ))}
+    </div>
+  )
+})
