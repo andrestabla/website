@@ -24,6 +24,7 @@ import {
 import { useDialogs } from '../../cotizador/ui/dialogs'
 import { aiJobKey, forgetAiJob, learningApi, timeAgo, type StagesPayload } from '../lib/api'
 import { docIsEmpty, type LbDocNode } from '../lib/doc'
+import { aiFixInstruction, takeAiFix, type AiFixItem } from '../lib/ai-fix'
 import type { LbDocStage, LbStageSpec } from '../lib/stages'
 import { textareaCls } from './ui'
 import { Segmented } from '../ui'
@@ -99,7 +100,9 @@ type Proposal = { html: string; notes: string; sources: Array<{ title: string; u
 /** Lo que el builder necesita del editor para preguntar antes de salir. */
 export type WriterGuard = { pending: () => boolean; save: () => Promise<void>; discard: () => void }
 
-export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved, guard, layout, onLayout }: {
+export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved, guard, layout, onLayout, onCommentsChanged }: {
+  /** Se dieron por atendidos comentarios: el panel debe volver a leerlos. */
+  onCommentsChanged?: () => void | Promise<void>
   /** Solo en el guion de un OVA: su diseño, que decide la forma del guion. */
   layout?: 'rise' | 'slides'
   onLayout?: (layout: 'rise' | 'slides') => void
@@ -131,6 +134,8 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
    */
   const before = useRef<LbDocNode | null>(null)
   const [reviewing, setReviewing] = useState<null | { hadContent: boolean }>(null)
+  /** Los comentarios que esta propuesta atiende, cuando se pidió desde ellos. */
+  const [fixing, setFixing] = useState<AiFixItem[]>([])
   const timer = useRef<number | null>(null)
   const ready = useRef(false)
   /** El borrador del que se partió; si otra persona guarda después, el servidor lo dice. */
@@ -285,13 +290,14 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
     } catch (e: any) { setError(e.message) } finally { setBusy('') }
   }
 
-  const ask = async (mode: 'draft' | 'revise') => {
+  const ask = async (mode: 'draft' | 'revise', fix?: AiFixItem[]) => {
     if (!editor || before.current) return
-    if (mode === 'revise' && !instruction.trim()) return
-    setBusy('ai'); setError(''); setProposal(null); setAiWait('')
+    const asked = fix ? aiFixInstruction(fix) : instruction.trim()
+    if (mode === 'revise' && !asked) return
+    setBusy('ai'); setError(''); setProposal(null); setAiWait(''); setFixing(fix || [])
     try {
       const doc = editor.getJSON() as LbDocNode
-      const answer = await learningApi.stages.write(resourceId, stage, { mode, instruction: instruction.trim(), web, doc: docIsEmpty(doc) ? null : doc, layout }, setAiWait)
+      const answer = await learningApi.stages.write(resourceId, stage, { mode, instruction: asked, web: fix ? false : web, doc: docIsEmpty(doc) ? null : doc, layout }, setAiWait)
       if (!answer.html.trim()) { setError(answer.notes || 'El asistente no devolvió un documento. Precisa la indicación y reintenta.'); return }
       setProposal(answer)
     } catch (e: any) { setError(e.message) } finally { setBusy(''); setAiWait('') }
@@ -315,6 +321,17 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
     editor.commands.focus('start')
   }, [editor, loading, proposal])
 
+  // Se llegó desde los comentarios: en cuanto el documento carga, se le pide el cambio al asistente.
+  const askRef = useRef(ask)
+  askRef.current = ask
+  useEffect(() => {
+    if (!editor || loading || !canAi) return
+    const fix = takeAiFix(resourceId, stage)
+    if (!fix) return
+    if (docIsEmpty(editor.getJSON() as LbDocNode)) { setError('No hay documento sobre el que aplicar los comentarios.'); return }
+    void askRef.current('revise', fix)
+  }, [editor, loading, canAi, resourceId, stage])
+
   const closeReview = () => {
     before.current = null
     setReviewing(null)
@@ -327,8 +344,19 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
     if (!editor || !before.current) return
     const kept = before.current
     const edited = editor.getJSON() as LbDocNode
+    const attended = fixing
     closeReview()
     setInstruction('')
+    // Se dejó la propuesta que los atendía: esos hilos quedan atendidos.
+    if (attended.length) {
+      setFixing([])
+      void Promise.allSettled(attended.map((item) => learningApi.comments.resolve(resourceId, item.id, true)))
+        .then((results) => {
+          const failed = results.filter((result) => result.status === 'rejected').length
+          if (failed) setError(`${failed} comentario(s) no se pudieron dar por atendidos: márcalos en «Versiones y comentarios».`)
+          return onCommentsChanged?.()
+        })
+    }
     const next = how === 'append' ? { type: 'doc', content: [...(kept.content || []), ...(edited.content || [])] } : edited
     // Ya es el documento: se guarda en el borrador como cualquier cambio.
     editor.commands.setContent(next as any)
@@ -339,6 +367,7 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
     if (!editor || !before.current) { setProposal(null); forgetAiJob(aiJobKey.write(resourceId, stage)); return }
     const kept = before.current
     closeReview()
+    setFixing([])
     editor.commands.setContent(kept as any, { emitUpdate: false })
   }
 
@@ -377,13 +406,14 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
           <div role="region" aria-label="Propuesta del asistente" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-emerald-200 bg-emerald-50 px-3 py-2.5">
             <Sparkles size={15} className="shrink-0 text-emerald-700" />
             <div className="min-w-0 flex-1 text-lb-sm leading-snug text-emerald-900">
-              <b>Propuesta del asistente.</b>{' '}
+              <b>Propuesta del asistente{fixing.length ? ` para ${fixing.length === 1 ? 'el comentario' : `los ${fixing.length} comentarios`}` : ''}.</b>{' '}
               Léela y edítala aquí mismo. No entra al borrador hasta que la dejes{reviewing.hadContent ? '; lo que tenías escrito se conserva hasta entonces' : ''}.
+              {fixing.length > 0 && ` Al dejarla, ${fixing.length === 1 ? 'el comentario queda atendido' : 'los comentarios quedan atendidos'}; guarda después una versión nueva para que quien revisó la vea.`}
             </div>
             <Button variant="success" icon={Check} onClick={() => apply('replace')}>
               {reviewing.hadContent ? 'Reemplazar lo que había' : 'Dejar en el documento'}
             </Button>
-            {reviewing.hadContent && <Button onClick={() => apply('append')}>Añadir al final de lo que había</Button>}
+            {reviewing.hadContent && !fixing.length && <Button onClick={() => apply('append')}>Añadir al final de lo que había</Button>}
             <Button icon={X} onClick={discard}>Descartar</Button>
           </div>
         )}
@@ -464,7 +494,7 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
                 <Button variant="success" icon={Check} onClick={() => apply('replace')}>
                   {reviewing?.hadContent ? 'Reemplazar lo que había' : 'Dejar en el documento'}
                 </Button>
-                {reviewing?.hadContent && <Button onClick={() => apply('append')}>Añadir al final</Button>}
+                {reviewing?.hadContent && !fixing.length && <Button onClick={() => apply('append')}>Añadir al final</Button>}
                 <IconButton icon={X} label="Descartar la propuesta" onClick={discard} />
               </div>
               <p className="text-lb-2xs text-slate-500">Mientras no decidas, la propuesta no se guarda en el borrador. Si la descartas, vuelve lo que tenías.</p>
@@ -497,6 +527,11 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
                   Pedir el cambio
                 </Button>
               </div>
+              {busy === 'ai' && fixing.length > 0 && (
+                <p className="rounded-lg bg-lb-accent-50 px-2.5 py-2 text-lb-xs leading-snug text-lb-accent-900" aria-live="polite">
+                  Atendiendo {fixing.length === 1 ? 'un comentario' : `${fixing.length} comentarios`} de la revisión. La propuesta aparecerá en el documento.
+                </p>
+              )}
               {busy === 'ai' && (
                 <p className="text-lb-xs text-slate-500" aria-live="polite">
                   {aiWait === 'QUEUED' ? 'En la cola del asistente…'

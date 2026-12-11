@@ -290,7 +290,7 @@ async function api(req: VercelRequest, res: VercelResponse) {
 
     const mode = body.mode === 'revise' ? 'revise' : 'draft'
     const web = body.web === true
-    const instruction = typeof body.instruction === 'string' ? body.instruction.trim().slice(0, 3000) : ''
+    const instruction = typeof body.instruction === 'string' ? body.instruction.trim().slice(0, 16_000) : ''
     if (mode === 'revise' && !instruction) return res.status(400).json({ ok: false, error: 'Dime qué quieres cambiar' })
 
     const [planning, sources] = await Promise.all([

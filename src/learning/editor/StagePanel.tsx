@@ -10,15 +10,16 @@
  * —la misma que recibe el cliente—; aquí el equipo los lee, responde y los da
  * por atendidos, y puede dejar además un comentario general.
  */
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   CheckCircle2, Copy, CornerDownRight, Crosshair, Download, ExternalLink, FileText, Globe, Loader2,
-  GitCompare, MessageSquare, PenLine, Presentation, RefreshCw, RotateCcw, Trash2, Upload, UserRound,
+  GitCompare, MapPin, MessageSquare, PenLine, Sparkles, Presentation, RefreshCw, RotateCcw, Trash2, Upload, UserRound,
 } from 'lucide-react'
 import { useDialogs } from '../../cotizador/ui/dialogs'
 import { AssigneeControl, MentionField, VerdictBadge, type TeamMember } from '../CommentBits'
 import { learningApi, timeAgo, toBase64, type CommentRow, type StagesPayload } from '../lib/api'
-import { describeTarget } from '../lib/review'
+import { commentPlace, queueAiFix, type AiFixItem } from '../lib/ai-fix'
+import type { LbReviewTarget } from '../lib/review'
 import { useFillHeight } from '../lib/useFillHeight'
 import { can, canEditStage, stagesOf, LB_ROLE_LABEL, LB_STAGE_WRITERS, type LbRole } from '../lib/roles'
 import {
@@ -40,11 +41,13 @@ type Props = {
   archived: boolean
   /** Abre el editor en línea de esta etapa (solo para quien la escribe). */
   onWrite?: () => void
+  /** Quien mira puede pedirle al asistente que atienda los comentarios. */
+  canAi?: boolean
   /** El equipo del workspace, para mencionar y asignar. */
   team?: TeamMember[]
 }
 
-export function StagePanel({ resourceId, spec, state, role, comments, onStages, reloadComments, archived, onWrite, team = [] }: Props) {
+export function StagePanel({ resourceId, spec, state, role, comments, onStages, reloadComments, archived, onWrite, canAi = false, team = [] }: Props) {
   const stage = spec.doc as LbDocStage
   const { confirm, prompt, dialogs } = useDialogs()
   const fileRef = useRef<HTMLInputElement>(null)
@@ -99,6 +102,78 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
     ? threads.filter((row) => row.status === 'OPEN' && typeof row.version === 'number' && row.version < doc.version)
     : []
   const hasPrevious = !!doc && docs.some((row) => row.version < doc.version)
+
+  // ── Dónde se hizo cada comentario ──
+  // Cada hilo abierto que señala algo lleva un número; el mismo número se
+  // pinta sobre el bloque del documento, y pulsar el lugar lleva hasta él.
+  const frame = useRef<HTMLIFrameElement>(null)
+  const numbered = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const row of [...carried, ...shown]) if (row.target && row.status === 'OPEN' && !map.has(row.id)) map.set(row.id, map.size + 1)
+    return map
+  }, [carried, shown])
+
+  const locate = useCallback((target: LbReviewTarget | null | undefined): HTMLElement | null => {
+    const page = frame.current?.contentDocument
+    if (!page || !target) return null
+    const flat = (value: string) => value.replace(/\s+/g, ' ').trim()
+    const want = flat(target.text || '').slice(0, 48)
+    let found: HTMLElement | null = null
+    try { found = page.querySelector<HTMLElement>(target.selector) } catch { /* el selector venía de otra página */ }
+    // Si el documento cambió de forma, el texto señalado sigue diciendo cuál era.
+    if (want && (!found || !flat(found.textContent || '').includes(want))) {
+      found = [...page.querySelectorAll<HTMLElement>('p,li,h1,h2,h3,h4,h5,td,th,blockquote,figcaption')]
+        .find((node) => flat(node.textContent || '').startsWith(want)) || found
+    }
+    return found
+  }, [])
+
+  const paint = useCallback(() => {
+    const page = frame.current?.contentDocument
+    if (!page?.body) return
+    if (!page.getElementById('lb-cmark-css')) {
+      const style = page.createElement('style')
+      style.id = 'lb-cmark-css'
+      style.textContent = '[data-lb-c]{position:relative;outline:2px solid rgba(245,158,11,.55);outline-offset:5px;border-radius:3px;scroll-margin:96px}'
+        + '[data-lb-c]::before{content:attr(data-lb-c);position:absolute;left:-34px;top:-2px;min-width:22px;height:22px;padding:0 5px;box-sizing:border-box;border-radius:11px;background:#f59e0b;color:#fff;font:800 11px/22px system-ui,sans-serif;text-align:center}'
+        + '[data-lb-c].lb-c-on{outline-color:#4f46e5;outline-width:3px;background:rgba(79,70,229,.08)}'
+      page.head.appendChild(style)
+    }
+    page.querySelectorAll('[data-lb-c]').forEach((node) => node.removeAttribute('data-lb-c'))
+    for (const row of [...carried, ...shown]) {
+      const n = numbered.get(row.id)
+      const node = n ? locate(row.target) : null
+      if (!node) continue
+      const had = node.getAttribute('data-lb-c')
+      node.setAttribute('data-lb-c', had ? `${had}·${n}` : String(n))
+    }
+  }, [carried, shown, numbered, locate])
+  useEffect(() => { paint() }, [paint])
+
+  const goTo = (row: CommentRow) => {
+    const node = locate(row.target)
+    if (!node) { setError('Ese punto ya no está en esta versión del documento.'); return }
+    node.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    node.classList.add('lb-c-on')
+    window.setTimeout(() => node.classList.remove('lb-c-on'), 2200)
+  }
+
+  // ── Atender con el asistente ──
+  const mayFix = !!onWrite && canAi && !!doc && !!live && doc.version === live.version
+  const fixable = [...carried, ...shown].filter((row) => row.status === 'OPEN')
+  const fixWithAi = (rows: CommentRow[]) => {
+    if (!onWrite || !rows.length) return
+    const items: AiFixItem[] = rows.map((row) => {
+      const place = commentPlace(row.target)
+      const where = place.scope === 'documento' ? 'Comentario general, sobre todo el documento'
+        : place.scope === 'unidad' ? `Sobre la unidad «${place.unit}», entera`
+        : `${place.label}${place.unit ? ` de la unidad «${place.unit}»` : ''}`
+      const thread = [row.body, ...(repliesOf.get(row.id) || []).map((child) => `(respuesta de ${child.authorName || 'alguien'}) ${child.body}`)].join(' · ')
+      return { id: row.id, where, quote: place.scope === 'bloque' ? row.target?.text || '' : '', body: thread }
+    })
+    queueAiFix(resourceId, stage, items)
+    onWrite()
+  }
 
   const upload = async (file: File) => {
     setError('')
@@ -303,8 +378,30 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
                           V{root.version}
                         </button>
                       )}
-                      <span className="font-semibold text-slate-700">{root.target ? describeTarget(root.target) : 'Comentario general'}</span>
-                      {root.target?.section && <span> · {root.target.section}</span>}
+                      {(() => {
+                        const place = commentPlace(root.target)
+                        const n = numbered.get(root.id)
+                        const where = (
+                          <>
+                            {n && <span className="mr-1.5 inline-grid h-[18px] min-w-[18px] place-items-center rounded-full bg-amber-500 px-1 text-lb-2xs font-black text-white">{n}</span>}
+                            <span className="font-bold text-slate-700">{place.label}</span>
+                            {place.unit && <span> · {place.scope === 'unidad' ? '' : 'en '}«{place.unit}»</span>}
+                            {place.scope === 'bloque' && root.target?.slide && <span> · {root.target.slide}</span>}
+                          </>
+                        )
+                        return (
+                          <>
+                            {root.target ? (
+                              <button onClick={() => goTo(root)} title="Ver este punto en el documento" className="inline-flex max-w-full flex-wrap items-center rounded text-left hover:text-lb-accent-700">
+                                <MapPin size={11} className="mr-1 shrink-0" />{where}
+                              </button>
+                            ) : where}
+                            {place.scope === 'bloque' && root.target?.text && (
+                              <span className="mt-1 block border-l-2 border-amber-300 pl-2 italic text-slate-500">«{root.target.text.length > 110 ? `${root.target.text.slice(0, 110)}…` : root.target.text}»</span>
+                            )}
+                          </>
+                        )
+                      })()}
                       <span className="mt-1 block"><AssigneeControl root={root} team={team} canAssign={mayResolve} busy={busy === root.id} onAssign={(id) => void assign(root, id)} /></span>
                     </span>
                     {mayResolve || root.canEdit ? (
@@ -328,6 +425,15 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
                       <div className="min-w-0 flex-1">{renderComment(child)}</div>
                     </div>
                   ))}
+                  {mayFix && root.status === 'OPEN' && (
+                    <button
+                      onClick={() => fixWithAi([root])}
+                      title="El asistente propone el cambio en el editor; tú decides si se queda"
+                      className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-lb-accent-200 bg-lb-accent-50 px-2.5 py-1 text-lb-xs font-bold text-lb-accent-700 hover:bg-lb-accent-100"
+                    >
+                      <Sparkles size={12} /> Atender con el asistente
+                    </button>
+                  )}
                   {mayComment && (
                     <div className="mt-2 flex gap-1.5">
                       <MentionField
@@ -482,6 +588,8 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <iframe
+          ref={frame}
+          onLoad={paint}
           key={`${stage}-${doc.version}-${showDiff ? 'cambios' : 'doc'}`}
           src={learningApi.stages.previewUrl(resourceId, stage, doc.version, showDiff && hasPrevious)}
           title={`${spec.label} · V${doc.version}`}
@@ -502,6 +610,17 @@ export function StagePanel({ resourceId, spec, state, role, comments, onStages, 
               </button>
             </div>
 
+            {mayFix && fixable.length > 0 && (
+              <div className="flex items-center gap-2 border-b border-slate-100 bg-lb-accent-50/60 px-3 py-2">
+                <span className="min-w-0 flex-1 text-lb-xs leading-snug text-slate-600">El asistente propone los ajustes en el editor y tú decides.</span>
+                <button
+                  onClick={() => fixWithAi(fixable)}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-lb-accent-600 px-2.5 py-1.5 text-lb-xs font-bold text-white hover:bg-lb-accent-500"
+                >
+                  <Sparkles size={12} /> {fixable.length === 1 ? 'Atender con el asistente' : `Atender los ${fixable.length} con el asistente`}
+                </button>
+              </div>
+            )}
             <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
               {shown.length === 0 && carried.length === 0 && verdicts.length === 0 && (
                 <div className="rounded-xl border border-dashed border-slate-300 p-5 text-center text-lb-sm leading-relaxed text-slate-500">
