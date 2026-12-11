@@ -7,6 +7,7 @@
  *     upload         sube un archivo base: se convierte a texto para la IA
  *     remove-source  quita un archivo base
  *     propose        el asistente propone la planeación completa; no guarda
+ *     suggest        el asistente propone qué recursos y actividades crear; no crea nada
  *
  * La leen todos los del workspace; la escriben quienes tienen
  * 'planning.manage' (gestor, autor, diseñador instruccional). La IA, como en el
@@ -19,6 +20,7 @@ import { lbFolders, lbPlannings, lbPlanningSources, lbWorkspaces, usersByIds } f
 import { ATTACHMENT_MAX_BYTES, extractMarkdown } from '../_lib/quote-attachments.js'
 import { folderPath, folderSpec, type LbFolderNode } from '../../src/learning/lib/folders.js'
 import { sanitizeDirectives } from '../../src/learning/lib/directives.js'
+import { LB_RESOURCE_KINDS, kindSpec } from '../../src/learning/lib/resources.js'
 import {
   LB_PLANNING_FIELDS, LB_PLANNING_FIELD_KEYS, LB_PLANNING_MAX_SOURCES, emptyPlanning, isPlanningEmpty, planningAsText, sameField,
   sanitizePlanning, type LbPlanning,
@@ -77,9 +79,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!folder) return res.status(404).json({ ok: false, error: 'Esa carpeta ya no existe' })
     const spec = folderSpec(folder.type)
 
-    const writes = op !== 'get'
+    // Sugerir qué crear no toca la planeación: la pide quien puede crear recursos.
+    const writes = op !== 'get' && op !== 'suggest'
     // La planeación es material de trabajo: la lee el equipo, no el invitado.
-    const check = await guard(req, folder.workspaceId, writes ? 'planning.manage' : 'comment.view', gate.session)
+    const check = await guard(req, folder.workspaceId, writes ? 'planning.manage' : op === 'suggest' ? 'resource.create' : 'comment.view', gate.session)
     if (!check.ok) return denied(res, check)
     if (writes && !spec.planning) {
       return res.status(400).json({ ok: false, error: `Una carpeta de tipo «${spec.label}» no lleva planeación; márcala como programa o curso` })
@@ -175,6 +178,48 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!source || source.planningId !== existing.id) return res.status(404).json({ ok: false, error: 'Archivo no encontrado' })
       await lbPlanningSources().delete({ where: { id } })
       return respond(existing)
+    }
+
+    if (op === 'suggest') {
+      const { path, inherited } = await ancestorsWithPlanning()
+      const own = existing ? sanitizePlanning(existing.data) : emptyPlanning()
+      const plans = [{ name: String(folder.name), type: String(folder.type), data: own }, ...inherited.slice().reverse()]
+        .filter((row) => !isPlanningEmpty(row.data))
+      if (!plans.length) return res.status(400).json({ ok: false, error: 'Todavía no hay planeación pedagógica de la que partir' })
+      const have = (Array.isArray(body.have) ? body.have : []).map((item: unknown) => text(item, 200)).filter(Boolean).slice(0, 60)
+      const where = path.map((node) => `${folderSpec(node.type).label} «${node.name}»`).join(' › ')
+      const kinds = LB_RESOURCE_KINDS.filter((kind) => kind !== 'IMPORT' && kind !== 'ROUTE')
+      const workspace = await lbWorkspaces().findUnique({ where: { id: folder.workspaceId } })
+
+      const prompt = `Eres diseñador instruccional de ${workspace?.name || 'la institución'}. A partir de la planeación pedagógica, propones qué recursos educativos digitales y qué actividades conviene producir en ${where}.
+
+PLANEACIÓN PEDAGÓGICA:
+${plans.map((row) => `### ${folderSpec(row.type).label.toUpperCase()} «${row.name}»\n${planningAsText(row.data)}`).join('\n\n')}
+
+TIPOS QUE SE PUEDEN CREAR (usa exactamente la clave):
+${kinds.map((kind) => `- "${kind}": ${kindSpec(kind).label}. ${kindSpec(kind).hint}`).join('\n')}
+
+YA EXISTEN O YA ESTÁN SUGERIDOS (no los repitas ni propongas equivalentes):
+${have.length ? have.map((title: string) => `- ${title}`).join('\n') : '- (nada todavía)'}
+
+REGLAS:
+- Propón entre 4 y 8 piezas que falten para alcanzar los resultados de aprendizaje con la metodología descrita.
+- Cada pieza sirve a un resultado de aprendizaje concreto: dilo en "why", en una frase, citando el resultado con pocas palabras.
+- Elige el tipo por lo que la pieza tiene que lograr, no por variedad: un procedimiento se muestra en video, un concepto denso se lee, una comprobación es un cuestionario, un producto que se entrega es una tarea.
+- El título es el que llevaría la pieza: concreto, de menos de 90 caracteres, sin la palabra del tipo delante y sin punto final.
+- No inventes temas que la planeación no trate.
+- Escribe en español de Colombia, formal y claro.
+
+Devuelve SOLO un objeto JSON, sin Markdown alrededor, con esta forma exacta:
+{ "suggestions": [ { "kind": "", "title": "", "why": "" } ] }`
+
+      const { providerUsed, data } = await generateJsonWithAI({ prompt, provider: 'claude-first', temperature: 0.4, maxTokens: 2500 })
+      const seen = new Set<string>(have.map((title: string) => title.toLowerCase()))
+      const suggestions = (Array.isArray((data as any)?.suggestions) ? (data as any).suggestions : [])
+        .map((row: any) => ({ kind: String(row?.kind || '').toUpperCase(), title: text(row?.title, 110).replace(/\.$/, ''), why: text(row?.why, 260) }))
+        .filter((row: any) => (kinds as readonly string[]).includes(row.kind) && row.title && !seen.has(row.title.toLowerCase()) && !!seen.add(row.title.toLowerCase()))
+        .slice(0, 8)
+      return res.status(200).json({ ok: true, providerUsed, suggestions })
     }
 
     if (op === 'propose') {

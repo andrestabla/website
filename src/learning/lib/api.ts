@@ -505,6 +505,9 @@ export const learningApi = {
     propose: (folderId: string, data: LbPlanning, instruction: string, onStatus?: AiWaitStatus): Promise<AiPlanningAnswer> =>
       waitForAi(post('/api/learning/planning', { op: 'propose', folderId, data, instruction }),
         (jobId) => post('/api/learning/planning', { op: 'job', folderId, jobId }), onStatus, aiJobKey.planning(folderId)),
+    /** El asistente propone qué crear desde la planeación; `have` son los títulos que ya hay o ya se sugieren. */
+    suggest: (folderId: string, have: string[]): Promise<{ suggestions: Array<{ kind: LbResourceKind; title: string; why: string }>; providerUsed: string }> =>
+      post('/api/learning/planning', { op: 'suggest', folderId, have }),
     resume: (folderId: string, onStatus?: AiWaitStatus): Promise<AiPlanningAnswer> | null =>
       resumeAi(aiJobKey.planning(folderId), (jobId) => post('/api/learning/planning', { op: 'job', folderId, jobId }), onStatus),
   },

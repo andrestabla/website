@@ -35,6 +35,7 @@ import { FolderDialog } from './FolderDialog'
 import { FolderTypeIcon, PlanningPanel } from './PlanningPanel'
 import { folderSpec, moveError, type LbFolderType } from './lib/folders'
 import { sameTitle, suggestFromPlanning, type LbSuggestion } from './lib/suggest'
+import { isPlanningEmpty } from './lib/planning'
 import { LB_STAGE_KEYS, LB_STAGE_SPECS, LB_STAGE_STATUS_LABEL, currentFlowStage } from './lib/stages'
 import { CardsSkeleton, Notice, Segmented } from './ui'
 import { LB_TURN_LABEL, flowState, isActionable } from './lib/flow'
@@ -267,7 +268,11 @@ export function LearningHome() {
   }
 
   // Lo que la planeación de la carpeta (y de las que la contienen) pide crear.
-  const [suggested, setSuggested] = useState<{ folderId: string; rows: LbSuggestion[] } | null>(null)
+  const [suggested, setSuggested] = useState<{ folderId: string; rows: LbSuggestion[]; hasPlan: boolean } | null>(null)
+  // Lo que añade el asistente al leer los resultados de aprendizaje y la metodología.
+  const [aiIdeas, setAiIdeas] = useState<{ folderId: string; rows: Array<{ kind: LbResourceKind; title: string; why: string }> } | null>(null)
+  const [aiIdeasBusy, setAiIdeasBusy] = useState(false)
+  const [aiIdeasError, setAiIdeasError] = useState('')
   useEffect(() => {
     if (!showNew || !here || !currentFolder) return
     if (suggested?.folderId === here) return
@@ -276,10 +281,10 @@ export function LearningHome() {
       .then((answer) => {
         if (!alive) return
         const plans = [{ folderName: currentFolder.name, data: answer.planning.data }, ...answer.inherited.map((row) => ({ folderName: row.name, data: row.data }))]
-        setSuggested({ folderId: here, rows: suggestFromPlanning(plans) })
+        setSuggested({ folderId: here, rows: suggestFromPlanning(plans), hasPlan: plans.some((plan) => !isPlanningEmpty(plan.data)) })
       })
       // Sin planeación a la vista no hay sugerencias: el formulario sirve igual.
-      .catch(() => { if (alive) setSuggested({ folderId: here, rows: [] }) })
+      .catch(() => { if (alive) setSuggested({ folderId: here, rows: [], hasPlan: false }) })
     return () => { alive = false }
   }, [showNew, here, currentFolder, suggested?.folderId])
   const suggestions = useMemo(() => {
@@ -289,6 +294,28 @@ export function LearningHome() {
       .filter((row) => canCreateKind(kindSpec(row.kind)))
       .map((row) => ({ ...row, done: made.some((resource) => sameTitle(resource.title, row.title)) }))
   }, [suggested, here, resources])
+
+  const ideas = useMemo(() => {
+    if (!aiIdeas || aiIdeas.folderId !== here) return []
+    const made = resources.filter((row) => (row.folderId ?? null) === here)
+    return aiIdeas.rows
+      .filter((row) => canCreateKind(kindSpec(row.kind)) && !suggestions.some((other) => sameTitle(other.title, row.title)))
+      .map((row) => ({ ...row, done: made.some((resource) => sameTitle(resource.title, row.title)) }))
+  }, [aiIdeas, here, resources, suggestions])
+  const askIdeas = async () => {
+    if (!here || aiIdeasBusy) return
+    setAiIdeasBusy(true); setAiIdeasError('')
+    try {
+      const have = [
+        ...resources.filter((row) => (row.folderId ?? null) === here).map((row) => row.title),
+        ...suggestions.map((row) => row.title),
+        ...(aiIdeas?.folderId === here ? aiIdeas.rows.map((row) => row.title) : []),
+      ]
+      const answer = await learningApi.planning.suggest(here, have)
+      setAiIdeas((prev) => ({ folderId: here, rows: [...(prev?.folderId === here ? prev.rows : []), ...answer.suggestions] }))
+      if (!answer.suggestions.length) setAiIdeasError('El asistente no encontró nada más que proponer con esta planeación.')
+    } catch (e: any) { setAiIdeasError(e.message || 'El asistente no respondió') } finally { setAiIdeasBusy(false) }
+  }
 
   const createResource = async () => {
     if (!current || !form.title.trim()) return
@@ -788,47 +815,68 @@ export function LearningHome() {
                 </p>
 
                 {/* Lo que la planeación ya pide: un clic deja el tipo y el título puestos. */}
-                {suggestions.length > 0 && (
+                {suggested?.folderId === here && suggested.hasPlan && (
                   <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
                     <div className="flex flex-wrap items-baseline gap-2">
                       <h3 className="text-lb-xs font-bold text-emerald-900">Sugeridos por la planeación pedagógica</h3>
-                      <span className="text-lb-2xs text-emerald-800/80">Salen de sus actividades y recursos. Elige uno para dejar puestos el tipo y el título; puedes cambiarlos.</span>
+                      <span className="text-lb-2xs text-emerald-800/80">Elige uno para dejar puestos el tipo y el título; puedes cambiarlos.</span>
                     </div>
-                    <ul className="mt-2 grid gap-2 sm:grid-cols-2">
-                      {suggestions.map((row) => {
-                        const spec = kindSpec(row.kind)
-                        const active = form.kind === row.kind && form.title === row.title
-                        return (
-                          <li key={`${row.kind}:${row.title}`}>
-                            <button
-                              type="button"
-                              onClick={() => setForm({ ...form, kind: row.kind, title: row.title })}
-                              aria-pressed={active}
-                              title={`${row.from}\n\nPlaneación de «${row.folderName}»`}
-                              className={`flex w-full items-start gap-2.5 rounded-lg border bg-white p-2.5 text-left transition ${
-                                active ? 'border-lb-accent-500 ring-1 ring-lb-accent-500' : 'border-emerald-200 hover:border-lb-accent-300'
-                              } ${row.done ? 'opacity-70' : ''}`}
-                            >
-                              <span className={`mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-md bg-gradient-to-br ${spec.accent} text-white`}>
-                                <KindIcon kind={row.kind} size={13} />
-                              </span>
-                              <span className="min-w-0 flex-1">
-                                <span className="flex flex-wrap items-center gap-1.5 text-lb-2xs font-bold uppercase tracking-wide text-slate-500">
-                                  {spec.short}
-                                  {row.done && <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 font-semibold normal-case tracking-normal text-emerald-800">Ya creado aquí</span>}
+                    {suggestions.length + ideas.length > 0 ? (
+                      <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+                        {[...suggestions.map((row) => ({ ...row, why: '', ai: false })), ...ideas.map((row) => ({ ...row, from: row.why, folderName: '', ai: true }))].map((row) => {
+                          const spec = kindSpec(row.kind)
+                          const active = form.kind === row.kind && form.title === row.title
+                          return (
+                            <li key={`${row.ai ? 'ia' : 'pl'}:${row.kind}:${row.title}`}>
+                              <button
+                                type="button"
+                                onClick={() => setForm({ ...form, kind: row.kind, title: row.title })}
+                                aria-pressed={active}
+                                title={row.ai ? 'Propuesta del asistente a partir de la planeación' : `${row.from}\n\nPlaneación de «${row.folderName}»`}
+                                className={`flex h-full w-full items-start gap-2.5 rounded-lg border bg-white p-2.5 text-left transition ${
+                                  active ? 'border-lb-accent-500 ring-1 ring-lb-accent-500' : 'border-emerald-200 hover:border-lb-accent-300'
+                                } ${row.done ? 'opacity-70' : ''}`}
+                              >
+                                <span className={`mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-md bg-gradient-to-br ${spec.accent} text-white`}>
+                                  <KindIcon kind={row.kind} size={13} />
                                 </span>
-                                <span className="mt-0.5 block text-lb-sm font-semibold leading-snug text-slate-800">{row.title}</span>
-                              </span>
-                            </button>
-                          </li>
-                        )
-                      })}
-                    </ul>
+                                <span className="min-w-0 flex-1">
+                                  <span className="flex flex-wrap items-center gap-1.5 text-lb-2xs font-bold uppercase tracking-wide text-slate-500">
+                                    {spec.short}
+                                    {row.ai && <span className="rounded-full bg-violet-100 px-1.5 py-0.5 font-semibold normal-case tracking-normal text-violet-800">Asistente</span>}
+                                    {row.done && <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 font-semibold normal-case tracking-normal text-emerald-800">Ya creado aquí</span>}
+                                  </span>
+                                  <span className="mt-0.5 block text-lb-sm font-semibold leading-snug text-slate-800">{row.title}</span>
+                                  {row.why && <span className="mt-0.5 block text-lb-xs leading-snug text-slate-500">{row.why}</span>}
+                                </span>
+                              </button>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    ) : (
+                      <p className="mt-2 text-lb-xs leading-relaxed text-emerald-900/80">
+                        La planeación no nombra todavía actividades ni recursos concretos. El asistente puede proponerlos a partir de sus resultados de aprendizaje.
+                      </p>
+                    )}
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void askIdeas()}
+                        disabled={aiIdeasBusy}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-violet-300 bg-white px-3 py-1.5 text-lb-xs font-bold text-violet-800 hover:bg-violet-50 disabled:opacity-60"
+                      >
+                        {aiIdeasBusy ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />}
+                        {aiIdeasBusy ? 'El asistente está leyendo la planeación…' : ideas.length ? 'Pedir más ideas al asistente' : 'Pedir ideas al asistente'}
+                      </button>
+                      <span className="text-lb-2xs text-emerald-900/70">Lee los resultados de aprendizaje y la metodología, y propone lo que falta. No crea nada.</span>
+                    </div>
+                    {aiIdeasError && <p className="mt-2 text-lb-xs font-semibold text-rose-700" role="alert">{aiIdeasError}</p>}
                   </div>
                 )}
-                {suggested?.folderId === here && suggestions.length === 0 && currentFolder && folderSpec(currentFolder.type).planning && (
+                {suggested?.folderId === here && !suggested.hasPlan && currentFolder && folderSpec(currentFolder.type).planning && (
                   <p className="mt-4 rounded-lg bg-slate-50 px-3 py-2 text-lb-xs leading-relaxed text-slate-600">
-                    La planeación pedagógica de <b>{currentFolder.name}</b> todavía no dice qué actividades o recursos crear. Cuando las tenga, aquí aparecerán como sugerencias.
+                    <b>{currentFolder.name}</b> todavía no tiene planeación pedagógica. Cuando la tenga, aquí aparecerán sugerencias de qué crear.
                   </p>
                 )}
 
