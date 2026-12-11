@@ -94,7 +94,13 @@ export function sanitizeResourceContent(
     case 'video': return sanitizeVideo(value)
     case 'route': return sanitizeRoute(value)
     case 'mirror': return sanitizeMirror(value)
-    default: return sanitizeContent(value, directives)
+    default: {
+      // El diseño por pantallas es del OVA: una lectura o una tarea no lo llevan,
+      // aunque el contenido lo trajera de antes.
+      const content = sanitizeContent(value, directives)
+      if (kind !== 'OVA' && content.layout) delete content.layout
+      return content
+    }
   }
 }
 

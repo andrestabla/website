@@ -84,6 +84,7 @@ function move<T>(list: T[], from: number, to: number): T[] {
 }
 
 export function GuionEditor({
+  kind,
   content,
   directives,
   issues,
@@ -91,6 +92,8 @@ export function GuionEditor({
   commentsByAnchor,
   onOpenComments,
 }: {
+  /** El tipo del recurso: decide qué plantilla de producción se ofrece. */
+  kind?: string
   content: LbContent
   directives: LbDirectives
   issues: LbIssue[]
@@ -250,7 +253,7 @@ export function GuionEditor({
       {/* Contenido */}
       <div className="min-w-0 overflow-y-auto p-4 sm:p-6">
         {selected === 'cover' ? (
-          <CoverEditor content={content} instructional={instructional} onChange={onChange} />
+          <CoverEditor kind={kind} content={content} instructional={instructional} onChange={onChange} />
         ) : !lesson ? (
           <div className="grid h-40 place-items-center text-lb-sm text-slate-500">Elige una lección.</div>
         ) : (
@@ -342,11 +345,26 @@ export function GuionEditor({
   )
 }
 
+/**
+ * La plantilla de producción de cada tipo. Solo el OVA elige entre dos diseños;
+ * los demás tienen el suyo, y ofrecerles el de otro tipo confunde: una lectura
+ * no es una presentación por pantallas.
+ */
+const TEMPLATE_BY_KIND: Record<string, { name: string; detail: string }> = {
+  LECTURA: { name: 'Lectura', detail: 'Un documento que se lee hacia abajo, sección por sección, con índice lateral, avance y comprobaciones de lectura.' },
+  INFOGRAFIA: { name: 'Infografía', detail: 'Una sola pieza que se recorre de arriba abajo: una idea, sus datos y su cierre.' },
+  JUEGO: { name: 'Juego', detail: 'Retos encadenados que se resuelven de arriba abajo, con comprobaciones en cada paso.' },
+  CUESTIONARIO: { name: 'Cuestionario', detail: 'Preguntas con su clave y su retroalimentación, una sección tras otra.' },
+  TAREA: { name: 'Tarea', detail: 'El encargo, sus instrucciones, el entregable y los criterios, en una sola hoja.' },
+}
+
 function CoverEditor({
+  kind,
   content,
   instructional,
   onChange,
 }: {
+  kind?: string
   content: LbContent
   instructional: LbDirectives['instructional']
   onChange: (next: LbContent) => void
@@ -354,11 +372,19 @@ function CoverEditor({
   const cover = content.cover || {}
   const patch = (value: Partial<typeof cover>) => onChange({ ...content, cover: { ...cover, ...value } })
   const outcomes = cover.outcomes || []
+  const choosesLayout = !kind || kind === 'OVA'
+  const template = (kind && TEMPLATE_BY_KIND[kind]) || { name: 'Lecciones', detail: 'Lecciones que se leen hacia abajo, con índice lateral y avance.' }
 
   return (
     <div className="max-w-2xl space-y-4">
       <h3 className="text-lb-lg font-black tracking-tight">Portada</h3>
-      <div className="text-lb-sm">
+      {!choosesLayout && (
+        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-lb-sm">
+          <span className="block font-semibold text-slate-700">Plantilla de producción: {template.name}</span>
+          <p className="mt-0.5 text-lb-xs leading-relaxed text-slate-500">{template.detail}</p>
+        </div>
+      )}
+      {choosesLayout && <div className="text-lb-sm">
         <span className="mb-1 block font-semibold text-slate-600">Diseño del recurso</span>
         <Segmented
           items={[
@@ -373,7 +399,7 @@ function CoverEditor({
             ? 'Pantallas 16:9 con menú, ayuda, pestañas de tema y flechas. Cada título y cada interacción abre su pantalla.'
             : 'Lecciones que se leen hacia abajo, con índice lateral y avance.'}
         </p>
-      </div>
+      </div>}
       <label className="block text-lb-sm">
         <span className="mb-1 block font-semibold text-slate-600">Antetítulo</span>
         <input value={cover.kicker || ''} onChange={(e) => patch({ kicker: e.target.value })} className={inputCls} placeholder="Nombre del curso o de la unidad" />

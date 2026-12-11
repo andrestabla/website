@@ -1212,7 +1212,7 @@ export function ResourceBuilder() {
                       />
                     )
                   default:
-                    return <GuionEditor key={editorNonce} {...shared} content={content as LbContent} onChange={onContentChange} />
+                    return <GuionEditor key={editorNonce} {...shared} kind={resource.kind} content={content as LbContent} onChange={onContentChange} />
                 }
               })()}
 
