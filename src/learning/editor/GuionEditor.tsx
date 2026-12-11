@@ -351,7 +351,7 @@ export function GuionEditor({
  * no es una presentación por pantallas.
  */
 const TEMPLATE_BY_KIND: Record<string, { name: string; detail: string }> = {
-  LECTURA: { name: 'Lectura', detail: 'Un documento que se lee hacia abajo, sección por sección, con índice lateral, avance y comprobaciones de lectura.' },
+  LECTURA: { name: 'Lectura', detail: 'Un documento que se lee de corrido: columna de texto estrecha, contenido que acompaña la lectura, avance, tiempo estimado y versión para imprimir o guardar en PDF.' },
   INFOGRAFIA: { name: 'Infografía', detail: 'Una sola pieza que se recorre de arriba abajo: una idea, sus datos y su cierre.' },
   JUEGO: { name: 'Juego', detail: 'Retos encadenados que se resuelven de arriba abajo, con comprobaciones en cada paso.' },
   CUESTIONARIO: { name: 'Cuestionario', detail: 'Preguntas con su clave y su retroalimentación, una sección tras otra.' },

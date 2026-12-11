@@ -1,8 +1,8 @@
 /**
  * Learning Builder · render de cualquier recurso.
  *
- * El motor depende de la familia del tipo: lecciones con bloques para el OVA y
- * la lectura, escenas con puntos activos para la presentación, transcripción
+ * El motor depende de la familia del tipo: lecciones con bloques para el OVA,
+ * el mismo contenido como documento corrido para la lectura, escenas con puntos activos para la presentación, transcripción
  * sonora para el pódcast, planos para el video, módulos para la ruta y la
  * ficha del paquete para lo importado. Quien renderiza —vista previa, enlace
  * público, descarga, SCORM— llama aquí y no tiene que saber cuál toca.
@@ -20,6 +20,7 @@ import type { LbRouteContent } from '../../src/learning/lib/route.js'
 import type { LbVideoContent } from '../../src/learning/lib/video.js'
 import type { LbDirectives } from '../../src/learning/lib/directives.js'
 import { renderOvaHtml, type LbRenderMeta, type LbRenderMode } from '../../src/learning/lib/render-ova.js'
+import { renderLecturaHtml } from '../../src/learning/lib/render-lectura.js'
 import { renderInteractiveHtml } from './lb-render-interactive.js'
 import { renderMirrorHtml } from './lb-render-mirror.js'
 import { renderPodcastHtml } from './lb-render-podcast.js'
@@ -48,6 +49,9 @@ export function renderResourceHtml(options: {
     case 'mirror':
       return renderMirrorHtml({ meta, content: content as LbMirrorContent, directives, mode, viewBase })
     default:
+      // La lectura comparte contenido con el OVA, no puesta en página: es un
+      // documento que se lee de corrido.
+      if (kind === 'LECTURA') return renderLecturaHtml({ meta, content: content as LbContent, directives, mode })
       return renderOvaHtml({ meta, content: content as LbContent, directives, mode })
   }
 }
