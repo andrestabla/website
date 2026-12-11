@@ -34,6 +34,7 @@ import { WorkspacePanel } from './WorkspacePanel'
 import { FolderDialog } from './FolderDialog'
 import { FolderTypeIcon, PlanningPanel } from './PlanningPanel'
 import { folderSpec, moveError, type LbFolderType } from './lib/folders'
+import { sameTitle, suggestFromPlanning, type LbSuggestion } from './lib/suggest'
 import { LB_STAGE_KEYS, LB_STAGE_SPECS, LB_STAGE_STATUS_LABEL, currentFlowStage } from './lib/stages'
 import { CardsSkeleton, Notice, Segmented } from './ui'
 import { LB_TURN_LABEL, flowState, isActionable } from './lib/flow'
@@ -264,6 +265,30 @@ export function LearningHome() {
       setSwitcherOpen(false)
     } catch (e: any) { setError(e.message) } finally { setBusy('') }
   }
+
+  // Lo que la planeación de la carpeta (y de las que la contienen) pide crear.
+  const [suggested, setSuggested] = useState<{ folderId: string; rows: LbSuggestion[] } | null>(null)
+  useEffect(() => {
+    if (!showNew || !here || !currentFolder) return
+    if (suggested?.folderId === here) return
+    let alive = true
+    learningApi.planning.get(here)
+      .then((answer) => {
+        if (!alive) return
+        const plans = [{ folderName: currentFolder.name, data: answer.planning.data }, ...answer.inherited.map((row) => ({ folderName: row.name, data: row.data }))]
+        setSuggested({ folderId: here, rows: suggestFromPlanning(plans) })
+      })
+      // Sin planeación a la vista no hay sugerencias: el formulario sirve igual.
+      .catch(() => { if (alive) setSuggested({ folderId: here, rows: [] }) })
+    return () => { alive = false }
+  }, [showNew, here, currentFolder, suggested?.folderId])
+  const suggestions = useMemo(() => {
+    if (!suggested || suggested.folderId !== here) return []
+    const made = resources.filter((row) => (row.folderId ?? null) === here)
+    return suggested.rows
+      .filter((row) => canCreateKind(kindSpec(row.kind)))
+      .map((row) => ({ ...row, done: made.some((resource) => sameTitle(resource.title, row.title)) }))
+  }, [suggested, here, resources])
 
   const createResource = async () => {
     if (!current || !form.title.trim()) return
@@ -762,6 +787,51 @@ export function LearningHome() {
                   Las directivas de <b>{current.name}</b> deciden qué bloques podrás usar, qué secciones son obligatorias y cómo se entrega.
                 </p>
 
+                {/* Lo que la planeación ya pide: un clic deja el tipo y el título puestos. */}
+                {suggestions.length > 0 && (
+                  <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <h3 className="text-lb-xs font-bold text-emerald-900">Sugeridos por la planeación pedagógica</h3>
+                      <span className="text-lb-2xs text-emerald-800/80">Salen de sus actividades y recursos. Elige uno para dejar puestos el tipo y el título; puedes cambiarlos.</span>
+                    </div>
+                    <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+                      {suggestions.map((row) => {
+                        const spec = kindSpec(row.kind)
+                        const active = form.kind === row.kind && form.title === row.title
+                        return (
+                          <li key={`${row.kind}:${row.title}`}>
+                            <button
+                              type="button"
+                              onClick={() => setForm({ ...form, kind: row.kind, title: row.title })}
+                              aria-pressed={active}
+                              title={`${row.from}\n\nPlaneación de «${row.folderName}»`}
+                              className={`flex w-full items-start gap-2.5 rounded-lg border bg-white p-2.5 text-left transition ${
+                                active ? 'border-lb-accent-500 ring-1 ring-lb-accent-500' : 'border-emerald-200 hover:border-lb-accent-300'
+                              } ${row.done ? 'opacity-70' : ''}`}
+                            >
+                              <span className={`mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-md bg-gradient-to-br ${spec.accent} text-white`}>
+                                <KindIcon kind={row.kind} size={13} />
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="flex flex-wrap items-center gap-1.5 text-lb-2xs font-bold uppercase tracking-wide text-slate-500">
+                                  {spec.short}
+                                  {row.done && <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 font-semibold normal-case tracking-normal text-emerald-800">Ya creado aquí</span>}
+                                </span>
+                                <span className="mt-0.5 block text-lb-sm font-semibold leading-snug text-slate-800">{row.title}</span>
+                              </span>
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </div>
+                )}
+                {suggested?.folderId === here && suggestions.length === 0 && currentFolder && folderSpec(currentFolder.type).planning && (
+                  <p className="mt-4 rounded-lg bg-slate-50 px-3 py-2 text-lb-xs leading-relaxed text-slate-600">
+                    La planeación pedagógica de <b>{currentFolder.name}</b> todavía no dice qué actividades o recursos crear. Cuando las tenga, aquí aparecerán como sugerencias.
+                  </p>
+                )}
+
                 {/* Recursos y actividades, cada grupo con lo suyo. */}
                 {(['recurso', 'actividad'] as const).map((group) => (
                   <div key={group} className="mt-4">
@@ -1204,7 +1274,7 @@ export function LearningHome() {
           workspaceName={current.name}
           canEdit={can(role, 'planning.manage')}
           onClose={() => setPlanningFor(null)}
-          onSaved={() => void loadLibrary(current.code)}
+          onSaved={() => { setSuggested(null); void loadLibrary(current.code) }}
         />
       )}
 
