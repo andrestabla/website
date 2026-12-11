@@ -11,7 +11,7 @@
  * hijo. Este archivo solo pone el recurso delante y lleva los textos escritos
  * encima de vuelta al contenido.
  */
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { MonitorPlay, SlidersHorizontal } from 'lucide-react'
 import { Segmented } from '../ui'
 import type { LbDirectives } from '../lib/directives'
@@ -23,7 +23,9 @@ import { renderInteractiveHtml } from '../lib/render-interactive'
 import { renderPodcastHtml } from '../lib/render-podcast'
 import { renderRouteHtml } from '../lib/render-route'
 import { renderVideoHtml } from '../lib/render-video'
-import { LiveFrame, type LiveMessage } from './LiveEditor'
+import { LiveFrame, type LiveHandle, type LiveMessage } from './LiveEditor'
+import { useDialogs } from '../../cotizador/ui/dialogs'
+import { newLbId } from '../lib/common'
 
 type Family = 'scenes' | 'podcast' | 'video' | 'route'
 
@@ -49,6 +51,30 @@ const TEMPLATE: Record<Family, { name: string; detail: string; options: string }
     detail: 'El curso completo en una hoja: competencias, módulos y actividades con sus horas.',
     options: 'Módulos y actividades',
   },
+}
+
+type Row = { id: string; [key: string]: unknown }
+
+/** Dónde vive la lista de partes de cada tipo y cómo nace una parte nueva. */
+const UNITS: Record<Family, { list: string; mark: string; noun: string; create: (count: number, content: Record<string, unknown>) => Row }> = {
+  scenes: { list: 'scenes', mark: 'scene', noun: 'la escena', create: (n) => ({ id: newLbId('s'), title: `Escena ${n + 1}`, hotspots: [] }) },
+  podcast: {
+    list: 'cues', mark: 'cue', noun: 'la intervención',
+    create: (_n, content) => ({ id: newLbId('c'), part: 'dialogue', speakerId: (content.speakers as Row[] | undefined)?.[0]?.id, text: 'Escribe aquí lo que se dice.' }),
+  },
+  video: { list: 'shots', mark: 'shot', noun: 'el plano', create: (n) => ({ id: newLbId('p'), title: `Plano ${n + 1}`, kind: 'broll', seconds: 15 }) },
+  route: { list: 'modules', mark: 'module', noun: 'el módulo', create: (n) => ({ id: newLbId('m'), title: `Módulo ${n + 1}`, weeks: 2, activities: [] }) },
+}
+
+/** La copia de una parte: ids nuevos, también en lo que lleva dentro, y sin la locución de la original. */
+function copyRow(row: Row, prefix: string): Row {
+  const copy = structuredClone(row) as Row
+  copy.id = newLbId(prefix)
+  delete copy.audio
+  for (const [key, inner] of [['hotspots', 'h'], ['activities', 'a']] as const) {
+    if (Array.isArray(copy[key])) copy[key] = (copy[key] as Row[]).map((item) => ({ ...item, id: newLbId(inner) }))
+  }
+  return copy
 }
 
 /**
@@ -111,9 +137,48 @@ export function ProducedEditor<T extends object>({
     } catch { return '' }
   }, [mode, family, meta, directives, content])
 
-  const onLive = (message: LiveMessage) => {
+  const live = useRef<LiveHandle>(null)
+  const { confirm, dialogs } = useDialogs()
+  const units = UNITS[family]
+
+  const onLive = async (message: LiveMessage) => {
     if (message.type === 'field') { onChange(setAtPath(content, message.path.split('/'), message.value) as T); return }
-    if (message.type === 'edit') { setFocus((prev) => ({ unit: message.anchor, n: prev.n + 1 })); switchMode('form') }
+    if (message.type === 'edit') { setFocus((prev) => ({ unit: message.anchor, n: prev.n + 1 })); switchMode('form'); return }
+    if (message.type !== 'move' && message.type !== 'duplicate' && message.type !== 'remove' && message.type !== 'add') return
+
+    // Las partes se ordenan, copian, quitan y añaden sin salir del recurso.
+    const base = content as unknown as Record<string, unknown>
+    const rows = [...((base[units.list] as Row[] | undefined) || [])]
+    const index = rows.findIndex((row) => `${units.mark}:${row.id}` === message.anchor)
+    if (index < 0) return
+    const prefix = rows[index].id.replace(/[^a-z].*$/i, '') || units.mark[0]
+    let goTo = message.anchor
+    if (message.type === 'move') {
+      const to = index + message.delta
+      if (to < 0 || to >= rows.length) return
+      const [row] = rows.splice(index, 1)
+      rows.splice(to, 0, row)
+    } else if (message.type === 'duplicate') {
+      const copy = copyRow(rows[index], prefix)
+      rows.splice(index + 1, 0, copy)
+      goTo = `${units.mark}:${copy.id}`
+    } else if (message.type === 'add') {
+      const created = units.create(rows.length, base)
+      rows.splice(index + 1, 0, created)
+      goTo = `${units.mark}:${created.id}`
+    } else {
+      const name = String(rows[index].title || '').trim()
+      const ok = await confirm('Se quita del recurso con todo lo que lleva dentro.', {
+        title: `¿Eliminar ${units.noun}${name ? ` «${name}»` : ''}?`,
+        okLabel: 'Eliminar',
+        danger: true,
+      })
+      if (!ok) return
+      rows.splice(index, 1)
+      goTo = rows.length ? `${units.mark}:${rows[Math.min(index, rows.length - 1)].id}` : 'cover'
+    }
+    live.current?.go(goTo, true)
+    onChange({ ...base, [units.list]: rows } as unknown as T)
   }
 
   // Al abrir las opciones desde una intervención o un plano, se va hasta su ficha.
@@ -147,9 +212,10 @@ export function ProducedEditor<T extends object>({
       </div>
       <div className="min-h-0 flex-1">
         {mode === 'live'
-          ? <LiveFrame html={html} onMessage={onLive} />
+          ? <LiveFrame ref={live} html={html} onMessage={onLive} />
           : children(focus.unit || undefined, focus.n)}
       </div>
+      {dialogs}
     </div>
   )
 }

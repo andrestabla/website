@@ -29,7 +29,7 @@ export type LiveMessage =
   /** Un texto marcado por su ruta dentro del contenido (los tipos que no son de bloques). */
   | { type: 'field'; path: string; value: string }
 
-export type LiveHandle = { go: (anchor: string) => void }
+export type LiveHandle = { go: (anchor: string, afterChange?: boolean) => void }
 
 /** El hueco de una imagen que todavía no se ha puesto: en el recurso publicado no sale; aquí sí, para poder ponerla. */
 function placeholder(brief: string): string {
@@ -116,6 +116,17 @@ const LIVE_BRIDGE = String.raw`
       button('Eliminar', 'Eliminar este componente', 'lbe-del', function(){ post({ type: 'remove', anchor: anchor }); });
       rule();
       button('+ Añadir debajo', 'Añadir un componente debajo de este', '', function(){ post({ type: 'add', anchor: anchor }); });
+    }
+    if (kind === 'unit' && anchor !== 'cover') {
+      // Cada tipo llama a sus partes por su nombre.
+      var noun = { scene: 'escena', cue: 'intervención', shot: 'plano', module: 'módulo' }[anchor.split(':')[0]] || 'parte';
+      rule();
+      button('↑', 'Subir', '', function(){ post({ type: 'move', anchor: anchor, delta: -1 }); });
+      button('↓', 'Bajar', '', function(){ post({ type: 'move', anchor: anchor, delta: 1 }); });
+      button('Duplicar', 'Duplicar: ' + noun, '', function(){ post({ type: 'duplicate', anchor: anchor }); });
+      button('Eliminar', 'Eliminar: ' + noun, 'lbe-del', function(){ post({ type: 'remove', anchor: anchor }); });
+      rule();
+      button('+ Añadir ' + noun, 'Añadir debajo: ' + noun, '', function(){ post({ type: 'add', anchor: anchor }); });
     }
     bar.classList.add('is-on');
     place();
@@ -247,6 +258,8 @@ const LIVE_BRIDGE = String.raw`
   function screenOf(el){
     var holder = el.closest('[data-screen]');
     if (holder) return parseInt(holder.getAttribute('data-screen'), 10) || 0;
+    var scene = el.closest('.ip-scene');
+    if (scene) return Array.prototype.indexOf.call(document.querySelectorAll('.ip-scene'), scene);
     var slide = el.closest('.sl-screen');
     return slide ? Array.prototype.indexOf.call(document.querySelectorAll('.sl-screen'), slide) : -1;
   }
@@ -316,6 +329,7 @@ export const LiveFrame = forwardRef<LiveHandle, {
   const pending = useRef<number | null>(null)
   const shown = useRef('')
   const where = useRef({ screen: 0, scroll: 0, sel: '' })
+  const wanted = useRef('')
   const send = useRef(onMessage)
   send.current = onMessage
 
@@ -349,7 +363,13 @@ export const LiveFrame = forwardRef<LiveHandle, {
       const from = frames.findIndex((frame) => frame.current?.contentWindow === event.source)
       if (from < 0) return
       if (data.type === 'ready') {
-        if (pending.current === from) { pending.current = null; activeRef.current = from; setActive(from) }
+        if (pending.current === from) {
+          pending.current = null; activeRef.current = from; setActive(from)
+          if (wanted.current) {
+            frames[from].current?.contentWindow?.postMessage({ lbe: 1, type: 'go', anchor: wanted.current }, '*')
+            wanted.current = ''
+          }
+        }
         return
       }
       if (from !== activeRef.current) return
@@ -364,8 +384,10 @@ export const LiveFrame = forwardRef<LiveHandle, {
   }, [])
 
   useImperativeHandle(handle, () => ({
-    go: (anchor: string) => {
+    go: (anchor: string, afterChange = false) => {
       where.current = { ...where.current, sel: anchor }
+      // Tras un cambio, la parte aún no está pintada: se va a ella cuando llegue.
+      if (afterChange) { wanted.current = anchor; return }
       frames[activeRef.current].current?.contentWindow?.postMessage({ lbe: 1, type: 'go', anchor }, '*')
     },
   }))
