@@ -1143,6 +1143,7 @@ export function ResourceBuilder() {
                     reloadComments={reloadComments}
                     archived={resource.status === 'ARCHIVED'}
                     team={team}
+                    canAi={can(role, 'ai.use')}
                     onWrite={canEditStage(role, stageSpec.key) ? () => setTab(tab === 'texto' ? 'texto-escribir' : 'documento-escribir') : undefined}
                   />
                 )
@@ -1159,6 +1160,7 @@ export function ResourceBuilder() {
                     kindLabel={spec.label}
                     canAi={can(role, 'ai.use')}
                     guard={writerGuard}
+                    onCommentsChanged={reloadComments}
                     layout={resource.kind === 'OVA' && stageSpec.doc === 'GUION' ? ((content as any)?.layout === 'slides' ? 'slides' : 'rise') : undefined}
                     onLayout={(next) => onContentChange({ ...(content as any), layout: next === 'slides' ? 'slides' : undefined })}
                     onSaved={(payload) => { setStages(payload); setTab(tab === 'texto-escribir' ? 'texto' : 'documento') }}
