@@ -94,12 +94,6 @@ function Toolbar({ editor, onLink, onImage }: { editor: Editor; onLink: () => vo
   )
 }
 
-/** La propuesta del asistente, leída con el mismo esquema del editor: nada fuera de él se pinta. */
-function ProposalView({ html }: { html: string }) {
-  const editor = useEditor({ extensions: extensions(''), content: html, editable: false, editorProps: { attributes: { class: 'lb-prose' } } })
-  return <EditorContent editor={editor} />
-}
-
 type Proposal = { html: string; notes: string; sources: Array<{ title: string; url: string }>; web: boolean; providerUsed?: string }
 
 /** Lo que el builder necesita del editor para preguntar antes de salir. */
@@ -130,6 +124,13 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
   const [instruction, setInstruction] = useState('')
   const [web, setWeb] = useState(stage === 'TEXTO')
   const [proposal, setProposal] = useState<Proposal | null>(null)
+  /**
+   * Lo que había en el documento antes de poner la propuesta en el área de
+   * trabajo. Mientras exista, lo que se ve es la propuesta: se puede editar,
+   * pero no se guarda en el borrador hasta que se decida qué hacer con ella.
+   */
+  const before = useRef<LbDocNode | null>(null)
+  const [reviewing, setReviewing] = useState<null | { hadContent: boolean }>(null)
   const timer = useRef<number | null>(null)
   const ready = useRef(false)
   /** El borrador del que se partió; si otra persona guarda después, el servidor lo dice. */
@@ -160,7 +161,7 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
       },
     },
     onUpdate: () => {
-      if (!ready.current) return
+      if (!ready.current || before.current) return
       setSaveState('pending')
       if (timer.current) window.clearTimeout(timer.current)
       timer.current = window.setTimeout(() => void saveDraft(), AUTOSAVE_MS)
@@ -193,7 +194,7 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
   insertRef.current = insertImages
 
   const saveDraft = useCallback(async () => {
-    if (!editor || conflicted.current || discarded.current) return
+    if (!editor || conflicted.current || discarded.current || before.current) return
     if (timer.current) { window.clearTimeout(timer.current); timer.current = null }
     setSaveState('saving')
     try {
@@ -270,6 +271,7 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
 
   const saveVersion = async () => {
     if (!editor) return
+    if (before.current) { setError('Decide primero qué hacer con la propuesta del asistente: dejarla o descartarla.'); return }
     const doc = editor.getJSON() as LbDocNode
     if (docIsEmpty(doc)) { setError('No hay nada escrito que guardar'); return }
     const notes = await prompt('Qué cambia en esta versión (opcional)', '', { title: 'Guardar como versión nueva', placeholder: 'Ajustes del experto al tema 2…', okLabel: 'Guardar versión' })
@@ -284,7 +286,7 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
   }
 
   const ask = async (mode: 'draft' | 'revise') => {
-    if (!editor) return
+    if (!editor || before.current) return
     if (mode === 'revise' && !instruction.trim()) return
     setBusy('ai'); setError(''); setProposal(null); setAiWait('')
     try {
@@ -303,23 +305,46 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
     return `${value.html}<h2>Fuentes consultadas</h2><ul>${items}</ul>`
   }
 
-  const apply = (how: 'replace' | 'append') => {
-    if (!editor || !proposal) return
-    const html = proposalHtml(proposal)
-    if (how === 'replace') editor.commands.setContent(html)
-    else editor.chain().focus('end').insertContent(html).run()
+  // La propuesta llega al área de trabajo: ahí se lee entera, se edita y se decide.
+  useEffect(() => {
+    if (!editor || loading || !proposal || before.current) return
+    const current = editor.getJSON() as LbDocNode
+    before.current = current
+    setReviewing({ hadContent: !docIsEmpty(current) })
+    editor.commands.setContent(proposalHtml(proposal), { emitUpdate: false })
+    editor.commands.focus('start')
+  }, [editor, loading, proposal])
+
+  const closeReview = () => {
+    before.current = null
+    setReviewing(null)
     setProposal(null)
-    setInstruction('')
     forgetAiJob(aiJobKey.write(resourceId, stage))
   }
 
+  /** Dejar la propuesta, tal como quedó tras editarla: sola, o después de lo que había. */
+  const apply = (how: 'replace' | 'append') => {
+    if (!editor || !before.current) return
+    const kept = before.current
+    const edited = editor.getJSON() as LbDocNode
+    closeReview()
+    setInstruction('')
+    const next = how === 'append' ? { type: 'doc', content: [...(kept.content || []), ...(edited.content || [])] } : edited
+    // Ya es el documento: se guarda en el borrador como cualquier cambio.
+    editor.commands.setContent(next as any)
+  }
+
+  /** Eliminar la propuesta: vuelve lo que había. */
   const discard = () => {
-    setProposal(null)
-    forgetAiJob(aiJobKey.write(resourceId, stage))
+    if (!editor || !before.current) { setProposal(null); forgetAiJob(aiJobKey.write(resourceId, stage)); return }
+    const kept = before.current
+    closeReview()
+    editor.commands.setContent(kept as any, { emitUpdate: false })
   }
 
   const status = saveState === 'saving' ? 'Guardando el borrador…'
     : saveState === 'pending' ? 'Cambios por guardar…'
+    : reviewing ? 'Propuesta del asistente sin decidir: todavía no está en el borrador'
     : draftAt ? `Borrador guardado ${timeAgo(draftAt)}`
     : from && from !== 'empty' && from !== 'draft' ? `Partiendo de la ${from}`
     : 'Sin guardar todavía'
@@ -330,7 +355,7 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
       <section className="flex min-h-0 flex-col bg-slate-100">
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-2">
           <span className="min-w-0 flex-1 truncate text-lb-xs text-slate-500" aria-live="polite">{status}</span>
-          <Button variant="primary" icon={Save} loading={busy === 'version'} disabled={loading} onClick={() => void saveVersion()}>
+          <Button variant="primary" icon={Save} loading={busy === 'version'} disabled={loading || !!reviewing} onClick={() => void saveVersion()}>
             Guardar como versión
           </Button>
         </div>
@@ -348,8 +373,22 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
         {uploading > 0 && <Notice tone="info" variant="band">Subiendo {uploading === 1 ? 'la imagen' : `${uploading} imágenes`}…</Notice>}
         {error && <Notice tone="danger" variant="band" onClose={() => setError('')}>{error}</Notice>}
         {conflict && <Notice tone="warning" variant="band" title="El borrador dejó de guardarse">{conflict}</Notice>}
+        {reviewing && (
+          <div role="region" aria-label="Propuesta del asistente" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-emerald-200 bg-emerald-50 px-3 py-2.5">
+            <Sparkles size={15} className="shrink-0 text-emerald-700" />
+            <div className="min-w-0 flex-1 text-lb-sm leading-snug text-emerald-900">
+              <b>Propuesta del asistente.</b>{' '}
+              Léela y edítala aquí mismo. No entra al borrador hasta que la dejes{reviewing.hadContent ? '; lo que tenías escrito se conserva hasta entonces' : ''}.
+            </div>
+            <Button variant="success" icon={Check} onClick={() => apply('replace')}>
+              {reviewing.hadContent ? 'Reemplazar lo que había' : 'Dejar en el documento'}
+            </Button>
+            {reviewing.hadContent && <Button onClick={() => apply('append')}>Añadir al final de lo que había</Button>}
+            <Button icon={X} onClick={discard}>Descartar</Button>
+          </div>
+        )}
         <div className="min-h-0 flex-1 p-3 sm:p-6 lg:overflow-y-auto">
-          <div className="mx-auto max-w-[860px] rounded-md border border-slate-200 bg-white shadow-sm">
+          <div className={`mx-auto max-w-[860px] rounded-md border bg-white shadow-sm ${reviewing ? 'border-emerald-300 ring-2 ring-emerald-100' : 'border-slate-200'}`}>
             {loading ? (
               <div className="space-y-3 p-10">
                 <Skeleton className="h-7 w-2/3" />
@@ -398,7 +437,8 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
           ) : proposal ? (
             <div className="space-y-3">
               <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
-                <div className="flex items-center gap-1.5 text-lb-sm font-bold text-emerald-800"><Check size={14} /> Propuesta lista</div>
+                <div className="flex items-center gap-1.5 text-lb-sm font-bold text-emerald-800"><Check size={14} /> Propuesta en el área de trabajo</div>
+                <p className="mt-1 text-lb-xs leading-snug text-emerald-900/80">Está en el documento, a la izquierda: revísala y edítala allí, y decide si se queda.</p>
                 {proposal.notes && <p className="mt-1 text-lb-xs leading-snug text-emerald-900/80">{proposal.notes}</p>}
                 {!proposal.web && web && <p className="mt-1 text-lb-xs text-amber-800">Sin búsqueda web esta vez: se escribió solo con la planeación y los insumos.</p>}
               </div>
@@ -408,9 +448,6 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
                   <b>La escribió el asistente de respaldo</b>, porque el principal no estaba disponible. Suele quedar incompleta: revísala entera antes de usarla o vuelve a pedirla más tarde.
                 </div>
               )}
-              <div className="max-h-[40vh] overflow-y-auto rounded-xl border border-slate-200 p-3 text-[13px]">
-                <ProposalView html={proposalHtml(proposal)} />
-              </div>
               {proposal.sources.length > 0 && (
                 <div>
                   <div className="mb-1 text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-500">Fuentes · {proposal.sources.length}</div>
@@ -425,12 +462,12 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
               )}
               <div className="flex flex-wrap gap-2">
                 <Button variant="success" icon={Check} onClick={() => apply('replace')}>
-                  Reemplazar el documento
+                  {reviewing?.hadContent ? 'Reemplazar lo que había' : 'Dejar en el documento'}
                 </Button>
-                <Button onClick={() => apply('append')}>Añadir al final</Button>
+                {reviewing?.hadContent && <Button onClick={() => apply('append')}>Añadir al final</Button>}
                 <IconButton icon={X} label="Descartar la propuesta" onClick={discard} />
               </div>
-              <p className="text-lb-2xs text-slate-500">Lo que apliques queda en el borrador; puedes deshacerlo con ⌘ Z.</p>
+              <p className="text-lb-2xs text-slate-500">Mientras no decidas, la propuesta no se guarda en el borrador. Si la descartas, vuelve lo que tenías.</p>
             </div>
           ) : (
             <div className="space-y-3">
