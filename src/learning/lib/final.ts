@@ -102,6 +102,8 @@ export type LbPatch =
   | { op: 'media'; at: number; url: string }
   /** Cambiar el texto alternativo de la imagen número `at`. */
   | { op: 'alt'; at: number; value: string }
+  /** Cambiar lo que anuncia el lector de pantalla (aria-label) en el elemento número `at`. */
+  | { op: 'aria'; at: number; value: string }
 
 /**
  * Un elemento de una lista rehecha: un número es el elemento original de esa
@@ -110,7 +112,7 @@ export type LbPatch =
  */
 export type LbListItem = number | { from: number; texts?: Record<string, string>; rules?: Record<string, string> }
 
-export const LB_PATCH_OPS = ['text', 'image', 'insert', 'remove', 'prop', 'add', 'script', 'rule', 'style', 'bg', 'attr', 'list', 'fmt', 'html', 'link', 'media', 'alt'] as const
+export const LB_PATCH_OPS = ['text', 'image', 'insert', 'remove', 'prop', 'add', 'script', 'rule', 'style', 'bg', 'attr', 'list', 'fmt', 'html', 'link', 'media', 'alt', 'aria'] as const
 
 /**
  * Lo que hace falta para servir un paquete: por dónde se entra, qué páginas
@@ -274,6 +276,10 @@ function sanitizePatch(value: unknown): LbPatch | null {
     }
     case 'alt':
       return { op: 'alt', at, value: str(raw.value, 300) }
+    case 'aria': {
+      const value = str(raw.value, 400).replace(/\s+/g, ' ').trim()
+      return value ? { op: 'aria', at, value } : null
+    }
     case 'html': {
       const html = str(raw.html, 60_000)
       return html.trim() ? { op: 'html', at, html } : null

@@ -67,6 +67,14 @@ function lbTextNodes(){
   return found;
 }
 
+// Lo que anuncia el lector de pantalla también es texto de la pieza: los
+// elementos con nombre accesible propio se numeran para poder cambiarlo.
+function lbArias(){
+  return Array.prototype.slice.call(document.body.querySelectorAll('[aria-label]')).filter(function(el){
+    return !el.closest('[data-lb-kit],[data-lb-barra],[data-lb-guion]');
+  });
+}
+
 function lbImages(){
   return Array.prototype.slice.call(document.body.querySelectorAll('img')).filter(function(img){ return !img.closest('[data-lb-kit]'); });
 }
@@ -117,10 +125,11 @@ function lbNumerar(){
   b.forEach(function(n, k){ n.__lbN = k; });
   lbLinks().forEach(function(n, k){ n.__lbN = k; });
   lbMedia().forEach(function(n, k){ n.__lbN = k; });
+  lbArias().forEach(function(n, k){ n.__lbN_al = k; });
   window.__lbTotales = { t: t.length, i: i.length, b: b.length };
 }
 function lbApply(patches){
-  var textos = lbTextNodes(), imagenes = lbImages(), bloques = lbBlocks(), enlaces = lbLinks(), medios = lbMedia();
+  var textos = lbTextNodes(), imagenes = lbImages(), bloques = lbBlocks(), enlaces = lbLinks(), medios = lbMedia(), arias = lbArias();
 
   patches.filter(function(p){ return p.op === 'link'; }).forEach(function(p){
     var a = enlaces[p.at];
@@ -134,6 +143,9 @@ function lbApply(patches){
   });
   patches.filter(function(p){ return p.op === 'alt'; }).forEach(function(p){
     if (imagenes[p.at]) imagenes[p.at].setAttribute('alt', p.value);
+  });
+  patches.filter(function(p){ return p.op === 'aria'; }).forEach(function(p){
+    if (arias[p.at] && typeof p.value === 'string' && p.value) arias[p.at].setAttribute('aria-label', p.value);
   });
 
   patches.filter(function(p){ return p.op === 'text'; }).forEach(function(p){
@@ -292,6 +304,11 @@ const EDITOR_BRIDGE = `
   function lbSuyos(items){ return totales ? items.filter(function(x){ return x.__lbN !== undefined; }) : items; }
   function lbNum(x, k){ return x.__lbN !== undefined ? x.__lbN : k; }
   textos = lbSuyos(textos); imagenes = lbSuyos(imagenes); bloques = lbSuyos(bloques);
+  // Los nombres accesibles llevan su número de origen: una copia no lo trae y no se ofrece.
+  lbArias().forEach(function(el, k){
+    if (totales && el.__lbN_al === undefined) return;
+    el.setAttribute('data-lb-al', String(el.__lbN_al !== undefined ? el.__lbN_al : k));
+  });
 
   function lbAntes(a, b){
     return !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -439,7 +456,7 @@ const EDITOR_BRIDGE = `
       x.parentNode.removeChild(x);
     });
     [c].concat(Array.prototype.slice.call(c.querySelectorAll('*'))).forEach(function(x){
-      ['data-lb-t', 'data-lb-ct', 'data-lb-i', 'data-lb-b', 'data-lb-a', 'data-lb-m', 'data-lb-bar', 'contenteditable'].forEach(function(a){ x.removeAttribute(a); });
+      ['data-lb-t', 'data-lb-ct', 'data-lb-i', 'data-lb-b', 'data-lb-a', 'data-lb-m', 'data-lb-al', 'data-lb-bar', 'contenteditable'].forEach(function(a){ x.removeAttribute(a); });
       ['lb-block', 'lb-sel', 'lb-mov', 'lb-img', 'lb-changed', 'lb-slot', 'lb-aqui', 'lb-foco'].forEach(function(k){ x.classList.remove(k); });
       if (x.getAttribute('class') === '') x.removeAttribute('class');
     });
@@ -1446,6 +1463,28 @@ const EDITOR_BRIDGE = `
           lineas.forEach(function(sl, j){ campoTexto(donde, sl, lineas.length > 1 ? 'Línea ' + (j + 1) : ''); });
         });
         if (rotulos.some(function(l){ return l.length > 1; })) gr.appendChild(nodo('p', 'nota', 'Cada línea se escribe por separado: el dibujo no reparte el texto solo.'));
+      }
+
+      // Lo que anuncia el lector de pantalla: si el texto cambia, esto tiene que cambiar con él.
+      var conNombre = (el.hasAttribute('data-lb-al') ? [el] : []).concat(Array.prototype.slice.call(el.querySelectorAll('[data-lb-al]'))).slice(0, 8);
+      if (conNombre.length) {
+        algo = true;
+        var ga = grupo('Para el lector de pantalla');
+        conNombre.forEach(function(x){
+          var ta = nodo('textarea'); ta.rows = 1; ta.spellcheck = true; ta.value = x.getAttribute('aria-label') || '';
+          ta.addEventListener('input', function(){ crecer(ta); });
+          ta.addEventListener('change', function(){
+            var v = ta.value.replace(/\\s+/g, ' ').trim();
+            // Sin nombre, el elemento quedaría mudo: se deja el que tenía.
+            if (!v) { ta.value = x.getAttribute('aria-label') || ''; crecer(ta); return; }
+            x.setAttribute('aria-label', v);
+            avisar({ type: 'aria', at: Number(x.getAttribute('data-lb-al')), value: v });
+          });
+          var esFigura = x.localName === 'svg' || x.getAttribute('role') === 'img';
+          pCampo(ga, esFigura ? 'Descripción de la figura' : x.tagName === 'BUTTON' ? 'Nombre del botón' : x.tagName === 'A' ? 'Nombre del enlace' : 'Nombre', ta);
+          setTimeout(function(){ crecer(ta); }, 0);
+        });
+        ga.appendChild(nodo('p', 'nota', 'No se ve en pantalla: es lo que oye quien usa lector de pantalla. Si cambias el texto, cámbialo también aquí.'));
       }
 
       var fotos = el.tagName === 'IMG' ? [el] : Array.prototype.slice.call(el.querySelectorAll('img'));
