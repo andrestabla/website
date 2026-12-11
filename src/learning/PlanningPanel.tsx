@@ -144,7 +144,7 @@ export function PlanningPanel({ folder, workspaceName, canEdit, onClose, onSaved
   onSaved: () => void
 }) {
   const spec = folderSpec(folder.type)
-  const { confirm, dialogs } = useDialogs()
+  const { confirm, alert, dialogs } = useDialogs()
   const fileRef = useRef<HTMLInputElement>(null)
 
   const [loading, setLoading] = useState(true)
@@ -212,12 +212,22 @@ export function PlanningPanel({ folder, workspaceName, canEdit, onClose, onSaved
   const set = (key: LbPlanningField, value: LbPlanning[LbPlanningField]) => setData((prev) => ({ ...prev, [key]: value }))
 
   const save = async () => {
+    // Guardar una planeación cambia el punto de partida de los recursos de la
+    // carpeta: se confirma antes, diciendo qué campos cambian, y se avisa después.
+    const changed = LB_PLANNING_FIELDS.filter((field) => !sameField(data, saved, field.key)).map((field) => field.label)
+    if (!changed.length) return
+    const what = changed.length === 1 ? `Se guardará el cambio en «${changed[0]}».` : `Se guardarán los cambios en ${changed.length} campos:\n${changed.map((label) => `· ${label}`).join('\n')}`
+    const ok = await confirm(`${what}\n\nLos recursos de «${folder.name}» usan esta planeación como punto de partida.`, { title: 'Confirmar cambios', okLabel: 'Guardar cambios' })
+    if (!ok) return
     setBusy('save'); setError('')
+    let done = false
     try {
       take(await learningApi.planning.save(folder.id, data))
       setJustApplied(new Set())
       onSaved()
+      done = true
     } catch (e: any) { setError(e.message) } finally { setBusy('') }
+    if (done) await alert(changed.length === 1 ? `El cambio en «${changed[0]}» quedó guardado.` : `Los cambios en ${changed.length} campos quedaron guardados.`, { title: 'Planeación guardada' })
   }
 
   const upload = async (file: File) => {
