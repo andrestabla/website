@@ -609,6 +609,8 @@ const EDITOR_BRIDGE = `
       '.fila{display:flex;align-items:center;gap:8px;margin:0 0 9px;font-size:12.5px;color:#334155}.fila>span{flex:1}' +
       '.mini{width:60px;height:44px;object-fit:cover;border-radius:6px;border:1px solid #e2e8f0;background:#f8fafc}' +
       '.panel button.b{color:#3730a3;background:#eef2ff;height:28px;font-weight:600;font-size:12px}.panel button.b:hover{background:#e0e7ff}' +
+      '.panel .g.cambiado>h3>button.plg::after{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:#4f46e5;margin-left:2px}' +
+      '.panel .g>.pie{margin-top:8px}.panel button.enl{height:auto;padding:2px 0;background:none;color:#4f46e5;font-size:12px;font-weight:600;text-decoration:underline;text-underline-offset:2px}.panel button.enl:hover{background:none;color:#3730a3}' +
       '.panel button.b.larga{height:auto;min-height:28px;padding:6px 9px;white-space:normal;line-height:1.3;text-align:left}' +
       '.panel button.b.r{color:#be123c;background:#fff1f2}.panel button.b.r:hover{background:#ffe4e6}' +
       '.panel button.b[aria-pressed="true"]{background:#4f46e5;color:#fff}' +
@@ -1594,7 +1596,8 @@ const EDITOR_BRIDGE = `
       opciones(gf, 'Borde', [['Original', ''], ['Sin borde', '0'], ['Fino', '1px solid #cbd5e1'], ['Marcado', '2px solid #475569']], f['border'] || '', function(v){ formatear(el, { 'border': v || null }); });
       opciones(gf, 'Sombra', [['Original', ''], ['Sin sombra', 'none'], ['Suave', '0 4px 14px #0f172a1f'], ['Marcada', '0 12px 32px #0f172a40']], f['box-shadow'] || '', function(v){ formatear(el, { 'box-shadow': v || null }); });
       if (/^(IMG|FIGURE|VIDEO|TABLE)$/.test(el.tagName)) {
-        opciones(grupo('Tamaño'), 'Ancho', [['Original', ''], ['25 %', '25%'], ['50 %', '50%'], ['75 %', '75%'], ['100 %', '100%']], f.width || '', function(v){
+        var gz = grupo('Tamaño');
+        opciones(gz, 'Ancho', [['Original', ''], ['25 %', '25%'], ['50 %', '50%'], ['75 %', '75%'], ['100 %', '100%']], f.width || '', function(v){
           var o = { width: v || null };
           if (el.tagName === 'IMG' || el.tagName === 'VIDEO') o.height = v ? 'auto' : null;
           formatear(el, o);
@@ -1602,7 +1605,8 @@ const EDITOR_BRIDGE = `
         // Dónde queda cuando no ocupa todo el ancho. Una imagen o un video van en línea: para moverlos se vuelven bloque.
         var enLinea = el.tagName === 'IMG' || el.tagName === 'VIDEO';
         var sitio = f['margin-left'] === 'auto' && f['margin-right'] === 'auto' ? 'c' : f['margin-left'] === 'auto' ? 'd' : f['margin-right'] === 'auto' ? 'i' : '';
-        opciones(grupo('Posición'), 'Dónde queda', [['Original', ''], ['Izquierda', 'i'], ['Centro', 'c'], ['Derecha', 'd']], sitio, function(v){
+        var gp = grupo('Posición');
+        opciones(gp, 'Dónde queda', [['Original', ''], ['Izquierda', 'i'], ['Centro', 'c'], ['Derecha', 'd']], sitio, function(v){
           formatear(el, {
             'margin-left': !v ? null : v === 'i' ? '0' : 'auto',
             'margin-right': !v ? null : v === 'd' ? '0' : 'auto',
@@ -1650,6 +1654,21 @@ const EDITOR_BRIDGE = `
         ge.appendChild(ft2);
       }
       if (guardado) { var nt = nodo('p', 'nota', 'Hay un estilo copiado: elige otro bloque y pulsa «Pegar estilo».'); nt.style.marginTop = '8px'; ge.appendChild(nt); }
+      // Cada grupo dice si tiene cambios, y deja deshacer solo los suyos.
+      var soloGrupo = function(g, props){
+        if (!g || !props.some(function(k){ return !!f[k]; })) return;
+        g.classList.add('cambiado');
+        var pie = nodo('div', 'pie');
+        pie.appendChild(accion('enl', 'Volver al original', 'Deshacer solo los cambios de este grupo', function(){
+          var o = {}; props.forEach(function(k){ o[k] = null; });
+          formatear(el, o); pintarPanel();
+        }));
+        g.appendChild(pie);
+      };
+      soloGrupo(gt, ['color', 'font-size', 'font-weight', 'font-style', 'text-decoration', 'text-align', 'line-height', 'letter-spacing', 'text-transform']);
+      soloGrupo(gf, ['background-color', 'padding-top', 'padding-bottom', 'border-radius', 'overflow', 'border', 'box-shadow']);
+      soloGrupo(gz, ['width', 'height']);
+      soloGrupo(gp, ['margin-left', 'margin-right', 'display']);
       var hay = false; for (var k in f) hay = true;
       if (hay || el.__lbRico) cuerpo.appendChild(accion('b r', 'Quitar todo el formato', 'Volver al aspecto que traía la pieza', function(){ bLimpia.click(); pintarPanel(); }));
     }
