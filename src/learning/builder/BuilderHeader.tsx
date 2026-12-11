@@ -10,7 +10,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AlertTriangle, Archive, ArrowLeft, CheckCircle2, Copy, CopyPlus, ExternalLink, EyeOff, Globe, Lock,
-  MoreVertical, Package, PanelLeft, PanelRight, Trash2,
+  MoreVertical, Package, PanelLeft, PanelRight, Redo2, Trash2, Undo2,
 } from 'lucide-react'
 import { LB_ROLE_LABEL, LB_ROLE_STYLE, can, canEditStage, type LbRole } from '../lib/roles'
 import { LB_STATUS_LABEL, LB_STATUS_STYLE, type LbResourceKindSpec } from '../lib/resources'
@@ -18,11 +18,14 @@ import { learningApi, timeAgo, type ResourceDetail } from '../lib/api'
 import { Button, IconButton } from '../ui'
 import { badgeCls, buttonCls } from '../ui-classes'
 
+/** La tecla de los atajos, como la llama cada sistema. */
+const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl+'
+
 export type BuilderLayout = 'both' | 'chat' | 'panel'
 
 export function BuilderHeader({
   resource, spec, workspaceCode, workspaceName, role, kindReady,
-  saving, blockingCount, servesOriginal, layout, onToggleColumn,
+  saving, history, blockingCount, servesOriginal, layout, onToggleColumn,
   publicUrl, copied, onCopy, publishing, onTogglePublish,
   onOpenOriginal, onOpenReview, onOpenDelivery, onDuplicate, onArchive, onRemove,
 }: {
@@ -33,6 +36,8 @@ export function BuilderHeader({
   role: LbRole
   kindReady: boolean
   saving: 'idle' | 'saving' | 'saved'
+  /** Deshacer y rehacer lo editado en el recurso producido; sin él, no se enseñan. */
+  history?: { undo: number; redo: number; go: (dir: 'undo' | 'redo') => void }
   blockingCount: number
   servesOriginal: boolean
   layout: BuilderLayout
@@ -117,6 +122,24 @@ export function BuilderHeader({
             `Editado ${timeAgo(resource.updatedAt)}`
           )}
         </span>
+      )}
+
+      {history && (
+        <div className="flex shrink-0 items-center gap-0.5 rounded-lg border border-slate-200 p-0.5">
+          {([['undo', 'Deshacer', Undo2, 'Z'], ['redo', 'Rehacer', Redo2, '⇧Z']] as const).map(([dir, label, Icon, keys]) => (
+            <button
+              key={dir}
+              type="button"
+              disabled={!history[dir]}
+              onClick={() => history.go(dir)}
+              title={`${label} (${MOD}${keys})`}
+              aria-label={label}
+              className="grid h-7 w-7 place-items-center rounded-md text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 disabled:cursor-default disabled:text-slate-300 disabled:hover:bg-transparent"
+            >
+              <Icon size={15} />
+            </button>
+          ))}
+        </div>
       )}
 
       <div className="hidden flex-1 sm:block" />

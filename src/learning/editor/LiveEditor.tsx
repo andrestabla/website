@@ -170,6 +170,14 @@ const LIVE_BRIDGE = String.raw`
   });
   window.addEventListener('scroll', place, true);
   window.addEventListener('resize', place);
+  // Deshacer y rehacer valen también con el foco dentro del recurso; en un texto que se escribe, el atajo es el suyo.
+  document.addEventListener('keydown', function(event){
+    if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+    var key = (event.key || '').toLowerCase();
+    if (key !== 'z' && key !== 'y') return;
+    event.preventDefault();
+    post({ type: 'history', dir: key === 'y' || event.shiftKey ? 'redo' : 'undo' });
+  });
 
   // ── Escribir sobre el recurso ──
   function md(node){
@@ -279,7 +287,10 @@ const LIVE_BRIDGE = String.raw`
   });
 
   function restore(){
-    if (S.screen && window.__lbShow) window.__lbShow(S.screen);
+    if (S.screen && window.__lbShow) {
+      // Si la pantalla en la que se estaba ya no existe (se deshizo, se eliminó), se queda en la anterior.
+      for (var n = S.screen; n > 0; n--) { window.__lbShow(n); if (!window.__lbAt || window.__lbAt() === n) break; }
+    }
     window.scrollTo(0, S.scroll || 0);
     var el = find(S.sel);
     if (el && el.getBoundingClientRect().width) choose(el, S.sel, true);
@@ -375,6 +386,7 @@ export const LiveFrame = forwardRef<LiveHandle, {
       if (from !== activeRef.current) return
       if (data.type === 'where') { where.current = { ...where.current, screen: Number(data.screen) || 0, scroll: Number(data.scroll) || 0 }; return }
       if (data.type === 'typing') { setTyping(!!data.on); return }
+      if (data.type === 'history') { window.dispatchEvent(new CustomEvent('lb-history', { detail: data.dir })); return }
       if (data.type === 'select') where.current = { ...where.current, sel: data.anchor || '' }
       send.current(data as LiveMessage)
     }

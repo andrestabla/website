@@ -48,6 +48,7 @@ import type { TeamMember } from './CommentBits'
 import { StageWriter } from './editor/StageWriter'
 import { ResourceIdContext } from './editor/ImageUpload'
 import { UnsavedDialog } from './builder/UnsavedDialog'
+import { useTrail } from './builder/useTrail'
 import type { WriterGuard } from './editor/StageWriter'
 import { ActivityView } from './builder/ActivityView'
 import { usePoll } from './lib/usePoll'
@@ -211,6 +212,7 @@ export function ResourceBuilder() {
       setDirectives(payload.directives)
       setRole(payload.role)
       setContent(payload.resource.content)
+      resetTrail(payload.resource.content)
       rev.current = payload.contentRev || ''
       conflicted.current = false
       dirty.current = false
@@ -331,7 +333,7 @@ export function ResourceBuilder() {
   )
 
   /** El guion se guarda solo: se acumulan las pulsaciones y se envía una vez. */
-  const onContentChange = useCallback(
+  const applyContent = useCallback(
     (next: LbResourceContent) => {
       setContent(next)
       dirty.current = true
@@ -342,6 +344,11 @@ export function ResourceBuilder() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [directives, resource?.kind, save]
   )
+
+  /** Deshacer y rehacer lo editado en el recurso producido; cada paso se guarda solo, como cualquier cambio. */
+  const history = useTrail<LbResourceContent>(applyContent, tab === 'guion' && editProduced)
+  const onContentChange = history.record
+  const resetTrail = history.reset
 
   useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current) }, [])
   useEffect(() => {
@@ -529,6 +536,7 @@ export function ResourceBuilder() {
     try {
       const payload = await learningApi.resources.revertPublished(resource.id)
       setContent(payload.content)
+      resetTrail(payload.content)
       if (payload.contentRev) rev.current = payload.contentRev
       setIssues(payload.issues || [])
       setPreviewNonce((value) => value + 1)
@@ -626,6 +634,7 @@ export function ResourceBuilder() {
     try {
       const payload = await learningApi.resources.restore(resourceId, versionId)
       setContent(payload.content)
+      resetTrail(payload.content)
       if (payload.contentRev) rev.current = payload.contentRev
       setIssues(payload.issues || [])
       setPreviewNonce((value) => value + 1)
@@ -971,6 +980,7 @@ export function ResourceBuilder() {
         role={role}
         kindReady={producible}
         saving={saving}
+        history={tab === 'guion' && editProduced && producible ? { ...history.steps, go: history.go } : undefined}
         blockingCount={blocking.length}
         servesOriginal={servesOriginal(resource.kind, content, final)}
         layout={layout}
