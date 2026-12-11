@@ -21,6 +21,7 @@
 // Se importa el analizador por su archivo y no por la raíz del paquete: los
 // tipos de la raíz traen `/// <reference lib="dom" />`, que mete la librería
 // DOM en la compilación del API y cambia el tipo de `fetch` para todo lo demás.
+import { notesCss } from '../../src/learning/lib/doc-notes.js'
 import xmldom from '@xmldom/xmldom/lib/dom-parser.js'
 
 const { DOMParser } = xmldom as { DOMParser: new (options?: unknown) => { parseFromString(xml: string, type: string): any } }
@@ -1252,7 +1253,7 @@ function renderPptx(pack: Pack): { html: string; units: number } {
  * con la página y no con el fragmento guardado: así se pueden afinar sin
  * volver a convertir ningún documento.
  */
-export const OFFICE_CSS = `
+export const OFFICE_CSS = `${notesCss('.lb-doc')}
 .lb-doc{box-sizing:border-box;margin:0 auto;color:#0f172a;font-family:Calibri,'Segoe UI',system-ui,-apple-system,sans-serif}
 .lb-doc *{box-sizing:border-box}
 .lb-docx{max-width:860px;background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:56px 64px;font-size:11pt;line-height:1.5;
