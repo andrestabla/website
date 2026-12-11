@@ -9,8 +9,8 @@
  * cambia —la cabecera de marca, las variables de color, la tipografía, el pie,
  * el shim de SCORM y el markdown mínimo del editor— se escribe aquí una vez.
  */
-import type { LbDirectives } from '../../src/learning/lib/directives.js'
-import { escapeHtml, type LbRenderMeta, type LbRenderMode } from '../../src/learning/lib/render-ova.js'
+import type { LbDirectives } from './directives.js'
+import { escapeHtml, type LbRenderMeta, type LbRenderMode } from './render-ova.js'
 
 export { escapeHtml }
 export type { LbRenderMeta, LbRenderMode }
@@ -98,20 +98,34 @@ a{color:var(--lb-accent)}
 `
 }
 
+/**
+ * Marca un texto como editable sobre el recurso: el editor en línea lo vuelve
+ * escribible y sabe a qué campo del contenido corresponde. `multi` es para la
+ * prosa, que admite párrafos. En lo publicado es un atributo inerte.
+ */
+export function ed(path: string, multi = false): string {
+  return ` data-lb-edit="${escapeHtml(path)}"${multi ? ' data-lb-multi="1"' : ''}`
+}
+
+/** Marca una unidad del recurso (escena, intervención, plano, módulo) para abrir sus opciones. */
+export function unit(id: string): string {
+  return ` data-lb-unit="${escapeHtml(id)}"`
+}
+
 /** Portada común: antetítulo, título, subtítulo, presentación y resultados. */
 export function coverHtml(
   cover: { kicker?: string; title?: string; subtitle?: string; summary?: string; outcomes?: string[] },
   meta: LbRenderMeta,
   extra = ''
 ): string {
-  return `<section class="lb-cover">
-    ${cover.kicker || meta.course ? `<div class="k">${inline(cover.kicker || meta.course)}</div>` : ''}
-    <h1>${inline(cover.title || meta.title)}</h1>
-    ${cover.subtitle ? `<p class="s">${inline(cover.subtitle)}</p>` : ''}
-    ${cover.summary ? `<div class="sum">${prose(cover.summary)}</div>` : ''}
+  return `<section class="lb-cover"${unit('cover')}>
+    ${cover.kicker || meta.course ? `<div class="k"${ed('cover/kicker')}>${inline(cover.kicker || meta.course)}</div>` : ''}
+    <h1${ed('cover/title')}>${inline(cover.title || meta.title)}</h1>
+    ${cover.subtitle ? `<p class="s"${ed('cover/subtitle')}>${inline(cover.subtitle)}</p>` : ''}
+    ${cover.summary ? `<div class="sum"${ed('cover/summary', true)}>${prose(cover.summary)}</div>` : ''}
     ${(cover.outcomes || []).length
       ? `<div class="lb-outcomes"><h2>Resultados de aprendizaje</h2><ul>${(cover.outcomes || [])
-          .map((outcome) => `<li>${inline(outcome)}</li>`)
+          .map((outcome, i) => `<li${ed(`cover/outcomes/${i}`)}>${inline(outcome)}</li>`)
           .join('')}</ul></div>`
       : ''}
     ${extra}

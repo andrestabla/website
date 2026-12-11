@@ -34,7 +34,10 @@ export function PodcastEditor({
   onChange,
   commentsByAnchor,
   onOpenComments,
+  focusUnit,
 }: {
+  /** La unidad que se tocó sobre el recurso: el editor se abre en ella. */
+  focusUnit?: string
   resourceId: string
   content: LbPodcastContent
   directives: LbDirectives
@@ -43,7 +46,7 @@ export function PodcastEditor({
   commentsByAnchor?: Map<string, { total: number; open: number }>
   onOpenComments?: (anchor: string) => void
 }) {
-  const [tab, setTab] = useState<'guion' | 'voces' | 'portada'>('guion')
+  const [tab, setTab] = useState<'guion' | 'voces' | 'portada'>(focusUnit === 'cover' ? 'portada' : 'guion')
   const [voices, setVoices] = useState<VoiceRow[] | null>(null)
   const [voiceError, setVoiceError] = useState('')
   const [speaking, setSpeaking] = useState<string>('')
@@ -203,7 +206,7 @@ function CueRow({
   const canSpeak = !!cue.text.trim() && !!(speaker?.voiceId || speakers.length)
 
   return (
-    <article className={`mb-2 rounded-xl border bg-white ${hasErrors ? 'border-rose-300' : 'border-slate-200'}`}>
+    <article data-lb-row={`cue:${cue.id}`} className={`mb-2 scroll-mt-4 rounded-xl border bg-white ${hasErrors ? 'border-rose-300' : 'border-slate-200'}`}>
       <header className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-3 py-2">
         <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-slate-200 text-lb-2xs font-bold text-slate-500">
           {index + 1}

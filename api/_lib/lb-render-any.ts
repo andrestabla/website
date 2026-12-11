@@ -21,11 +21,11 @@ import type { LbVideoContent } from '../../src/learning/lib/video.js'
 import type { LbDirectives } from '../../src/learning/lib/directives.js'
 import { renderOvaHtml, type LbRenderMeta, type LbRenderMode } from '../../src/learning/lib/render-ova.js'
 import { renderLecturaHtml } from '../../src/learning/lib/render-lectura.js'
-import { renderInteractiveHtml } from './lb-render-interactive.js'
+import { renderInteractiveHtml } from '../../src/learning/lib/render-interactive.js'
 import { renderMirrorHtml } from './lb-render-mirror.js'
-import { renderPodcastHtml } from './lb-render-podcast.js'
-import { renderRouteHtml } from './lb-render-route.js'
-import { renderVideoHtml } from './lb-render-video.js'
+import { renderPodcastHtml } from '../../src/learning/lib/render-podcast.js'
+import { renderRouteHtml } from '../../src/learning/lib/render-route.js'
+import { renderVideoHtml } from '../../src/learning/lib/render-video.js'
 
 export function renderResourceHtml(options: {
   kind: string

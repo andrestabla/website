@@ -33,7 +33,10 @@ export function RouteEditor({
   onChange,
   commentsByAnchor,
   onOpenComments,
+  focusUnit,
 }: {
+  /** La unidad que se tocó sobre el recurso: el editor se abre en ella. */
+  focusUnit?: string
   content: LbRouteContent
   directives: LbDirectives
   issues: LbIssue[]
@@ -41,7 +44,10 @@ export function RouteEditor({
   commentsByAnchor?: Map<string, { total: number; open: number }>
   onOpenComments?: (anchor: string) => void
 }) {
-  const [selected, setSelected] = useState<string>(content.modules[0]?.id || 'cover')
+  const [selected, setSelected] = useState<string>(() => {
+    const asked = focusUnit?.startsWith('module:') ? focusUnit.slice(7) : focusUnit === 'cover' ? 'cover' : ''
+    return asked === 'cover' || content.modules.some((row) => row.id === asked) ? asked : content.modules[0]?.id || 'cover'
+  })
 
   const issuesByModule = new Map<string, number>()
   for (const issue of issues) {

@@ -12,7 +12,7 @@ import type { LbDirectives } from '../../src/learning/lib/directives.js'
 import {
   completionScript, coverHtml, escapeHtml, renderDocument,
   type LbRenderMeta, type LbRenderMode,
-} from './lb-render-kit.js'
+} from '../../src/learning/lib/render-kit.js'
 
 const CSS = `
 .mr-sum{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}

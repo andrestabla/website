@@ -20,7 +20,7 @@ import type { LbFinal } from '../../src/learning/lib/final.js'
 import {
   clock, completionScript, escapeHtml, inline, renderDocument,
   type LbRenderMeta, type LbRenderMode,
-} from './lb-render-kit.js'
+} from '../../src/learning/lib/render-kit.js'
 
 const CSS = `
 .md-cover{padding:26px 0 6px}

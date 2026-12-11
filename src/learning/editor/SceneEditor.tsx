@@ -36,7 +36,10 @@ export function SceneEditor({
   onChange,
   commentsByAnchor,
   onOpenComments,
+  focusUnit,
 }: {
+  /** La unidad que se tocó sobre el recurso: el editor se abre en ella. */
+  focusUnit?: string
   content: LbInteractiveContent
   directives: LbDirectives
   issues: LbIssue[]
@@ -44,7 +47,10 @@ export function SceneEditor({
   commentsByAnchor?: Map<string, { total: number; open: number }>
   onOpenComments?: (anchor: string) => void
 }) {
-  const [selectedScene, setSelectedScene] = useState<string>(content.scenes[0]?.id || 'cover')
+  const [selectedScene, setSelectedScene] = useState<string>(() => {
+    const asked = focusUnit?.startsWith('scene:') ? focusUnit.slice(6) : focusUnit === 'cover' ? 'cover' : ''
+    return asked === 'cover' || content.scenes.some((scene) => scene.id === asked) ? asked : content.scenes[0]?.id || 'cover'
+  })
   const [selectedSpot, setSelectedSpot] = useState<string>('')
   const stageRef = useRef<HTMLDivElement>(null)
   const dragging = useRef<string>('')

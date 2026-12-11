@@ -26,6 +26,8 @@ export type LiveMessage =
   | { type: 'remove'; anchor: string }
   | { type: 'add'; anchor: string }
   | { type: 'text'; anchor: string; field: string; value: string }
+  /** Un texto marcado por su ruta dentro del contenido (los tipos que no son de bloques). */
+  | { type: 'field'; path: string; value: string }
 
 export type LiveHandle = { go: (anchor: string) => void }
 
@@ -54,6 +56,7 @@ function withPlaceholders(content: LbContent): LbContent {
 const LIVE_CSS = String.raw`
 html{scroll-behavior:auto !important}
 [data-lb-anchor^="block:"]{position:relative}
+[data-lb-unit]:hover{outline:2px dashed color-mix(in srgb,var(--lb-accent) 45%,transparent);outline-offset:4px}
 [data-lb-anchor^="block:"]:hover{outline:2px dashed color-mix(in srgb,var(--lb-accent) 55%,transparent);outline-offset:4px;cursor:pointer}
 .lbe-sel,.lbe-sel:hover{outline:2px solid var(--lb-accent) !important;outline-offset:4px}
 [data-lbe-field]{cursor:text;border-radius:4px;transition:box-shadow .15s}
@@ -81,10 +84,13 @@ const LIVE_BRIDGE = String.raw`
 (function(){
   var S = window.__lbe || {};
   var SLIDES = !!document.querySelector('.sl-screen');
+  // Los tipos que no son de bloques marcan sus unidades y sus textos de otro modo.
+  var UNITS = !!document.querySelector('[data-lb-unit]');
+  var MARK = UNITS ? 'data-lb-unit' : 'data-lb-anchor';
   var sel = null, selAnchor = '';
   function post(message){ message.lbe = 1; window.parent.postMessage(message, '*'); }
-  function find(anchor){ return anchor ? document.querySelector('[data-lb-anchor="' + anchor + '"]') : null; }
-  function kindOf(anchor){ return anchor === 'cover' ? 'cover' : anchor.indexOf('lesson:') === 0 ? 'lesson' : 'block'; }
+  function find(anchor){ return anchor ? document.querySelector('[' + MARK + '="' + anchor + '"]') : null; }
+  function kindOf(anchor){ return UNITS ? 'unit' : anchor === 'cover' ? 'cover' : anchor.indexOf('lesson:') === 0 ? 'lesson' : 'block'; }
 
   // ── La barra del componente elegido ──
   var bar = document.createElement('div');
@@ -101,7 +107,7 @@ const LIVE_BRIDGE = String.raw`
     bar.innerHTML = '';
     if (!sel) { bar.classList.remove('is-on'); return; }
     var anchor = selAnchor, kind = kindOf(anchor);
-    button(kind === 'cover' ? 'Editar la portada' : kind === 'lesson' ? 'Editar el encabezado' : 'Editar', 'Abrir sus opciones', 'lbe-main', function(){ post({ type: 'edit', anchor: anchor }); });
+    button(kind === 'unit' ? 'Abrir sus opciones' : kind === 'cover' ? 'Editar la portada' : kind === 'lesson' ? 'Editar el encabezado' : 'Editar', 'Abrir sus opciones', 'lbe-main', function(){ post({ type: 'edit', anchor: anchor }); });
     if (kind === 'block') {
       rule();
       button('↑', 'Subir', '', function(){ post({ type: 'move', anchor: anchor, delta: -1 }); });
@@ -136,19 +142,20 @@ const LIVE_BRIDGE = String.raw`
     var target = event.target;
     if (!target.closest) return;
     if (target.closest('.lbe-bar')) return;
+    // Cualquier toque puede haber cambiado de pantalla: se anota dónde se queda.
+    setTimeout(report, 80);
     var plus = target.closest('.lbe-add button');
     if (plus) { post({ type: 'add', anchor: plus.getAttribute('data-anchor') }); return; }
     if (target.closest('a[href]')) event.preventDefault();
-    var el = target.closest('[data-lb-anchor]');
+    var el = target.closest('[' + MARK + ']');
     if (!el) { choose(null); return; }
-    var anchor = el.getAttribute('data-lb-anchor');
+    var anchor = el.getAttribute(MARK);
     if (kindOf(anchor) === 'lesson' && !target.closest('h1,h2,.lb-lesson__hero,.lc-sec__head,.lc-sec__k')) { choose(null); return; }
     choose(el, anchor);
-    setTimeout(report, 80);
   }, true);
   document.addEventListener('dblclick', function(event){
-    var el = event.target.closest && event.target.closest('[data-lb-anchor]');
-    if (el && !event.target.closest('[data-lbe-field]')) post({ type: 'edit', anchor: el.getAttribute('data-lb-anchor') });
+    var el = event.target.closest && event.target.closest('[' + MARK + ']');
+    if (el && !event.target.closest('[data-lbe-field]')) post({ type: 'edit', anchor: el.getAttribute(MARK) });
   });
   window.addEventListener('scroll', place, true);
   window.addEventListener('resize', place);
@@ -177,7 +184,8 @@ const LIVE_BRIDGE = String.raw`
     function send(){
       var value = md(el).replace(/ /g, ' ').replace(/\n{3,}/g, '\n\n').trim();
       if (!multi) value = value.replace(/\s*\n+\s*/g, ' ');
-      post({ type: 'text', anchor: anchor, field: field, value: value });
+      if (anchor) post({ type: 'text', anchor: anchor, field: field, value: value });
+      else post({ type: 'field', path: field, value: value });
     }
     el.addEventListener('input', function(){ clearTimeout(timer); timer = setTimeout(send, 250); });
     el.addEventListener('focus', function(){ post({ type: 'typing', on: true }); });
@@ -193,8 +201,11 @@ const LIVE_BRIDGE = String.raw`
       document.execCommand('insertText', false, multi ? text : text.replace(/\s*\n+\s*/g, ' '));
     });
   }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-lb-edit]'), function(el){
+    editable(el, '', el.getAttribute('data-lb-edit'), el.getAttribute('data-lb-multi') === '1');
+  });
   function owner(el){ var at = el.closest('[data-lb-anchor]'); return at ? at.getAttribute('data-lb-anchor') : ''; }
-  if (!SLIDES) {
+  if (!SLIDES && !UNITS) {
     [
       ['.lb-cover h1, .lc-head h1', 'title', false],
       ['.lb-cover__sub, .lc-sub', 'subtitle', false],
@@ -266,11 +277,14 @@ const LIVE_BRIDGE = String.raw`
 })();
 `
 
+const NO_ISSUES: LbIssue[] = []
+
 function renderLive(kind: string, meta: LbRenderMeta, content: LbContent, directives: LbDirectives): string {
   const options = { meta, content: withPlaceholders(content), directives, mode: 'preview' as const }
   return kind === 'LECTURA' ? renderLecturaHtml(options) : renderOvaHtml(options)
 }
 
+/** El editor sobre un recurso de bloques: lo pinta y lo entrega al marco. */
 export const LiveEditor = forwardRef<LiveHandle, {
   kind: string
   meta: LbRenderMeta
@@ -279,6 +293,21 @@ export const LiveEditor = forwardRef<LiveHandle, {
   issues: LbIssue[]
   onMessage: (message: LiveMessage) => void
 }>(function LiveEditor({ kind, meta, content, directives, issues, onMessage }, handle) {
+  const html = useMemo(() => {
+    try { return renderLive(kind, meta, content, directives) } catch { return '' }
+  }, [kind, meta, content, directives])
+  return <LiveFrame ref={handle} html={html} issues={issues} onMessage={onMessage} />
+})
+
+/**
+ * El marco: recibe la página del recurso ya pintada, le pone la capa de
+ * edición y la cambia sin parpadeo. Sirve a cualquier tipo de recurso.
+ */
+export const LiveFrame = forwardRef<LiveHandle, {
+  html: string
+  issues?: LbIssue[]
+  onMessage: (message: LiveMessage) => void
+}>(function LiveFrame({ html, issues = NO_ISSUES, onMessage }, handle) {
   const frames = [useRef<HTMLIFrameElement>(null), useRef<HTMLIFrameElement>(null)]
   const [docs, setDocs] = useState<[string, string]>(['', ''])
   const [active, setActive] = useState(0)
@@ -296,9 +325,6 @@ export const LiveEditor = forwardRef<LiveHandle, {
     return map
   }, [issues])
 
-  const html = useMemo(() => {
-    try { return renderLive(kind, meta, content, directives) } catch { return '' }
-  }, [kind, meta, content, directives])
   // Lo que identifica una pintura: el recurso y lo que se le señala encima.
   const signature = useMemo(() => html + JSON.stringify(issueMap), [html, issueMap])
 

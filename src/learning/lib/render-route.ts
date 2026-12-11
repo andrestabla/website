@@ -12,12 +12,12 @@
 import {
   LB_ACTIVITY_LABEL, LB_ACTIVITY_MODE_LABEL, routeCoverage, routeHours,
   type LbRouteContent,
-} from '../../src/learning/lib/route.js'
-import type { LbDirectives } from '../../src/learning/lib/directives.js'
+} from './route.js'
+import type { LbDirectives } from './directives.js'
 import {
   completionScript, coverHtml, escapeHtml, inline, prose, renderDocument,
-  type LbRenderMeta, type LbRenderMode,
-} from './lb-render-kit.js'
+  type LbRenderMeta, type LbRenderMode, ed, unit,
+} from './render-kit.js'
 
 const CSS = `
 .rt-sum{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
@@ -95,18 +95,18 @@ export function renderRouteHtml(options: {
   </div>
   ${content.competencies.length
     ? `<div class="rt-comp"><h2>Competencias del curso</h2><ol>${content.competencies
-        .map((row) => `<li>${inline(row)}</li>`)
+        .map((row, i) => `<li${ed(`competencies/${i}`)}>${inline(row)}</li>`)
         .join('')}</ol></div>`
     : ''}`
 
   const facts = [
-    content.audience ? { label: 'A quién va dirigido', value: content.audience } : null,
-    content.prerequisites ? { label: 'De qué se parte', value: content.prerequisites } : null,
-  ].filter(Boolean) as Array<{ label: string; value: string }>
+    content.audience ? { label: 'A quién va dirigido', value: content.audience, path: 'audience' } : null,
+    content.prerequisites ? { label: 'De qué se parte', value: content.prerequisites, path: 'prerequisites' } : null,
+  ].filter(Boolean) as Array<{ label: string; value: string; path: string }>
 
   const factsCard = facts.length
     ? `<section class="lb-card"><div class="rt-facts">${facts
-        .map((fact) => `<div class="rt-fact"><b>${escapeHtml(fact.label)}</b><p>${inline(fact.value)}</p></div>`)
+        .map((fact) => `<div class="rt-fact"><b>${escapeHtml(fact.label)}</b><p${ed(fact.path)}>${inline(fact.value)}</p></div>`)
         .join('')}</div></section>`
     : ''
 
@@ -117,13 +117,13 @@ export function renderRouteHtml(options: {
         .map(
           (activity) => `<tr>
             <td class="rt-act">
-              <b>${inline(activity.title)}</b>
-              ${activity.description ? `<span>${inline(activity.description)}</span>` : ''}
+              <b${ed(`modules/${item.id}/activities/${activity.id}/title`)}>${inline(activity.title)}</b>
+              ${activity.description ? `<span${ed(`modules/${item.id}/activities/${activity.id}/description`)}>${inline(activity.description)}</span>` : ''}
             </td>
             <td data-label="Tipo">${escapeHtml(LB_ACTIVITY_LABEL[activity.kind])}</td>
             <td data-label="Modalidad">${escapeHtml(LB_ACTIVITY_MODE_LABEL[activity.mode])}</td>
             <td class="rt-hours" data-label="Horas">${activity.hours} h</td>
-            <td class="rt-ev" data-label="Evidencia">${activity.evidence ? inline(activity.evidence) : '—'}</td>
+            <td class="rt-ev" data-label="Evidencia">${activity.evidence ? `<span${ed(`modules/${item.id}/activities/${activity.id}/evidence`)}>${inline(activity.evidence)}</span>` : '—'}</td>
             <td data-label="Recurso">${activity.resourceCode
               ? `<span class="rt-code">${escapeHtml(activity.resourceCode)}</span>`
               : '<span class="rt-todo">Por producir</span>'}</td>
@@ -131,14 +131,14 @@ export function renderRouteHtml(options: {
         )
         .join('')
 
-      return `<section class="lb-card rt-mod">
+      return `<section class="lb-card rt-mod"${unit(`module:${item.id}`)}>
         <div class="rt-mod-top">
           <span class="rt-num">${index + 1}</span>
-          <h3>${inline(item.title)}</h3>
+          <h3${ed(`modules/${item.id}/title`)}>${inline(item.title)}</h3>
           ${item.weeks ? `<span class="lb-chip rt-weeks">${item.weeks} semana(s)</span>` : ''}
         </div>
-        ${item.summary ? prose(item.summary) : ''}
-        ${item.outcome ? `<div class="rt-out"><b>Al terminar</b>${inline(item.outcome)}</div>` : ''}
+        ${item.summary ? `<div${ed(`modules/${item.id}/summary`, true)}>${prose(item.summary)}</div>` : ''}
+        ${item.outcome ? `<div class="rt-out"><b>Al terminar</b><span${ed(`modules/${item.id}/outcome`)}>${inline(item.outcome)}</span></div>` : ''}
         ${item.activities.length
           ? `<table class="rt">
               <thead><tr><th>Actividad</th><th>Tipo</th><th>Modalidad</th><th>Horas</th><th>Evidencia</th><th>Recurso</th></tr></thead>
@@ -151,7 +151,7 @@ export function renderRouteHtml(options: {
     .join('')
 
   const assessment = content.assessment
-    ? `<section class="lb-card"><h2 class="lb-h">Evaluación del curso</h2>${prose(content.assessment)}</section>`
+    ? `<section class="lb-card"><h2 class="lb-h">Evaluación del curso</h2><div${ed('assessment', true)}>${prose(content.assessment)}</div></section>`
     : ''
 
   const body = `

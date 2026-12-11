@@ -11,12 +11,12 @@
  * La transcripción va siempre, haya video o no: es lo que hace el recurso
  * utilizable sin sonido, buscable y citable.
  */
-import { LB_SHOT_KIND_LABEL, shotStarts, videoSeconds, type LbVideoContent } from '../../src/learning/lib/video.js'
-import type { LbDirectives } from '../../src/learning/lib/directives.js'
+import { LB_SHOT_KIND_LABEL, shotStarts, videoSeconds, type LbVideoContent } from './video.js'
+import type { LbDirectives } from './directives.js'
 import {
   clock, completionScript, coverHtml, escapeHtml, inline, prose, renderDocument,
-  type LbRenderMeta, type LbRenderMode,
-} from './lb-render-kit.js'
+  type LbRenderMeta, type LbRenderMode, ed, unit,
+} from './render-kit.js'
 
 const CSS = `
 .vd-stage{background:#000;border-radius:var(--lb-radius);overflow:hidden;margin-top:16px}
@@ -125,7 +125,7 @@ export function renderVideoHtml(options: {
       const still = shot.still?.url
         ? `<div class="vd-still"><img src="${escapeHtml(shot.still.url)}" alt="${escapeHtml(shot.still.alt || '')}" loading="lazy"></div>`
         : `<div class="vd-still is-empty">Sin fotograma</div>`
-      return `<div class="vd-shot" data-at="${starts[index]}">
+      return `<div class="vd-shot" data-at="${starts[index]}"${unit(`shot:${shot.id}`)}>
         <div class="vd-time">
           <button type="button" class="vd-at"${film?.url ? '' : ' disabled'}>${escapeHtml(clock(starts[index]))}</button>
           <span class="vd-dur">${shot.seconds} s</span>
@@ -133,10 +133,10 @@ export function renderVideoHtml(options: {
         </div>
         ${still}
         <div>
-          <p class="vd-title">${index + 1}. ${inline(shot.title)}</p>
-          ${shot.visual ? `<p class="vd-visual">${inline(shot.visual)}</p>` : ''}
-          ${shot.narration ? `<div class="vd-says">${prose(shot.narration)}</div>` : ''}
-          ${shot.onScreen ? `<p class="vd-onscreen"><b>En pantalla</b> · ${inline(shot.onScreen)}</p>` : ''}
+          <p class="vd-title">${index + 1}. <span${ed(`shots/${shot.id}/title`)}>${inline(shot.title)}</span></p>
+          ${shot.visual ? `<p class="vd-visual"${ed(`shots/${shot.id}/visual`)}>${inline(shot.visual)}</p>` : ''}
+          ${shot.narration ? `<div class="vd-says"${ed(`shots/${shot.id}/narration`, true)}>${prose(shot.narration)}</div>` : ''}
+          ${shot.onScreen ? `<p class="vd-onscreen"><b>En pantalla</b> · <span${ed(`shots/${shot.id}/onScreen`)}>${inline(shot.onScreen)}</span></p>` : ''}
         </div>
       </div>`
     })

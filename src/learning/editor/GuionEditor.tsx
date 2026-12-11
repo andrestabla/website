@@ -229,6 +229,7 @@ export function GuionEditor({
   }
   /** Lo que se hace sobre el recurso llega aquí y cambia el contenido. */
   const onLive = (message: LiveMessage) => {
+    if (message.type === 'field') return
     if (message.type === 'select') {
       if (!message.anchor) return
       const next = panelFor(message.anchor)

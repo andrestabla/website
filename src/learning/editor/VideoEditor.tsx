@@ -39,7 +39,10 @@ export function VideoEditor({
   onChange,
   commentsByAnchor,
   onOpenComments,
+  focusUnit,
 }: {
+  /** La unidad que se tocó sobre el recurso: el editor se abre en ella. */
+  focusUnit?: string
   content: LbVideoContent
   directives: LbDirectives
   issues: LbIssue[]
@@ -47,7 +50,7 @@ export function VideoEditor({
   commentsByAnchor?: Map<string, { total: number; open: number }>
   onOpenComments?: (anchor: string) => void
 }) {
-  const [tab, setTab] = useState<'planos' | 'pieza' | 'portada'>('planos')
+  const [tab, setTab] = useState<'planos' | 'pieza' | 'portada'>(focusUnit === 'cover' ? 'portada' : 'planos')
 
   const issuesByShot = new Map<string, LbIssue[]>()
   for (const issue of issues) {
@@ -171,7 +174,7 @@ function ShotCard({
   const tight = needs > 0 && needs > shot.seconds * 1.2
 
   return (
-    <article className={`mb-2 rounded-xl border bg-white ${hasErrors ? 'border-rose-300' : 'border-slate-200'}`}>
+    <article data-lb-row={`shot:${shot.id}`} className={`mb-2 scroll-mt-4 rounded-xl border bg-white ${hasErrors ? 'border-rose-300' : 'border-slate-200'}`}>
       <header className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-3 py-2">
         <span className="font-mono text-lb-sm font-bold text-slate-700">{clock(startsAt)}</span>
         <input

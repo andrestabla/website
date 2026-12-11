@@ -9,9 +9,10 @@
  * porcentaje, así que la composición se mantiene a cualquier ancho: en el
  * portátil del diseñador, en el proyector del aula y dentro del marco del LMS.
  */
-import type { LbInteractiveContent } from '../../src/learning/lib/interactive.js'
-import type { LbDirectives } from '../../src/learning/lib/directives.js'
-import { escapeHtml, type LbRenderMeta, type LbRenderMode } from '../../src/learning/lib/render-ova.js'
+import type { LbInteractiveContent } from './interactive.js'
+import type { LbDirectives } from './directives.js'
+import { escapeHtml, type LbRenderMeta, type LbRenderMode } from './render-ova.js'
+import { ed, unit } from './render-kit.js'
 
 function inline(value: unknown): string {
   return escapeHtml(value)
@@ -166,6 +167,8 @@ function player(mode: LbRenderMode, completion: LbDirectives['exports']['complet
     if (window.LBSCORM) window.LBSCORM.bookmark(String(index));
   }
 
+  // El editor en línea vuelve a la escena en la que se estaba tras cada cambio.
+  window.__lbShow = show; window.__lbAt = function(){ var at = 0; scenes.forEach(function(scene, i){ if (scene.classList.contains('is-active')) at = i; }); return at; };
   steps.forEach(function(step, i){ step.addEventListener('click', function(){ show(i); }); });
 
   document.addEventListener('click', function(event){
@@ -223,15 +226,15 @@ export function renderInteractiveHtml(options: {
     ...scenes.map((scene, i) => `<button type="button" class="ip-step">${i + 1}. ${escapeHtml(scene.title)}</button>`),
   ].join('')
 
-  const coverHtml = `<section class="ip-scene is-active">
+  const coverHtml = `<section class="ip-scene is-active"${unit('cover')}>
     <div class="ip-cover">
-      ${cover.kicker || meta.course ? `<div class="k">${inline(cover.kicker || meta.course)}</div>` : ''}
-      <h1>${inline(docTitle)}</h1>
-      ${cover.subtitle ? `<p class="s">${inline(cover.subtitle)}</p>` : ''}
-      ${cover.summary ? `<div class="sum">${prose(cover.summary)}</div>` : ''}
+      ${cover.kicker || meta.course ? `<div class="k"${ed('cover/kicker')}>${inline(cover.kicker || meta.course)}</div>` : ''}
+      <h1${ed('cover/title')}>${inline(docTitle)}</h1>
+      ${cover.subtitle ? `<p class="s"${ed('cover/subtitle')}>${inline(cover.subtitle)}</p>` : ''}
+      ${cover.summary ? `<div class="sum"${ed('cover/summary', true)}>${prose(cover.summary)}</div>` : ''}
       ${(cover.outcomes || []).length
         ? `<div class="ip-outcomes"><h2>Resultados de aprendizaje</h2><ul>${(cover.outcomes || [])
-            .map((o) => `<li>${inline(o)}</li>`)
+            .map((o, i) => `<li${ed(`cover/outcomes/${i}`)}>${inline(o)}</li>`)
             .join('')}</ul></div>`
         : ''}
       <div class="ip-nav"><button type="button" class="ip-btn" data-go="1">Explorar</button></div>
@@ -258,8 +261,8 @@ export function renderInteractiveHtml(options: {
         .map(
           (hotspot) => `<div class="ip-panel" data-for="${escapeHtml(hotspot.id)}">
             <button type="button" class="ip-close" aria-label="Cerrar">×</button>
-            <h3>${inline(hotspot.label)}</h3>
-            ${hotspot.body ? prose(hotspot.body) : ''}
+            <h3${ed(`scenes/${scene.id}/hotspots/${hotspot.id}/label`)}>${inline(hotspot.label)}</h3>
+            ${hotspot.body ? `<div${ed(`scenes/${scene.id}/hotspots/${hotspot.id}/body`, true)}>${prose(hotspot.body)}</div>` : ''}
             ${hotspot.media?.url ? `<img src="${escapeHtml(hotspot.media.url)}" alt="${escapeHtml(hotspot.media.alt || '')}" loading="lazy">` : ''}
           </div>`
         )
@@ -271,8 +274,8 @@ export function renderInteractiveHtml(options: {
         .map((hotspot) => `<button type="button" data-spot="${escapeHtml(hotspot.id)}">${escapeHtml(hotspot.label)}</button>`)
         .join('')
 
-      return `<section class="ip-scene">
-        ${scene.intro ? `<p class="ip-intro">${inline(scene.intro)}</p>` : ''}
+      return `<section class="ip-scene"${unit(`scene:${scene.id}`)}>
+        ${scene.intro ? `<p class="ip-intro"${ed(`scenes/${scene.id}/intro`)}>${inline(scene.intro)}</p>` : ''}
         <div class="ip-stage${scene.background?.url ? '' : ' no-bg'}">
           ${scene.background?.url ? `<img src="${escapeHtml(scene.background.url)}" alt="${escapeHtml(scene.background.alt || '')}">` : ''}
           ${spots}

@@ -14,12 +14,12 @@
  */
 import {
   LB_PODCAST_PART_LABEL, podcastSeconds, type LbPodcastContent,
-} from '../../src/learning/lib/podcast.js'
-import type { LbDirectives } from '../../src/learning/lib/directives.js'
+} from './podcast.js'
+import type { LbDirectives } from './directives.js'
 import {
   clock, completionScript, coverHtml, escapeHtml, inline, prose, renderDocument,
-  type LbRenderMeta, type LbRenderMode,
-} from './lb-render-kit.js'
+  type LbRenderMeta, type LbRenderMode, ed, unit,
+} from './render-kit.js'
 
 const CSS = `
 .pc-player{position:sticky;top:0;z-index:5;background:var(--lb-surface);border-radius:var(--lb-radius);
@@ -177,15 +177,15 @@ export function renderPodcastHtml(options: {
       const stamp = hasAudio
         ? `<button type="button" class="pc-at">${escapeHtml(playlist ? `Pista ${index + 1}` : clock(starts[index]))}</button>`
         : ''
-      return `<div class="pc-cue" data-who="${escapeHtml(who)}"${at}${src}>
+      return `<div class="pc-cue" data-who="${escapeHtml(who)}"${at}${src}${unit(`cue:${cue.id}`)}>
         <div class="pc-side">
           <span class="pc-who">${escapeHtml(who)}</span>
           <span class="pc-part">${escapeHtml(LB_PODCAST_PART_LABEL[cue.part])}</span>
           ${stamp}
         </div>
         <div class="pc-body">
-          ${cue.title ? `<p class="pc-title">${inline(cue.title)}</p>` : ''}
-          ${cue.text ? prose(cue.text) : '<p class="pc-silent">Sin texto todavía.</p>'}
+          ${cue.title ? `<p class="pc-title"${ed(`cues/${cue.id}/title`)}>${inline(cue.title)}</p>` : ''}
+          ${cue.text ? `<div${ed(`cues/${cue.id}/text`, true)}>${prose(cue.text)}</div>` : '<p class="pc-silent">Sin texto todavía.</p>'}
         </div>
       </div>`
     })

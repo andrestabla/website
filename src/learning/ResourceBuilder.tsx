@@ -33,6 +33,7 @@ import {
   type ResourceDetail, type SourceRow, type VersionRow,
 } from './lib/api'
 import { GuionEditor } from './editor/GuionEditor'
+import { ProducedEditor } from './editor/ProducedEditor'
 import { FinalPanel } from './editor/FinalPanel'
 import { MirrorEditor } from './editor/MirrorEditor'
 import { PodcastEditor } from './editor/PodcastEditor'
@@ -1184,20 +1185,37 @@ export function ResourceBuilder() {
                 }
                 switch (familyOf(resource.kind)) {
                   case 'scenes':
-                    return <SceneEditor key={editorNonce} {...shared} content={content as LbInteractiveContent} onChange={onContentChange} />
+                    return (
+                      <ProducedEditor key={editorNonce} family="scenes" title={resource.title} workspaceName={workspaceName} content={content as LbInteractiveContent} directives={directives} onChange={onContentChange}>
+                        {(focusUnit, n) => <SceneEditor key={n} {...shared} focusUnit={focusUnit} content={content as LbInteractiveContent} onChange={onContentChange} />}
+                      </ProducedEditor>
+                    )
                   case 'podcast':
                     return (
-                      <PodcastEditor
-                        key={editorNonce} {...shared}
-                        resourceId={resource.id}
-                        content={content as LbPodcastContent}
-                        onChange={onContentChange}
-                      />
+                      <ProducedEditor key={editorNonce} family="podcast" title={resource.title} workspaceName={workspaceName} content={content as LbPodcastContent} directives={directives} onChange={onContentChange}>
+                        {(focusUnit, n) => (
+                          <PodcastEditor
+                            key={n} {...shared}
+                            focusUnit={focusUnit}
+                            resourceId={resource.id}
+                            content={content as LbPodcastContent}
+                            onChange={onContentChange}
+                          />
+                        )}
+                      </ProducedEditor>
                     )
                   case 'video':
-                    return <VideoEditor key={editorNonce} {...shared} content={content as LbVideoContent} onChange={onContentChange} />
+                    return (
+                      <ProducedEditor key={editorNonce} family="video" title={resource.title} workspaceName={workspaceName} content={content as LbVideoContent} directives={directives} onChange={onContentChange}>
+                        {(focusUnit, n) => <VideoEditor key={n} {...shared} focusUnit={focusUnit} content={content as LbVideoContent} onChange={onContentChange} />}
+                      </ProducedEditor>
+                    )
                   case 'route':
-                    return <RouteEditor key={editorNonce} {...shared} content={content as LbRouteContent} onChange={onContentChange} />
+                    return (
+                      <ProducedEditor key={editorNonce} family="route" title={resource.title} workspaceName={workspaceName} content={content as LbRouteContent} directives={directives} onChange={onContentChange}>
+                        {(focusUnit, n) => <RouteEditor key={n} {...shared} focusUnit={focusUnit} content={content as LbRouteContent} onChange={onContentChange} />}
+                      </ProducedEditor>
+                    )
                   case 'mirror':
                     return (
                       <MirrorEditor
