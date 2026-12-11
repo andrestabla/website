@@ -440,7 +440,7 @@ const EDITOR_BRIDGE = `
     });
     [c].concat(Array.prototype.slice.call(c.querySelectorAll('*'))).forEach(function(x){
       ['data-lb-t', 'data-lb-ct', 'data-lb-i', 'data-lb-b', 'data-lb-a', 'data-lb-m', 'data-lb-bar', 'contenteditable'].forEach(function(a){ x.removeAttribute(a); });
-      ['lb-block', 'lb-sel', 'lb-mov', 'lb-img', 'lb-changed', 'lb-slot', 'lb-aqui'].forEach(function(k){ x.classList.remove(k); });
+      ['lb-block', 'lb-sel', 'lb-mov', 'lb-img', 'lb-changed', 'lb-slot', 'lb-aqui', 'lb-foco'].forEach(function(k){ x.classList.remove(k); });
       if (x.getAttribute('class') === '') x.removeAttribute('class');
     });
     c.normalize();
@@ -1280,7 +1280,8 @@ const EDITOR_BRIDGE = `
         slot.dispatchEvent(new Event('input', { bubbles: true }));
         crecer(ta); pedir();
       });
-      ta.addEventListener('focus', function(){ try { slot.scrollIntoView({ block: 'nearest' }); } catch (e) {} });
+      ta.addEventListener('focus', function(){ try { slot.scrollIntoView({ block: 'nearest' }); } catch (e) {} slot.classList.add('lb-foco'); });
+      ta.addEventListener('blur', function(){ slot.classList.remove('lb-foco'); });
       pares.push({ slot: slot, campo: ta });
       pCampo(donde, rotulo, ta);
     }
@@ -1407,10 +1408,44 @@ const EDITOR_BRIDGE = `
         }
       }
 
+      // Los rótulos de una figura dibujada van aparte, cada uno con sus líneas juntas.
+      var enFigura = slots.filter(function(s){ return s.namespaceURI === 'http://www.w3.org/2000/svg'; });
+      slots = slots.filter(function(s){ return enFigura.indexOf(s) < 0; });
       if (slots.length) {
         algo = true;
         var gt = grupo(slots.length > 1 ? 'Textos' : 'Texto');
         slots.forEach(function(s){ var r = rotuloDe(s); campoTexto(gt, s, slots.length > 1 || r !== 'Texto' ? r : ''); });
+      }
+      if (enFigura.length) {
+        algo = true;
+        // Un rótulo de varias líneas es una pila de textos en el mismo eje, uno bajo otro.
+        var rotulos = [], previo = null;
+        enFigura.forEach(function(sl){
+          var tx = sl.closest('text') || sl.parentNode, junto = false;
+          if (previo) {
+            if (tx === previo) junto = true;
+            else if (tx.parentNode === previo.parentNode && tx.getAttribute('x') !== null && tx.getAttribute('x') === previo.getAttribute('x') && tx.getAttribute('class') === previo.getAttribute('class')) {
+              var paso = parseFloat(tx.getAttribute('y')) - parseFloat(previo.getAttribute('y'));
+              var cuerpoLetra = parseFloat(getComputedStyle(tx).fontSize) || 16;
+              // Las unidades del dibujo no son píxeles: se compara con el alto real de la línea.
+              var escala = 1; try { var m = tx.getScreenCTM(); if (m) escala = Math.abs(m.d) || 1; } catch (e) {}
+              junto = paso > 0 && paso * escala < cuerpoLetra * escala * 2 && paso < cuerpoLetra * 2;
+            }
+          }
+          if (junto) rotulos[rotulos.length - 1].push(sl); else rotulos.push([sl]);
+          previo = tx;
+        });
+        var gr = grupo(rotulos.length > 1 ? 'Rótulos de la figura' : 'Rótulo de la figura');
+        rotulos.forEach(function(lineas, k){
+          var donde = gr;
+          if (rotulos.length > 1) {
+            donde = nodo('div', 'item'); var cab = nodo('div', 'cab');
+            cab.appendChild(nodo('span', '', 'Rótulo ' + (k + 1)));
+            donde.appendChild(cab); gr.appendChild(donde);
+          }
+          lineas.forEach(function(sl, j){ campoTexto(donde, sl, lineas.length > 1 ? 'Línea ' + (j + 1) : ''); });
+        });
+        if (rotulos.some(function(l){ return l.length > 1; })) gr.appendChild(nodo('p', 'nota', 'Cada línea se escribe por separado: el dibujo no reparte el texto solo.'));
       }
 
       var fotos = el.tagName === 'IMG' ? [el] : Array.prototype.slice.call(el.querySelectorAll('img'));
@@ -2580,6 +2615,8 @@ const EDITOR_CSS = `
 .lb-slot:focus{outline:0;background:rgba(79,70,229,.14);box-shadow:0 0 0 2px #4f46e5}
 .lb-slot.lb-changed{background:rgba(16,185,129,.14);box-shadow:0 0 0 2px rgba(16,185,129,.45)}
 tspan.lb-slot{cursor:pointer}
+tspan.lb-slot.lb-foco{text-decoration:underline;text-decoration-color:#4f46e5;text-decoration-thickness:3px}
+span.lb-slot.lb-foco{background:rgba(79,70,229,.14);box-shadow:0 0 0 2px #4f46e5}
 tspan.lb-slot:hover{text-decoration:underline;text-decoration-thickness:2px}
 tspan.lb-slot.lb-changed{text-decoration:underline;text-decoration-color:#10b981;text-decoration-thickness:2px}
 .lb-img{cursor:pointer;transition:box-shadow .12s}
