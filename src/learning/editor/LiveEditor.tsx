@@ -77,6 +77,11 @@ html{scroll-behavior:auto !important}
 .lbe-drag,.lbe-drag *{cursor:grabbing !important;animation:none !important;transition:none !important}
 .lbe-item{outline:2px solid var(--lb-accent);outline-offset:3px}
 tr.lbe-item{outline-offset:-2px}
+.lbe-fmt{position:fixed;z-index:2147483001;display:none;gap:2px;padding:3px;background:#0f172a;border-radius:9px;box-shadow:0 8px 24px -8px rgba(15,23,42,.5)}
+.lbe-fmt.is-on{display:flex}
+.lbe-fmt button{border:0;background:none;color:#e2e8f0;width:30px;height:28px;border-radius:6px;cursor:pointer;font:700 14px/1 Georgia,'Times New Roman',serif}
+.lbe-fmt button:hover{background:#334155;color:#fff}
+.lbe-fmt button.is-on{background:var(--lb-accent);color:#fff}
 .lbe-add{padding:18px 0 6px;text-align:center}
 .lbe-add button{border:2px dashed color-mix(in srgb,var(--lb-accent) 45%,#cbd5e1);background:#fff;color:var(--lb-accent-dark);border-radius:12px;padding:12px 22px;font:700 14px/1 system-ui,sans-serif;cursor:pointer;width:100%;max-width:820px}
 .lbe-add button:hover{background:var(--lb-tint)}
@@ -174,7 +179,7 @@ const LIVE_BRIDGE = String.raw`
   document.addEventListener('click', function(event){
     var target = event.target;
     if (!target.closest) return;
-    if (target.closest('.lbe-bar')) return;
+    if (target.closest('.lbe-bar, .lbe-fmt')) return;
     // Soltar lo que se arrastraba no es tocarlo.
     if (dragged) { dragged = false; event.preventDefault(); event.stopPropagation(); return; }
     var inside = target.closest('[data-lb-item]');
@@ -235,6 +240,11 @@ const LIVE_BRIDGE = String.raw`
   });
 
   // ── Escribir sobre el recurso ──
+  // Los espacios seleccionados de más quedan fuera de la marca, que si no deja de leerse.
+  function wrap(inner, mark){
+    var m = /^(\s*)([\s\S]*?)(\s*)$/.exec(inner);
+    return m[2] ? m[1] + mark + m[2] + mark + m[3] : inner;
+  }
   function md(node){
     var out = '';
     Array.prototype.forEach.call(node.childNodes, function(child){
@@ -242,8 +252,8 @@ const LIVE_BRIDGE = String.raw`
       if (child.nodeType !== 1 || child.getAttribute('aria-hidden') === 'true') return;
       var tag = child.tagName, inner = md(child);
       if (tag === 'BR') out += '\n';
-      else if (tag === 'STRONG' || tag === 'B') out += inner.trim() ? '**' + inner + '**' : inner;
-      else if (tag === 'EM' || tag === 'I') out += inner.trim() ? '*' + inner + '*' : inner;
+      else if (tag === 'STRONG' || tag === 'B') out += wrap(inner, '**');
+      else if (tag === 'EM' || tag === 'I') out += wrap(inner, '*');
       else if (tag === 'P' || tag === 'DIV') out += (out && !/\n\n$/.test(out) ? '\n\n' : '') + inner + '\n\n';
       else out += inner;
     });
@@ -254,6 +264,9 @@ const LIVE_BRIDGE = String.raw`
     el.setAttribute('data-lbe-field', field);
     el.setAttribute('contenteditable', 'true');
     el.setAttribute('spellcheck', 'true');
+    // Los párrafos y las frases admiten negrita y cursiva; los títulos no, porque también se leen en índices y rótulos.
+    var rich = multi || !(/^(H[1-6]|B|STRONG)$/.test(el.tagName) || el.closest('h1,h2,h3,h4,h5,h6'));
+    if (rich) el.setAttribute('data-lbe-rich', '1');
     var timer = 0;
     function send(){
       var value = md(el).replace(/ /g, ' ').replace(/\n{3,}/g, '\n\n').trim();
@@ -266,6 +279,7 @@ const LIVE_BRIDGE = String.raw`
     el.addEventListener('blur', function(){ clearTimeout(timer); send(); post({ type: 'typing', on: false }); });
     el.addEventListener('keydown', function(event){
       event.stopPropagation();
+      if (!rich && (event.metaKey || event.ctrlKey) && /^[biu]$/i.test(event.key || '')) { event.preventDefault(); return; }
       if (event.key === 'Escape') { el.blur(); return; }
       if (event.key === 'Enter' && !multi) { event.preventDefault(); el.blur(); }
     });
@@ -275,6 +289,37 @@ const LIVE_BRIDGE = String.raw`
       document.execCommand('insertText', false, multi ? text : text.replace(/\s*\n+\s*/g, ' '));
     });
   }
+  // ── Negrita y cursiva: al seleccionar texto aparece su barra, como en un procesador de textos ──
+  var fmt = document.createElement('div');
+  fmt.className = 'lbe-fmt';
+  document.body.appendChild(fmt);
+  var FORMATS = [['bold', 'N', 'Negrita', ''], ['italic', 'K', 'Cursiva', 'font-style:italic']];
+  FORMATS.forEach(function(row){
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = row[1]; b.title = row[2]; b.setAttribute('aria-label', row[2]); b.setAttribute('data-cmd', row[0]);
+    if (row[3]) b.style.cssText = row[3];
+    // Con mousedown y sin soltar el foco: la selección sigue donde estaba.
+    b.addEventListener('mousedown', function(event){ event.preventDefault(); event.stopPropagation(); document.execCommand(row[0], false, null); format(); });
+    fmt.appendChild(b);
+  });
+  function format(){
+    var s = window.getSelection();
+    var node = s && s.rangeCount && !s.isCollapsed ? s.anchorNode : null;
+    var at = node && (node.nodeType === 1 ? node : node.parentElement);
+    var field = at && at.closest('[data-lbe-rich]');
+    if (!field || !field.contains(s.focusNode)) { fmt.classList.remove('is-on'); return; }
+    var rect = s.getRangeAt(0).getBoundingClientRect();
+    if (!rect.width && !rect.height) { fmt.classList.remove('is-on'); return; }
+    fmt.classList.add('is-on');
+    Array.prototype.forEach.call(fmt.children, function(b){ b.classList.toggle('is-on', document.queryCommandState(b.getAttribute('data-cmd'))); });
+    var top = rect.top - fmt.offsetHeight - 8;
+    if (top < 8) top = rect.bottom + 8;
+    fmt.style.top = top + 'px';
+    fmt.style.left = Math.min(Math.max(8, rect.left + rect.width / 2 - fmt.offsetWidth / 2), window.innerWidth - fmt.offsetWidth - 8) + 'px';
+  }
+  document.addEventListener('selectionchange', format);
+  window.addEventListener('scroll', format, true);
+
   Array.prototype.forEach.call(document.querySelectorAll('[data-lb-edit]'), function(el){
     editable(el, '', el.getAttribute('data-lb-edit'), el.getAttribute('data-lb-multi') === '1');
   });
