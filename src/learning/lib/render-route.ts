@@ -16,7 +16,7 @@ import {
 import type { LbDirectives } from './directives.js'
 import {
   completionScript, coverHtml, escapeHtml, inline, prose, renderDocument,
-  type LbRenderMeta, type LbRenderMode, ed, unit,
+  type LbRenderMeta, type LbRenderMode, ed, unit, item as mark, items,
 } from './render-kit.js'
 
 const CSS = `
@@ -115,7 +115,7 @@ export function renderRouteHtml(options: {
       const moduleHours = item.activities.reduce((total, activity) => total + activity.hours, 0)
       const rows = item.activities
         .map(
-          (activity) => `<tr>
+          (activity) => `<tr${mark(`modules/${item.id}/activities/${activity.id}`)}>
             <td class="rt-act">
               <b${ed(`modules/${item.id}/activities/${activity.id}/title`)}>${inline(activity.title)}</b>
               ${activity.description ? `<span${ed(`modules/${item.id}/activities/${activity.id}/description`)}>${inline(activity.description)}</span>` : ''}
@@ -131,7 +131,7 @@ export function renderRouteHtml(options: {
         )
         .join('')
 
-      return `<section class="lb-card rt-mod"${unit(`module:${item.id}`)}>
+      return `<section class="lb-card rt-mod"${unit(`module:${item.id}`)}${items(`modules/${item.id}/activities`, 'actividad')}>
         <div class="rt-mod-top">
           <span class="rt-num">${index + 1}</span>
           <h3${ed(`modules/${item.id}/title`)}>${inline(item.title)}</h3>

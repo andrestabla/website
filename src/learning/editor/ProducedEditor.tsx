@@ -53,6 +53,14 @@ const TEMPLATE: Record<Family, { name: string; detail: string; options: string }
   },
 }
 
+/** Lo que se puede hacer sobre el recurso, dicho para cada tipo. */
+const HINT: Record<Family, string> = {
+  scenes: 'Es el recurso tal como se publica. Escribe sobre sus textos, arrastra los puntos activos a su sitio y toca una escena para añadirle puntos o abrir sus opciones.',
+  podcast: 'Es el recurso tal como se publica. Escribe sobre sus textos; toca una intervención para moverla o abrir sus opciones.',
+  video: 'Es el recurso tal como se publica. Escribe sobre sus textos; toca un plano para moverlo o abrir sus opciones.',
+  route: 'Es el recurso tal como se publica. Escribe sobre sus textos; toca un módulo para añadirle actividades, moverlo o abrir sus opciones.',
+}
+
 type Row = { id: string; [key: string]: unknown }
 
 /** Dónde vive la lista de partes de cada tipo y cómo nace una parte nueva. */
@@ -82,7 +90,7 @@ function copyRow(row: Row, prefix: string): Row {
  * «cover/outcomes/2»). En una lista, cada tramo es el id del elemento o, si
  * la lista es de textos, su posición. No muta: devuelve el contenido nuevo.
  */
-export function setAtPath(node: unknown, path: string[], value: string): unknown {
+export function setAtPath(node: unknown, path: string[], value: unknown): unknown {
   if (!path.length) return value
   const [head, ...rest] = path
   if (Array.isArray(node)) {
@@ -95,6 +103,26 @@ export function setAtPath(node: unknown, path: string[], value: string): unknown
   }
   const base = node && typeof node === 'object' ? (node as Record<string, unknown>) : {}
   return { ...base, [head]: setAtPath(base[head], rest, value) }
+}
+
+/** Lo que hay en una ruta del contenido; los tramos se leen como en setAtPath. */
+function getAtPath(node: unknown, path: string[]): unknown {
+  for (const head of path) {
+    if (Array.isArray(node)) node = node.find((row) => row && typeof row === 'object' && (row as Row).id === head) ?? (/^\d+$/.test(head) ? node[Number(head)] : undefined)
+    else node = node && typeof node === 'object' ? (node as Record<string, unknown>)[head] : undefined
+  }
+  return node
+}
+
+/** Lo que nace dentro de una unidad al añadirlo sobre el recurso: un punto activo o una actividad. */
+function createInner(family: Family, count: number): Row | null {
+  if (family === 'scenes') {
+    // Cada punto nuevo cae un poco más allá del anterior, para que no se tapen.
+    const shift = (count % 5) * 7
+    return { id: newLbId('h'), shape: 'pin', x: 36 + shift, y: 40 + shift, label: `Punto ${count + 1}`, body: 'Escribe aquí lo que se descubre en este punto.' }
+  }
+  if (family === 'route') return { id: newLbId('a'), title: `Actividad ${count + 1}`, kind: 'LECTURA', mode: 'autonomo', hours: 2 }
+  return null
 }
 
 export function ProducedEditor<T extends object>({
@@ -144,6 +172,27 @@ export function ProducedEditor<T extends object>({
   const onLive = async (message: LiveMessage) => {
     if (message.type === 'field') { onChange(setAtPath(content, message.path.split('/'), message.value) as T); return }
     if (message.type === 'edit') { setFocus((prev) => ({ unit: message.anchor, n: prev.n + 1 })); switchMode('form'); return }
+    if (message.type === 'item') {
+      // Lo de dentro de una unidad: el punto activo que se arrastra, se añade o se quita; la actividad que se añade o se quita.
+      const path = message.path.split('/')
+      if (message.op === 'move') {
+        onChange(setAtPath(setAtPath(content, [...path, 'x'], message.x ?? 50), [...path, 'y'], message.y ?? 50) as T)
+        return
+      }
+      const listPath = message.op === 'add' ? path : path.slice(0, -1)
+      const rows = getAtPath(content, listPath)
+      if (!Array.isArray(rows)) return
+      const anchor = `${units.mark}:${listPath[1]}`
+      if (message.op === 'remove') {
+        onChange(setAtPath(content, listPath, rows.filter((row: Row) => row.id !== path[path.length - 1])) as T)
+        return
+      }
+      const created = createInner(family, rows.length)
+      if (!created) return
+      live.current?.go(anchor, true, `${listPath.join('/')}/${created.id}`)
+      onChange(setAtPath(content, listPath, [...rows, created]) as T)
+      return
+    }
     if (message.type !== 'move' && message.type !== 'duplicate' && message.type !== 'remove' && message.type !== 'add') return
 
     // Las partes se ordenan, copian, quitan y añaden sin salir del recurso.
@@ -197,7 +246,7 @@ export function ProducedEditor<T extends object>({
           <span className="font-bold text-slate-700">Plantilla de producción: {template.name}</span>
           <span className="ml-2 text-slate-500">
             {mode === 'live'
-              ? 'Es el recurso tal como se publica. Escribe sobre sus textos; toca una parte para abrir sus opciones.'
+              ? HINT[family]
               : template.detail}
           </span>
         </div>

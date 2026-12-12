@@ -28,8 +28,10 @@ export type LiveMessage =
   | { type: 'text'; anchor: string; field: string; value: string }
   /** Un texto marcado por su ruta dentro del contenido (los tipos que no son de bloques). */
   | { type: 'field'; path: string; value: string }
+  /** Algo de dentro de una unidad (un punto activo, una actividad), por su ruta: se añade a su lista, se quita o se mueve. */
+  | { type: 'item'; op: 'add' | 'remove' | 'move'; path: string; x?: number; y?: number }
 
-export type LiveHandle = { go: (anchor: string, afterChange?: boolean) => void }
+export type LiveHandle = { go: (anchor: string, afterChange?: boolean, item?: string) => void }
 
 /** El hueco de una imagen que todavía no se ha puesto: en el recurso publicado no sale; aquí sí, para poder ponerla. */
 function placeholder(brief: string): string {
@@ -64,13 +66,17 @@ html{scroll-behavior:auto !important}
 [data-lbe-field]:focus{outline:none;box-shadow:0 0 0 2px var(--lb-accent)}
 .lbe-bad{outline:2px solid #e11d48 !important;outline-offset:4px}
 .lbe-bad::before{content:attr(data-lbe-issue);position:absolute;z-index:3;left:8px;top:8px;max-width:calc(100% - 16px);background:#e11d48;color:#fff;font:700 12px/1.35 system-ui,sans-serif;padding:5px 9px;border-radius:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.lbe-bar{position:fixed;z-index:2147483000;display:none;gap:2px;padding:4px;background:#0f172a;border-radius:10px;box-shadow:0 8px 24px -8px rgba(15,23,42,.5);font:600 12px/1 system-ui,sans-serif}
+.lbe-bar{position:fixed;z-index:2147483000;display:none;flex-wrap:wrap;max-width:calc(100vw - 16px);box-sizing:border-box;gap:2px;padding:4px;background:#0f172a;border-radius:10px;box-shadow:0 8px 24px -8px rgba(15,23,42,.5);font:600 12px/1 system-ui,sans-serif}
 .lbe-bar.is-on{display:flex}
 .lbe-bar button{border:0;background:none;color:#e2e8f0;padding:7px 9px;border-radius:7px;cursor:pointer;font:inherit;white-space:nowrap}
 .lbe-bar button:hover{background:#334155;color:#fff}
 .lbe-bar button.lbe-main{background:var(--lb-accent);color:#fff}
 .lbe-bar button.lbe-del:hover{background:#be123c}
 .lbe-bar i{width:1px;background:#334155;margin:4px 3px}
+[data-lb-drag]{touch-action:none;cursor:grab}
+.lbe-drag,.lbe-drag *{cursor:grabbing !important;animation:none !important;transition:none !important}
+.lbe-item{outline:2px solid var(--lb-accent);outline-offset:3px}
+tr.lbe-item{outline-offset:-2px}
 .lbe-add{padding:18px 0 6px;text-align:center}
 .lbe-add button{border:2px dashed color-mix(in srgb,var(--lb-accent) 45%,#cbd5e1);background:#fff;color:var(--lb-accent-dark);border-radius:12px;padding:12px 22px;font:700 14px/1 system-ui,sans-serif;cursor:pointer;width:100%;max-width:820px}
 .lbe-add button:hover{background:var(--lb-tint)}
@@ -87,7 +93,7 @@ const LIVE_BRIDGE = String.raw`
   // Los tipos que no son de bloques marcan sus unidades y sus textos de otro modo.
   var UNITS = !!document.querySelector('[data-lb-unit]');
   var MARK = UNITS ? 'data-lb-unit' : 'data-lb-anchor';
-  var sel = null, selAnchor = '';
+  var sel = null, selAnchor = '', selItem = '';
   function post(message){ message.lbe = 1; window.parent.postMessage(message, '*'); }
   function find(anchor){ return anchor ? document.querySelector('[' + MARK + '="' + anchor + '"]') : null; }
   function kindOf(anchor){ return UNITS ? 'unit' : anchor === 'cover' ? 'cover' : anchor.indexOf('lesson:') === 0 ? 'lesson' : 'block'; }
@@ -128,6 +134,17 @@ const LIVE_BRIDGE = String.raw`
       rule();
       button('+ Añadir ' + noun, 'Añadir debajo: ' + noun, '', function(){ post({ type: 'add', anchor: anchor }); });
     }
+    // Lo que la unidad lleva dentro (puntos activos, actividades) se añade y se quita desde aquí.
+    var list = kind === 'unit' ? sel.getAttribute('data-lb-items') : '';
+    if (list) {
+      var inner = sel.getAttribute('data-lb-noun') || 'elemento';
+      rule();
+      button('+ ' + inner.charAt(0).toUpperCase() + inner.slice(1), 'Añadir: ' + inner, '', function(){ post({ type: 'item', op: 'add', path: list }); });
+      if (selItem.indexOf(list + '/') === 0) {
+        var chosen = selItem;
+        button('Eliminar ' + inner, 'Eliminar: ' + inner + ' (se puede deshacer)', 'lbe-del', function(){ post({ type: 'item', op: 'remove', path: chosen }); });
+      }
+    }
     bar.classList.add('is-on');
     place();
   }
@@ -141,6 +158,11 @@ const LIVE_BRIDGE = String.raw`
     var left = Math.min(Math.max(8, rect.left), window.innerWidth - bar.offsetWidth - 8);
     bar.style.top = top + 'px'; bar.style.left = left + 'px';
   }
+  function pick(path){
+    Array.prototype.forEach.call(document.querySelectorAll('.lbe-item'), function(el){ el.classList.remove('lbe-item'); });
+    selItem = path || '';
+    if (selItem) Array.prototype.forEach.call(document.querySelectorAll('[data-lb-item="' + selItem + '"]'), function(el){ el.classList.add('lbe-item'); });
+  }
   function choose(el, anchor, quiet){
     if (sel) sel.classList.remove('lbe-sel');
     sel = el || null; selAnchor = el ? anchor : '';
@@ -153,6 +175,10 @@ const LIVE_BRIDGE = String.raw`
     var target = event.target;
     if (!target.closest) return;
     if (target.closest('.lbe-bar')) return;
+    // Soltar lo que se arrastraba no es tocarlo.
+    if (dragged) { dragged = false; event.preventDefault(); event.stopPropagation(); return; }
+    var inside = target.closest('[data-lb-item]');
+    pick(inside ? inside.getAttribute('data-lb-item') : '');
     // Cualquier toque puede haber cambiado de pantalla: se anota dónde se queda.
     setTimeout(report, 80);
     var plus = target.closest('.lbe-add button');
@@ -170,6 +196,35 @@ const LIVE_BRIDGE = String.raw`
   });
   window.addEventListener('scroll', place, true);
   window.addEventListener('resize', place);
+
+  // ── Mover arrastrando: un punto activo se lleva a su sitio sobre la escena ──
+  var drag = null, dragged = false;
+  document.addEventListener('pointerdown', function(event){
+    var el = event.target.closest && event.target.closest('[data-lb-drag]');
+    if (!el || event.button) return;
+    drag = { el: el, box: el.parentElement.getBoundingClientRect(), x0: event.clientX, y0: event.clientY, left: parseFloat(el.style.left) || 0, top: parseFloat(el.style.top) || 0, moved: false, x: 0, y: 0 };
+  });
+  document.addEventListener('pointermove', function(event){
+    if (!drag || !drag.box.width) return;
+    var dx = event.clientX - drag.x0, dy = event.clientY - drag.y0;
+    if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 5) return;
+    if (!drag.moved) { drag.moved = true; drag.el.classList.add('lbe-drag'); }
+    event.preventDefault();
+    drag.x = Math.round(Math.min(100, Math.max(0, drag.left + dx / drag.box.width * 100)) * 10) / 10;
+    drag.y = Math.round(Math.min(100, Math.max(0, drag.top + dy / drag.box.height * 100)) * 10) / 10;
+    drag.el.style.left = drag.x + '%'; drag.el.style.top = drag.y + '%';
+  });
+  function drop(){
+    if (!drag) return;
+    var was = drag; drag = null;
+    if (!was.moved) return;
+    was.el.classList.remove('lbe-drag');
+    dragged = true; setTimeout(function(){ dragged = false; }, 60);
+    report();
+    post({ type: 'item', op: 'move', path: was.el.getAttribute('data-lb-item'), x: was.x, y: was.y });
+  }
+  document.addEventListener('pointerup', drop);
+  document.addEventListener('pointercancel', drop);
   // Deshacer y rehacer valen también con el foco dentro del recurso; en un texto que se escribe, el atajo es el suyo.
   document.addEventListener('keydown', function(event){
     if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
@@ -271,19 +326,22 @@ const LIVE_BRIDGE = String.raw`
     var slide = el.closest('.sl-screen');
     return slide ? Array.prototype.indexOf.call(document.querySelectorAll('.sl-screen'), slide) : -1;
   }
-  function go(anchor){
+  function go(anchor, inner){
     var el = find(anchor);
     if (!el) return;
     var rect = el.getBoundingClientRect();
     if (!rect.width && window.__lbShow) { var n = screenOf(el); if (n >= 0) window.__lbShow(n); }
     el.scrollIntoView({ block: kindOf(anchor) === 'block' ? 'center' : 'start' });
     choose(el, anchor, true);
+    // Lo recién añadido dentro de la unidad se abre y queda elegido, listo para escribirlo.
+    var it = inner ? document.querySelector('[data-lb-item="' + inner + '"]') : null;
+    if (it) { it.click(); if (it.tagName === 'TR') it.scrollIntoView({ block: 'center' }); }
     report();
   }
   window.addEventListener('message', function(event){
     var data = event.data;
     if (!data || !data.lbe) return;
-    if (data.type === 'go') go(data.anchor);
+    if (data.type === 'go') go(data.anchor, data.item);
   });
 
   function restore(){
@@ -340,7 +398,7 @@ export const LiveFrame = forwardRef<LiveHandle, {
   const pending = useRef<number | null>(null)
   const shown = useRef('')
   const where = useRef({ screen: 0, scroll: 0, sel: '' })
-  const wanted = useRef('')
+  const wanted = useRef({ anchor: '', item: '' })
   const send = useRef(onMessage)
   send.current = onMessage
 
@@ -376,9 +434,9 @@ export const LiveFrame = forwardRef<LiveHandle, {
       if (data.type === 'ready') {
         if (pending.current === from) {
           pending.current = null; activeRef.current = from; setActive(from)
-          if (wanted.current) {
-            frames[from].current?.contentWindow?.postMessage({ lbe: 1, type: 'go', anchor: wanted.current }, '*')
-            wanted.current = ''
+          if (wanted.current.anchor) {
+            frames[from].current?.contentWindow?.postMessage({ lbe: 1, type: 'go', ...wanted.current }, '*')
+            wanted.current = { anchor: '', item: '' }
           }
         }
         return
@@ -396,11 +454,11 @@ export const LiveFrame = forwardRef<LiveHandle, {
   }, [])
 
   useImperativeHandle(handle, () => ({
-    go: (anchor: string, afterChange = false) => {
+    go: (anchor: string, afterChange = false, item = '') => {
       where.current = { ...where.current, sel: anchor }
       // Tras un cambio, la parte aún no está pintada: se va a ella cuando llegue.
-      if (afterChange) { wanted.current = anchor; return }
-      frames[activeRef.current].current?.contentWindow?.postMessage({ lbe: 1, type: 'go', anchor }, '*')
+      if (afterChange) { wanted.current = { anchor, item }; return }
+      frames[activeRef.current].current?.contentWindow?.postMessage({ lbe: 1, type: 'go', anchor, item }, '*')
     },
   }))
 

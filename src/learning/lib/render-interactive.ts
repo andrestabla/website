@@ -12,7 +12,7 @@
 import type { LbInteractiveContent } from './interactive.js'
 import type { LbDirectives } from './directives.js'
 import { escapeHtml, type LbRenderMeta, type LbRenderMode } from './render-ova.js'
-import { ed, unit } from './render-kit.js'
+import { ed, item, items, unit } from './render-kit.js'
 
 function inline(value: unknown): string {
   return escapeHtml(value)
@@ -253,13 +253,13 @@ export function renderInteractiveHtml(options: {
             hotspot.shape === 'area'
               ? `<span class="ip-tag">${escapeHtml(hotspot.label)}</span>`
               : `<span class="ip-pin">${i + 1}</span>`
-          return `<button type="button" class="ip-spot ${hotspot.shape === 'area' ? 'ip-area' : ''}" data-spot="${escapeHtml(hotspot.id)}" style="${style}" aria-label="${escapeHtml(hotspot.label)}">${inner}</button>`
+          return `<button type="button" class="ip-spot ${hotspot.shape === 'area' ? 'ip-area' : ''}" data-spot="${escapeHtml(hotspot.id)}"${item(`scenes/${scene.id}/hotspots/${hotspot.id}`, true)} style="${style}" aria-label="${escapeHtml(hotspot.label)}">${inner}</button>`
         })
         .join('')
 
       const panels = scene.hotspots
         .map(
-          (hotspot) => `<div class="ip-panel" data-for="${escapeHtml(hotspot.id)}">
+          (hotspot) => `<div class="ip-panel" data-for="${escapeHtml(hotspot.id)}"${item(`scenes/${scene.id}/hotspots/${hotspot.id}`)}>
             <button type="button" class="ip-close" aria-label="Cerrar">×</button>
             <h3${ed(`scenes/${scene.id}/hotspots/${hotspot.id}/label`)}>${inline(hotspot.label)}</h3>
             ${hotspot.body ? `<div${ed(`scenes/${scene.id}/hotspots/${hotspot.id}/body`, true)}>${prose(hotspot.body)}</div>` : ''}
@@ -274,7 +274,7 @@ export function renderInteractiveHtml(options: {
         .map((hotspot) => `<button type="button" data-spot="${escapeHtml(hotspot.id)}">${escapeHtml(hotspot.label)}</button>`)
         .join('')
 
-      return `<section class="ip-scene"${unit(`scene:${scene.id}`)}>
+      return `<section class="ip-scene"${unit(`scene:${scene.id}`)}${items(`scenes/${scene.id}/hotspots`, 'punto activo')}>
         ${scene.intro ? `<p class="ip-intro"${ed(`scenes/${scene.id}/intro`)}>${inline(scene.intro)}</p>` : ''}
         <div class="ip-stage${scene.background?.url ? '' : ' no-bg'}">
           ${scene.background?.url ? `<img src="${escapeHtml(scene.background.url)}" alt="${escapeHtml(scene.background.alt || '')}">` : ''}

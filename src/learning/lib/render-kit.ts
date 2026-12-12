@@ -112,6 +112,20 @@ export function unit(id: string): string {
   return ` data-lb-unit="${escapeHtml(id)}"`
 }
 
+/**
+ * Marca algo que vive dentro de una unidad (un punto activo, una actividad)
+ * por su ruta en el contenido, para elegirlo, quitarlo o, si se puede, moverlo
+ * arrastrando sobre el recurso.
+ */
+export function item(path: string, drag = false): string {
+  return ` data-lb-item="${escapeHtml(path)}"${drag ? ' data-lb-drag="1"' : ''}`
+}
+
+/** Dice en qué lista de la unidad se añaden esas cosas y cómo se llaman. */
+export function items(listPath: string, noun: string): string {
+  return ` data-lb-items="${escapeHtml(listPath)}" data-lb-noun="${escapeHtml(noun)}"`
+}
+
 /** Portada común: antetítulo, título, subtítulo, presentación y resultados. */
 export function coverHtml(
   cover: { kicker?: string; title?: string; subtitle?: string; summary?: string; outcomes?: string[] },
