@@ -93,6 +93,9 @@ type LivePanel =
   | { type: 'block'; lessonId: string; blockId: string }
   | { type: 'add'; lessonId: string; index: number }
 
+/** Cómo nace un elemento añadido sobre el recurso, según el componente. */
+const NEW_ITEM: Partial<Record<LbBlockType, string>> = { list: 'Nuevo elemento', accordion: 'Nueva sección', process: 'Nuevo paso', timeline: 'Nuevo hito' }
+
 export function GuionEditor({
   kind,
   title,
@@ -230,7 +233,32 @@ export function GuionEditor({
   }
   /** Lo que se hace sobre el recurso llega aquí y cambia el contenido. */
   const onLive = (message: LiveMessage) => {
-    if (message.type === 'field' || message.type === 'item') return
+    if (message.type === 'field') return
+    if (message.type === 'item') {
+      // Un elemento de una lista, un acordeón, un proceso o una línea de tiempo: se añade tras el elegido o se quita.
+      const at = message.anchor ? locate(message.anchor) : null
+      if (!at) return
+      const list = at.block.items || []
+      const id = message.path.split('/')[1]
+      const index = id ? list.findIndex((item, i) => (item.id || String(i)) === id) : -1
+      let items: LbItem[]
+      let created: LbItem | null = null
+      if (message.op === 'remove') {
+        if (index < 0) return
+        items = list.filter((_, i) => i !== index)
+      } else if (message.op === 'add') {
+        const noun = NEW_ITEM[at.block.type]
+        if (!noun) return
+        created = at.block.type === 'list'
+          ? { id: newId('i'), title: noun }
+          : { id: newId('i'), title: noun, description: 'Escribe aquí.', ...(at.block.type === 'timeline' ? { date: 'Fecha' } : {}) }
+        items = list.map((item, i) => (i === index && message.value !== undefined ? { ...item, title: message.value } : item))
+        items.splice(index < 0 ? items.length : index + 1, 0, created)
+      } else return
+      if (created) live.current?.go(message.anchor!, true, `items/${created.id}/title`)
+      patchBlocks(at.lesson.id, at.lesson.blocks.map((row) => (row.id === at.block.id ? { ...row, items } : row)))
+      return
+    }
     if (message.type === 'select') {
       if (!message.anchor) return
       const next = panelFor(message.anchor)

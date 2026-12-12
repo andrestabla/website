@@ -29,7 +29,7 @@ export type LiveMessage =
   /** Un texto marcado por su ruta dentro del contenido (los tipos que no son de bloques). */
   | { type: 'field'; path: string; value: string }
   /** Algo de dentro de una unidad (un punto activo, una actividad), por su ruta: se añade a su lista, se quita o se mueve. */
-  | { type: 'item'; op: 'add' | 'remove' | 'move'; path: string; x?: number; y?: number }
+  | { type: 'item'; op: 'add' | 'remove' | 'move'; path: string; x?: number; y?: number; /** En un recurso de bloques: el componente al que pertenece, y el texto que se estaba escribiendo al pedirlo. */ anchor?: string; value?: string }
 
 export type LiveHandle = { go: (anchor: string, afterChange?: boolean, item?: string) => void }
 
@@ -98,7 +98,14 @@ const LIVE_BRIDGE = String.raw`
   // Los tipos que no son de bloques marcan sus unidades y sus textos de otro modo.
   var UNITS = !!document.querySelector('[data-lb-unit]');
   var MARK = UNITS ? 'data-lb-unit' : 'data-lb-anchor';
-  var sel = null, selAnchor = '', selItem = '', restoring = false;
+  var sel = null, selAnchor = '', selItem = '', selPart = '', restoring = false;
+  // Los componentes hechos de elementos, y cómo se llama cada uno.
+  var PARTS = { list: 'elemento', accordion: 'sección', process: 'paso', timeline: 'hito' };
+  function partOf(target){
+    var host = target.closest('li, details, .lb-process__panel');
+    var fld = target.closest('[data-lb-f^="items/"]') || (host && host.querySelector('[data-lb-f^="items/"]'));
+    return fld ? fld.getAttribute('data-lb-f').split('/')[1] : '';
+  }
   function post(message){ message.lbe = 1; window.parent.postMessage(message, '*'); }
   function find(anchor){ return anchor ? document.querySelector('[' + MARK + '="' + anchor + '"]') : null; }
   function kindOf(anchor){ return UNITS ? 'unit' : anchor === 'cover' ? 'cover' : anchor.indexOf('lesson:') === 0 ? 'lesson' : 'block'; }
@@ -127,6 +134,16 @@ const LIVE_BRIDGE = String.raw`
       button('Eliminar', 'Eliminar este componente', 'lbe-del', function(){ post({ type: 'remove', anchor: anchor }); });
       rule();
       button('+ Añadir debajo', 'Añadir un componente debajo de este', '', function(){ post({ type: 'add', anchor: anchor }); });
+      // Listas, acordeones, pasos e hitos crecen y se recortan aquí mismo.
+      var type = (sel.className.match(/lb-block--([a-z]+)/) || [])[1], part = PARTS[type];
+      if (part && !SLIDES && sel.querySelector('[data-lb-f^="items/"]')) {
+        var current = selPart;
+        if (!current && type === 'process') { var shown = sel.querySelector('.lb-process__panel.is-active'); current = shown ? partOf(shown) : ''; }
+        rule();
+        button('+ ' + part.charAt(0).toUpperCase() + part.slice(1), 'Añadir: ' + part, '', function(){ post({ type: 'item', op: 'add', anchor: anchor, path: current ? 'items/' + current : 'items' }); });
+        // El último no se quita: un componente vacío no se publica; para eso se elimina el componente.
+        if (current && sel.querySelectorAll('[data-lb-f^="items/"][data-lb-f$="/title"]').length > 1) button('Eliminar ' + part, 'Eliminar: ' + part + ' (se puede deshacer)', 'lbe-del', function(){ post({ type: 'item', op: 'remove', anchor: anchor, path: 'items/' + current }); });
+      }
     }
     if (kind === 'unit' && anchor !== 'cover') {
       // Cada tipo llama a sus partes por su nombre.
@@ -184,6 +201,7 @@ const LIVE_BRIDGE = String.raw`
     if (dragged) { dragged = false; event.preventDefault(); event.stopPropagation(); return; }
     var inside = target.closest('[data-lb-item]');
     pick(inside ? inside.getAttribute('data-lb-item') : '');
+    selPart = UNITS ? '' : partOf(target);
     // Cualquier toque puede haber cambiado de pantalla: se anota dónde se queda.
     setTimeout(report, 80);
     var plus = target.closest('.lbe-add button');
@@ -267,8 +285,11 @@ const LIVE_BRIDGE = String.raw`
     // Los párrafos y las frases admiten negrita y cursiva; los títulos no, porque también se leen en índices y rótulos.
     var rich = multi || !(/^(H[1-6]|B|STRONG)$/.test(el.tagName) || el.closest('h1,h2,h3,h4,h5,h6'));
     if (rich) el.setAttribute('data-lbe-rich', '1');
-    var timer = 0;
+    var timer = 0, handed = false;
+    // En una lista, Intro sigue con el elemento siguiente y borrar uno vacío lo quita, como al escribir en cualquier editor.
+    var listed = anchor && /^items\/[^/]+\/title$/.test(field) && el.closest('.lb-block--list') ? field.split('/')[1] : '';
     function send(){
+      if (handed) return;
       var value = md(el).replace(/ /g, ' ').replace(/\n{3,}/g, '\n\n').trim();
       if (!multi) value = value.replace(/\s*\n+\s*/g, ' ');
       if (anchor) post({ type: 'text', anchor: anchor, field: field, value: value });
@@ -281,6 +302,16 @@ const LIVE_BRIDGE = String.raw`
       event.stopPropagation();
       if (!rich && (event.metaKey || event.ctrlKey) && /^[biu]$/i.test(event.key || '')) { event.preventDefault(); return; }
       if (event.key === 'Escape') { el.blur(); return; }
+      if (listed && event.key === 'Enter') {
+        event.preventDefault(); clearTimeout(timer); handed = true;
+        post({ type: 'item', op: 'add', anchor: anchor, path: 'items/' + listed, value: md(el).replace(/\s+/g, ' ').trim() });
+        el.blur(); return;
+      }
+      if (listed && event.key === 'Backspace' && !el.textContent.trim() && el.closest('.lb-block--list').querySelectorAll('[data-lb-f$="/title"]').length > 1) {
+        event.preventDefault(); clearTimeout(timer); handed = true;
+        post({ type: 'item', op: 'remove', anchor: anchor, path: 'items/' + listed });
+        el.blur(); return;
+      }
       if (event.key === 'Enter' && !multi) { event.preventDefault(); el.blur(); }
     });
     // Dentro del título de un acordeón, el espacio escribe un espacio: no lo abre ni lo cierra.
@@ -398,6 +429,21 @@ const LIVE_BRIDGE = String.raw`
     // Lo recién añadido dentro de la unidad se abre y queda elegido, listo para escribirlo.
     var it = inner ? document.querySelector('[data-lb-item="' + inner + '"]') : null;
     if (it) { it.click(); if (it.tagName === 'TR') it.scrollIntoView({ block: 'center' }); }
+    // En un componente, el elemento recién añadido queda a la vista y con el texto elegido para escribir encima.
+    var fld = inner && !it ? el.querySelector('[data-lb-f="' + inner + '"]') : null;
+    if (fld) {
+      var fold = fld.closest('details'); if (fold) fold.open = true;
+      var panel = fld.closest('.lb-process__panel'), set = fld.closest('[data-lb="process"]');
+      var dot = panel && set ? set.querySelector('.lb-process__dot[data-index="' + panel.getAttribute('data-index') + '"]') : null;
+      if (dot) { restoring = true; dot.click(); restoring = false; }
+      selPart = inner.split('/')[1] || ''; paint();
+      setTimeout(function(){
+        window.focus(); fld.focus();
+        var range = document.createRange(); range.selectNodeContents(fld);
+        var s = window.getSelection(); s.removeAllRanges(); s.addRange(range);
+        fld.scrollIntoView({ block: 'nearest' }); place();
+      }, 140);
+    }
     report();
   }
   window.addEventListener('message', function(event){
