@@ -98,7 +98,7 @@ const LIVE_BRIDGE = String.raw`
   // Los tipos que no son de bloques marcan sus unidades y sus textos de otro modo.
   var UNITS = !!document.querySelector('[data-lb-unit]');
   var MARK = UNITS ? 'data-lb-unit' : 'data-lb-anchor';
-  var sel = null, selAnchor = '', selItem = '';
+  var sel = null, selAnchor = '', selItem = '', restoring = false;
   function post(message){ message.lbe = 1; window.parent.postMessage(message, '*'); }
   function find(anchor){ return anchor ? document.querySelector('[' + MARK + '="' + anchor + '"]') : null; }
   function kindOf(anchor){ return UNITS ? 'unit' : anchor === 'cover' ? 'cover' : anchor.indexOf('lesson:') === 0 ? 'lesson' : 'block'; }
@@ -179,7 +179,7 @@ const LIVE_BRIDGE = String.raw`
   document.addEventListener('click', function(event){
     var target = event.target;
     if (!target.closest) return;
-    if (target.closest('.lbe-bar, .lbe-fmt')) return;
+    if (restoring || target.closest('.lbe-bar, .lbe-fmt')) return;
     // Soltar lo que se arrastraba no es tocarlo.
     if (dragged) { dragged = false; event.preventDefault(); event.stopPropagation(); return; }
     var inside = target.closest('[data-lb-item]');
@@ -283,6 +283,8 @@ const LIVE_BRIDGE = String.raw`
       if (event.key === 'Escape') { el.blur(); return; }
       if (event.key === 'Enter' && !multi) { event.preventDefault(); el.blur(); }
     });
+    // Dentro del título de un acordeón, el espacio escribe un espacio: no lo abre ni lo cierra.
+    if (el.closest('summary')) el.addEventListener('keyup', function(event){ if (event.key === ' ') event.preventDefault(); });
     el.addEventListener('paste', function(event){
       event.preventDefault();
       var text = (event.clipboardData || window.clipboardData).getData('text/plain');
@@ -339,6 +341,10 @@ const LIVE_BRIDGE = String.raw`
       var anchor = block.getAttribute('data-lb-anchor');
       if (block.classList.contains('lb-block--heading')) editable(block.querySelector('.lb-shead h2, .lb-h2, .lb-h3'), anchor, 'text', false);
       else if (block.classList.contains('lb-block--paragraph')) editable(block.querySelector('.lb-prose'), anchor, 'text', true);
+      // Los textos del resto de componentes (recuadros, listas, acordeones, pasos, hitos) vienen marcados con su campo.
+      Array.prototype.forEach.call(block.querySelectorAll('[data-lb-f]'), function(el){
+        editable(el, anchor, el.getAttribute('data-lb-f'), el.getAttribute('data-lb-multi') === '1');
+      });
     });
     // Un botón al final de cada sección, para seguir construyendo sin salir del recurso.
     Array.prototype.forEach.call(document.querySelectorAll('.lb-lesson, .lc-sec'), function(section){
@@ -360,7 +366,18 @@ const LIVE_BRIDGE = String.raw`
 
   // ── Dónde se está, para volver ahí tras cada cambio ──
   var waiting = false;
-  function report(){ waiting = false; post({ type: 'where', screen: window.__lbAt ? window.__lbAt() : 0, scroll: window.scrollY }); }
+  // Qué estaba desplegado: los acordeones abiertos y la pestaña o el paso a la vista de cada componente.
+  function widgets(){
+    var open = [], at = [];
+    Array.prototype.forEach.call(document.querySelectorAll('details'), function(el, i){ if (el.open) open.push(i); });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-lb="tabs"], [data-lb="process"]'), function(el, i){
+      var on = el.querySelector('.lb-tabs__tab.is-active, .lb-process__dot.is-active');
+      var n = on ? parseInt(on.getAttribute('data-index'), 10) || 0 : 0;
+      if (n) at.push([i, n]);
+    });
+    return { open: open, at: at };
+  }
+  function report(){ waiting = false; post({ type: 'where', screen: window.__lbAt ? window.__lbAt() : 0, scroll: window.scrollY, ui: widgets() }); }
   window.addEventListener('scroll', function(){ if (!waiting) { waiting = true; setTimeout(report, 150); } }, { passive: true });
 
   function screenOf(el){
@@ -394,6 +411,19 @@ const LIVE_BRIDGE = String.raw`
       // Si la pantalla en la que se estaba ya no existe (se deshizo, se eliminó), se queda en la anterior.
       for (var n = S.screen; n > 0; n--) { window.__lbShow(n); if (!window.__lbAt || window.__lbAt() === n) break; }
     }
+    // Lo que se estaba leyendo sigue desplegado: escribir en un acordeón o en un paso no lo cierra.
+    var ui = S.ui || {};
+    restoring = true;
+    try {
+      var all = document.querySelectorAll('details');
+      (ui.open || []).forEach(function(i){ if (all[i]) all[i].open = true; });
+      var sets = document.querySelectorAll('[data-lb="tabs"], [data-lb="process"]');
+      (ui.at || []).forEach(function(row){
+        var tab = sets[row[0]] && sets[row[0]].querySelector('.lb-tabs__tab[data-index="' + row[1] + '"], .lb-process__dot[data-index="' + row[1] + '"]');
+        if (tab) tab.click();
+      });
+    } catch (e) {}
+    restoring = false;
     window.scrollTo(0, S.scroll || 0);
     var el = find(S.sel);
     if (el && el.getBoundingClientRect().width) choose(el, S.sel, true);
@@ -442,7 +472,7 @@ export const LiveFrame = forwardRef<LiveHandle, {
   const activeRef = useRef(0)
   const pending = useRef<number | null>(null)
   const shown = useRef('')
-  const where = useRef({ screen: 0, scroll: 0, sel: '' })
+  const where = useRef<{ screen: number; scroll: number; sel: string; ui?: unknown }>({ screen: 0, scroll: 0, sel: '' })
   const wanted = useRef({ anchor: '', item: '' })
   const send = useRef(onMessage)
   send.current = onMessage
@@ -487,7 +517,7 @@ export const LiveFrame = forwardRef<LiveHandle, {
         return
       }
       if (from !== activeRef.current) return
-      if (data.type === 'where') { where.current = { ...where.current, screen: Number(data.screen) || 0, scroll: Number(data.scroll) || 0 }; return }
+      if (data.type === 'where') { where.current = { ...where.current, screen: Number(data.screen) || 0, scroll: Number(data.scroll) || 0, ui: data.ui }; return }
       if (data.type === 'typing') { setTyping(!!data.on); return }
       if (data.type === 'history') { window.dispatchEvent(new CustomEvent('lb-history', { detail: data.dir })); return }
       if (data.type === 'select') where.current = { ...where.current, sel: data.anchor || '' }

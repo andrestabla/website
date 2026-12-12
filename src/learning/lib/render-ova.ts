@@ -80,6 +80,19 @@ function videoEmbed(url: string): string {
   return `<video controls preload="metadata" src="${escapeHtml(url)}"></video>`
 }
 
+/**
+ * Marca un texto de un componente con el campo del bloque del que sale
+ * («text», «caption», «items/ID/description»), para escribir sobre él en el
+ * editor. En el recurso publicado es un atributo más, sin efecto.
+ */
+function f(path: string, multi = false): string {
+  return ` data-lb-f="${escapeHtml(path)}"${multi ? ' data-lb-multi="1"' : ''}`
+}
+/** El campo de un ítem: por su id o, si no lo tiene, por su posición. */
+function fi(item: LbItem, index: number, field: string, multi = false): string {
+  return f(`items/${item.id || index}/${field}`, multi)
+}
+
 function items(block: LbBlock): LbItem[] {
   return Array.isArray(block.items) ? block.items : []
 }
@@ -139,7 +152,7 @@ export function renderBlock(block: LbBlock, index: number): string {
       return `<div class="lb-prose">${prose(block.text)}</div>`
 
     case 'statement':
-      return `<div class="lb-statement lb-statement--${escapeHtml(block.variant || 'a')}"><span>${inline(block.text)}</span></div>`
+      return `<div class="lb-statement lb-statement--${escapeHtml(block.variant || 'a')}"><span${f('text')}>${inline(block.text)}</span></div>`
 
     case 'note': {
       const variant = block.variant || 'info'
@@ -149,8 +162,8 @@ export function renderBlock(block: LbBlock, index: number): string {
       return `<aside class="lb-note lb-note--${escapeHtml(variant)}${scene}">
         <span class="lb-note__icon">${NOTE_ICON[variant] || ICON.info}</span>
         <div class="lb-note__body">
-          <div class="lb-note__title">${block.caption ? inline(block.caption) : NOTE_LABEL[variant] || 'Nota'}</div>
-          <div class="lb-prose">${prose(block.text)}</div>
+          <div class="lb-note__title"${block.caption ? f('caption') : ''}>${block.caption ? inline(block.caption) : NOTE_LABEL[variant] || 'Nota'}</div>
+          <div class="lb-prose"${f('text', true)}>${prose(block.text)}</div>
         </div>
       </aside>`
     }
@@ -159,10 +172,10 @@ export function renderBlock(block: LbBlock, index: number): string {
       const rows = items(block)
         .map((item, i) =>
           block.variant === 'numbered'
-            ? `<li><span class="lb-list__n">${i + 1}</span><span>${inline(item.title)}</span></li>`
+            ? `<li><span class="lb-list__n">${i + 1}</span><span${fi(item, i, 'title')}>${inline(item.title)}</span></li>`
             : block.variant === 'checklist'
-              ? `<li><span class="lb-list__c">${ICON.check}</span><span>${inline(item.title)}</span></li>`
-              : `<li><span class="lb-list__b" aria-hidden="true"></span><span>${inline(item.title)}</span></li>`
+              ? `<li><span class="lb-list__c">${ICON.check}</span><span${fi(item, i, 'title')}>${inline(item.title)}</span></li>`
+              : `<li><span class="lb-list__b" aria-hidden="true"></span><span${fi(item, i, 'title')}>${inline(item.title)}</span></li>`
         )
         .join('')
       if (block.variant === 'numbered') return `<ol class="lb-list lb-list--num">${rows}</ol>`
@@ -188,32 +201,32 @@ export function renderBlock(block: LbBlock, index: number): string {
     }
 
     case 'quote':
-      return `<blockquote class="lb-quote"><span class="lb-quote__mark">${ICON.quote}</span><div>${inline(block.text)}${block.caption ? `<cite>${inline(block.caption)}</cite>` : ''}</div></blockquote>`
+      return `<blockquote class="lb-quote"><span class="lb-quote__mark">${ICON.quote}</span><div><span${f('text')}>${inline(block.text)}</span>${block.caption ? `<cite${f('caption')}>${inline(block.caption)}</cite>` : ''}</div></blockquote>`
 
     case 'image': {
       // Un hueco de imagen no se publica: si traía prosa al lado, queda la prosa.
       if (!block.media?.url) return block.variant === 'aside' && block.text ? `<div class="lb-prose">${prose(block.text)}</div>` : ''
       if (block.variant === 'aside') {
         return `<figure class="lb-figure lb-figure--aside">
-          <div class="lb-prose">${prose(block.text)}</div>
+          <div class="lb-prose"${f('text', true)}>${prose(block.text)}</div>
           <div class="lb-figure__media">
             <div class="lb-arch">${mediaTag(block.media)}<i class="lb-deco lb-deco--ring"></i><i class="lb-deco lb-deco--tri"></i><i class="lb-deco lb-deco--dot"></i></div>
-            ${block.caption ? `<figcaption>${inline(block.caption)}</figcaption>` : ''}
+            ${block.caption ? `<figcaption${f('caption')}>${inline(block.caption)}</figcaption>` : ''}
           </div>
         </figure>`
       }
-      return `<figure class="lb-figure"><div class="lb-figure__frame">${mediaTag(block.media)}</div>${block.caption ? `<figcaption>${inline(block.caption)}</figcaption>` : ''}</figure>`
+      return `<figure class="lb-figure"><div class="lb-figure__frame">${mediaTag(block.media)}</div>${block.caption ? `<figcaption${f('caption')}>${inline(block.caption)}</figcaption>` : ''}</figure>`
     }
 
     case 'video':
-      return `<figure class="lb-video"><div class="lb-figure__frame">${block.media?.url ? videoEmbed(block.media.url) : ''}</div>${block.caption ? `<figcaption>${inline(block.caption)}</figcaption>` : ''}</figure>`
+      return `<figure class="lb-video"><div class="lb-figure__frame">${block.media?.url ? videoEmbed(block.media.url) : ''}</div>${block.caption ? `<figcaption${f('caption')}>${inline(block.caption)}</figcaption>` : ''}</figure>`
 
     case 'accordion':
       return `<div class="lb-accordion" data-lb="accordion">${items(block)
         .map(
-          (item) => `<details class="lb-accordion__item">
-            <summary><span>${inline(item.title)}</span><span class="lb-accordion__sign">${ICON.plus}</span></summary>
-            <div class="lb-accordion__body">${mediaTag(item.media, 'lb-accordion__media')}<div class="lb-prose">${prose(item.description)}</div></div>
+          (item, i) => `<details class="lb-accordion__item">
+            <summary><span${fi(item, i, 'title')}>${inline(item.title)}</span><span class="lb-accordion__sign">${ICON.plus}</span></summary>
+            <div class="lb-accordion__body">${mediaTag(item.media, 'lb-accordion__media')}<div class="lb-prose"${fi(item, i, 'description', true)}>${prose(item.description)}</div></div>
           </details>`
         )
         .join('')}</div>`
@@ -231,7 +244,7 @@ export function renderBlock(block: LbBlock, index: number): string {
           .map(
             (item, i) => `<div class="lb-tabs__panel${i === 0 ? ' is-active' : ''}" role="tabpanel" data-index="${i}">
               ${mediaTag(item.media, 'lb-tabs__media')}
-              <div class="lb-prose">${prose(item.description)}</div>
+              <div class="lb-prose"${fi(item, i, 'description', true)}>${prose(item.description)}</div>
             </div>`
           )
           .join('')}
@@ -251,9 +264,9 @@ export function renderBlock(block: LbBlock, index: number): string {
             .map(
               (step, i) => `<div class="lb-process__panel${i === 0 ? ' is-active' : ''}" data-index="${i}">
                 <div class="lb-process__label">${step.kind === 'intro' ? 'Inicio' : step.kind === 'summary' ? 'Síntesis' : `Paso ${i + 1} de ${steps.length}`}</div>
-                <h4>${inline(step.title)}</h4>
+                <h4${fi(step, i, 'title')}>${inline(step.title)}</h4>
                 ${mediaTag(step.media, 'lb-process__media')}
-                <div class="lb-prose">${prose(step.description)}</div>
+                <div class="lb-prose"${fi(step, i, 'description', true)}>${prose(step.description)}</div>
               </div>`
             )
             .join('')}</div>
@@ -265,8 +278,8 @@ export function renderBlock(block: LbBlock, index: number): string {
     case 'timeline':
       return `<ol class="lb-timeline">${items(block)
         .map(
-          (item) => `<li><span class="lb-timeline__dot" aria-hidden="true"></span><div class="lb-timeline__date">${inline(item.date)}</div>
-            <div class="lb-timeline__body"><h4>${inline(item.title)}</h4><div class="lb-prose">${prose(item.description)}</div></div></li>`
+          (item, i) => `<li><span class="lb-timeline__dot" aria-hidden="true"></span><div class="lb-timeline__date"${fi(item, i, 'date')}>${inline(item.date)}</div>
+            <div class="lb-timeline__body"><h4${fi(item, i, 'title')}>${inline(item.title)}</h4><div class="lb-prose"${fi(item, i, 'description', true)}>${prose(item.description)}</div></div></li>`
         )
         .join('')}</ol>`
 
@@ -304,7 +317,7 @@ export function renderBlock(block: LbBlock, index: number): string {
     case 'continue':
       return `<div class="lb-continue" data-lb="continue">
         <button type="button" class="lb-continue__btn">${inline(block.text || 'Continuar')}</button>
-        ${block.caption ? `<div class="lb-continue__hint">${inline(block.caption)}</div>` : ''}
+        ${block.caption ? `<div class="lb-continue__hint"${f('caption')}>${inline(block.caption)}</div>` : ''}
       </div>`
 
     case 'divider':
@@ -319,7 +332,7 @@ function renderCheck(block: LbBlock, key: string): string {
   const variant = block.variant || 'choice'
   const list = items(block)
   const tag = variant === 'multiple' ? 'Selección múltiple' : variant === 'matching' ? 'Emparejar' : variant === 'fillin' ? 'Completar' : 'Pregunta'
-  const head = `<div class="lb-check__head"><span class="lb-check__tag">${ICON.flag} Comprueba lo aprendido · ${tag}</span><div class="lb-check__prompt">${inline(block.text)}</div></div>`
+  const head = `<div class="lb-check__head"><span class="lb-check__tag">${ICON.flag} Comprueba lo aprendido · ${tag}</span><div class="lb-check__prompt"${f('text')}>${inline(block.text)}</div></div>`
 
   let body = ''
   if (variant === 'matching') {

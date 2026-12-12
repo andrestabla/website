@@ -21,6 +21,7 @@ import {
 import { Segmented } from '../ui'
 import { BlockPreview } from './BlockPreview'
 import { LiveEditor, type LiveHandle, type LiveMessage } from './LiveEditor'
+import { setAtPath } from './ProducedEditor'
 import {
   LB_BLOCK_SPECS, defaultVariant, newId,
   type LbBlock, type LbBlockType, type LbContent, type LbIssue, type LbItem, type LbLesson,
@@ -244,7 +245,8 @@ export function GuionEditor({
       if (message.anchor === 'cover') { onChange({ ...content, cover: { ...(content.cover || {}), [message.field]: message.value } }); return }
       if (message.anchor.startsWith('lesson:')) { if (message.value) patchLesson(message.anchor.slice(7), { title: message.value }); return }
       const at = locate(message.anchor)
-      if (at) patchBlocks(at.lesson.id, at.lesson.blocks.map((row) => (row.id === at.block.id ? { ...row, text: message.value } : row)))
+      // El campo llega como ruta dentro del bloque: «text», «caption», «items/ID/description».
+      if (at) patchBlocks(at.lesson.id, at.lesson.blocks.map((row) => (row.id === at.block.id ? (setAtPath(row, message.field.split('/'), message.value) as LbBlock) : row)))
       return
     }
     if (message.type === 'add') {
