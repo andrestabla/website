@@ -40,7 +40,14 @@ function placeholder(brief: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 }
 
-/** El contenido tal como lo pinta el editor: con los huecos de imagen a la vista. */
+/**
+ * Un texto opcional que está vacío no sale en el recurso publicado. En el
+ * editor sí tiene que salir, para poder escribirlo: se pinta con este blanco
+ * invisible, y la capa de edición lo cambia por una indicación en gris.
+ */
+export const BLANK = '\u200B'
+
+/** El contenido tal como lo pinta el editor: con los huecos de imagen y los pies vacíos a la vista. */
 function withPlaceholders(content: LbContent): LbContent {
   return {
     ...content,
@@ -49,7 +56,9 @@ function withPlaceholders(content: LbContent): LbContent {
       blocks: lesson.blocks.map((block) =>
         (block.type === 'image' || block.type === 'hotspots') && !block.media?.url
           ? { ...block, media: { url: placeholder(block.brief || ''), alt: block.brief || 'Imagen por poner' }, caption: block.caption || (block.brief ? `Imagen por poner: ${block.brief}` : 'Imagen por poner') }
-          : block
+          : (block.type === 'image' || block.type === 'video' || block.type === 'quote') && !block.caption
+            ? { ...block, caption: BLANK }
+            : block
       ),
     })),
   }
@@ -63,6 +72,9 @@ html{scroll-behavior:auto !important}
 .lbe-sel,.lbe-sel:hover{outline:2px solid var(--lb-accent) !important;outline-offset:4px}
 [data-lbe-field]{cursor:text;border-radius:4px;transition:box-shadow .15s}
 [data-lbe-field]:hover{box-shadow:0 0 0 2px color-mix(in srgb,var(--lb-accent) 30%,transparent)}
+[data-lbe-ph]:empty::before{content:attr(data-lbe-ph);opacity:.45;font-style:italic;font-weight:400}
+[data-lbe-ph]:empty{display:inline-block;min-width:8em}
+div[data-lbe-ph]:empty,p[data-lbe-ph]:empty,figcaption[data-lbe-ph]:empty{display:block}
 [data-lbe-field]:focus{outline:none;box-shadow:0 0 0 2px var(--lb-accent)}
 .lbe-bad{outline:2px solid #e11d48 !important;outline-offset:4px}
 .lbe-bad::before{content:attr(data-lbe-issue);position:absolute;z-index:3;left:8px;top:8px;max-width:calc(100% - 16px);background:#e11d48;color:#fff;font:700 12px/1.35 system-ui,sans-serif;padding:5px 9px;border-radius:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -334,17 +346,28 @@ const LIVE_BRIDGE = String.raw`
     // Los párrafos y las frases admiten negrita y cursiva; los títulos no, porque también se leen en índices y rótulos.
     var rich = multi || !(/^(H[1-6]|B|STRONG)$/.test(el.tagName) || el.closest('h1,h2,h3,h4,h5,h6'));
     if (rich) el.setAttribute('data-lbe-rich', '1');
-    var timer = 0, handed = false;
+    // Vacío, enseña en gris qué va ahí; lo que no se escribe no se publica.
+    var HINTS = { subtitle: 'Subtítulo', summary: 'Presentación', intro: 'Texto de entrada de la escena', body: 'Qué se descubre en este punto', text: 'Escribe aquí', visual: 'Lo que se ve', narration: 'Lo que se dice', onScreen: 'Texto en pantalla', description: 'Descripción', evidence: 'Evidencia', outcome: 'Qué se logra al terminar', caption: 'Pie o autor', assessment: 'Cómo se evalúa el curso', date: 'Fecha', title: 'Título', label: 'Título' };
+    el.setAttribute('data-lbe-ph', HINTS[field.split('/').pop()] || 'Escribe aquí');
+    function blank(){ if (!el.textContent.replace(/[\u200B\s]/g, '') && !el.querySelector('img')) el.innerHTML = ''; }
+    blank();
+    function read(){
+      var value = md(el).replace(/\u200B/g, '').replace(/\u00A0/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+      return multi ? value : value.replace(/\s*\n+\s*/g, ' ');
+    }
+    var timer = 0, handed = false, last = read();
     // En una lista, Intro sigue con el elemento siguiente y borrar uno vacío lo quita, como al escribir en cualquier editor.
     var listed = anchor && /^items\/[^/]+\/title$/.test(field) && el.closest('.lb-block--list') ? field.split('/')[1] : '';
     function send(){
       if (handed) return;
-      var value = md(el).replace(/ /g, ' ').replace(/\n{3,}/g, '\n\n').trim();
-      if (!multi) value = value.replace(/\s*\n+\s*/g, ' ');
+      // Entrar y salir de un texto sin tocarlo no es un cambio.
+      var value = read();
+      if (value === last) return;
+      last = value;
       if (anchor) post({ type: 'text', anchor: anchor, field: field, value: value });
       else post({ type: 'field', path: field, value: value });
     }
-    el.addEventListener('input', function(){ clearTimeout(timer); timer = setTimeout(send, 250); });
+    el.addEventListener('input', function(){ blank(); clearTimeout(timer); timer = setTimeout(send, 250); });
     el.addEventListener('focus', function(){ post({ type: 'typing', on: true }); });
     el.addEventListener('blur', function(){ clearTimeout(timer); send(); post({ type: 'typing', on: false }); });
     el.addEventListener('keydown', function(event){

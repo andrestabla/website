@@ -251,7 +251,7 @@ export function GuionEditor({
         if (!noun) return
         created = at.block.type === 'list'
           ? { id: newId('i'), title: noun }
-          : { id: newId('i'), title: noun, description: 'Escribe aquí.', ...(at.block.type === 'timeline' ? { date: 'Fecha' } : {}) }
+          : { id: newId('i'), title: noun, description: '', ...(at.block.type === 'timeline' ? { date: '' } : {}) }
         items = list.map((item, i) => (i === index && message.value !== undefined ? { ...item, title: message.value } : item))
         items.splice(index < 0 ? items.length : index + 1, 0, created)
       } else return

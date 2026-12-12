@@ -23,7 +23,7 @@ import { renderInteractiveHtml } from '../lib/render-interactive'
 import { renderPodcastHtml } from '../lib/render-podcast'
 import { renderRouteHtml } from '../lib/render-route'
 import { renderVideoHtml } from '../lib/render-video'
-import { LiveFrame, type LiveHandle, type LiveMessage } from './LiveEditor'
+import { BLANK, LiveFrame, type LiveHandle, type LiveMessage } from './LiveEditor'
 import { useDialogs } from '../../cotizador/ui/dialogs'
 import { newLbId } from '../lib/common'
 
@@ -68,7 +68,7 @@ const UNITS: Record<Family, { list: string; mark: string; noun: string; create: 
   scenes: { list: 'scenes', mark: 'scene', noun: 'la escena', create: (n) => ({ id: newLbId('s'), title: `Escena ${n + 1}`, hotspots: [] }) },
   podcast: {
     list: 'cues', mark: 'cue', noun: 'la intervención',
-    create: (_n, content) => ({ id: newLbId('c'), part: 'dialogue', speakerId: (content.speakers as Row[] | undefined)?.[0]?.id, text: 'Escribe aquí lo que se dice.' }),
+    create: (_n, content) => ({ id: newLbId('c'), part: 'dialogue', speakerId: (content.speakers as Row[] | undefined)?.[0]?.id, text: '' }),
   },
   video: { list: 'shots', mark: 'shot', noun: 'el plano', create: (n) => ({ id: newLbId('p'), title: `Plano ${n + 1}`, kind: 'broll', seconds: 15 }) },
   route: { list: 'modules', mark: 'module', noun: 'el módulo', create: (n) => ({ id: newLbId('m'), title: `Módulo ${n + 1}`, weeks: 2, activities: [] }) },
@@ -105,6 +105,30 @@ export function setAtPath(node: unknown, path: string[], value: unknown): unknow
   return { ...base, [head]: setAtPath(base[head], rest, value) }
 }
 
+/** Los textos opcionales de cada tipo: vacíos no se publican, pero en el editor salen para poder escribirlos. */
+function withBlanks(family: Family, content: Record<string, unknown>): Record<string, unknown> {
+  const fill = (row: unknown, keys: string[]): Row => {
+    const next = { ...((row as Row) || {}) } as Row
+    for (const key of keys) if (!String(next[key] ?? '').trim()) next[key] = BLANK
+    return next
+  }
+  const rows = (list: unknown, keys: string[], inner?: [string, string[]]): Row[] =>
+    (Array.isArray(list) ? list : []).map((row) => {
+      const next = fill(row, keys)
+      if (inner) next[inner[0]] = rows(next[inner[0]], inner[1])
+      return next
+    })
+  const next: Record<string, unknown> = { ...content, cover: fill(content.cover, ['subtitle', 'summary']) }
+  if (family === 'scenes') next.scenes = rows(content.scenes, ['intro'], ['hotspots', ['body']])
+  else if (family === 'podcast') next.cues = rows(content.cues, ['text'])
+  else if (family === 'video') next.shots = rows(content.shots, ['visual', 'narration', 'onScreen'])
+  else {
+    next.modules = rows(content.modules, ['summary', 'outcome'], ['activities', ['description', 'evidence']])
+    if (!String(content.assessment ?? '').trim()) next.assessment = BLANK
+  }
+  return next
+}
+
 /** Lo que hay en una ruta del contenido; los tramos se leen como en setAtPath. */
 function getAtPath(node: unknown, path: string[]): unknown {
   for (const head of path) {
@@ -119,7 +143,7 @@ function createInner(family: Family, count: number): Row | null {
   if (family === 'scenes') {
     // Cada punto nuevo cae un poco más allá del anterior, para que no se tapen.
     const shift = (count % 5) * 7
-    return { id: newLbId('h'), shape: 'pin', x: 36 + shift, y: 40 + shift, label: `Punto ${count + 1}`, body: 'Escribe aquí lo que se descubre en este punto.' }
+    return { id: newLbId('h'), shape: 'pin', x: 36 + shift, y: 40 + shift, label: `Punto ${count + 1}`, body: '' }
   }
   if (family === 'route') return { id: newLbId('a'), title: `Actividad ${count + 1}`, kind: 'LECTURA', mode: 'autonomo', hours: 2 }
   return null
@@ -154,16 +178,18 @@ export function ProducedEditor<T extends object>({
   }
 
   const meta = useMemo(() => ({ title, workspaceName }), [title, workspaceName])
+  const source = content
   const html = useMemo(() => {
     if (mode !== 'live') return ''
     const options = { meta, directives, mode: 'preview' as const }
     try {
+      const content = withBlanks(family, source as unknown as Record<string, unknown>)
       if (family === 'scenes') return renderInteractiveHtml({ ...options, content: content as unknown as LbInteractiveContent })
       if (family === 'podcast') return renderPodcastHtml({ ...options, content: content as unknown as LbPodcastContent })
       if (family === 'video') return renderVideoHtml({ ...options, content: content as unknown as LbVideoContent })
       return renderRouteHtml({ ...options, content: content as unknown as LbRouteContent })
     } catch { return '' }
-  }, [mode, family, meta, directives, content])
+  }, [mode, family, meta, directives, source])
 
   const live = useRef<LiveHandle>(null)
   const { confirm, dialogs } = useDialogs()
