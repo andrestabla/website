@@ -284,7 +284,7 @@ export function GuionEditor({
         return
       }
       const at = locate(message.anchor)
-      if (at) setPanel({ type: 'add', lessonId: at.lesson.id, index: at.index + 1 })
+      if (at) setPanel({ type: 'add', lessonId: at.lesson.id, index: at.index + (message.before ? 0 : 1) })
       return
     }
     const at = locate(message.anchor)

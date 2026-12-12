@@ -24,7 +24,7 @@ export type LiveMessage =
   | { type: 'move'; anchor: string; delta: number }
   | { type: 'duplicate'; anchor: string }
   | { type: 'remove'; anchor: string }
-  | { type: 'add'; anchor: string }
+  | { type: 'add'; anchor: string; /** Añadir encima del componente, no debajo. */ before?: boolean }
   | { type: 'text'; anchor: string; field: string; value: string }
   /** Un texto marcado por su ruta dentro del contenido (los tipos que no son de bloques). */
   | { type: 'field'; path: string; value: string }
@@ -82,6 +82,10 @@ tr.lbe-item{outline-offset:-2px}
 .lbe-fmt button{border:0;background:none;color:#e2e8f0;width:30px;height:28px;border-radius:6px;cursor:pointer;font:700 14px/1 Georgia,'Times New Roman',serif}
 .lbe-fmt button:hover{background:#334155;color:#fff}
 .lbe-fmt button.is-on{background:var(--lb-accent);color:#fff}
+.lbe-ins{position:fixed;z-index:2147482999;display:none;height:0;border-top:2px solid var(--lb-accent);pointer-events:none}
+.lbe-ins.is-on{display:block}
+.lbe-ins button{position:absolute;left:50%;top:-14px;transform:translateX(-50%);width:26px;height:26px;border-radius:999px;border:0;background:var(--lb-accent);color:#fff;font:700 18px/26px system-ui,sans-serif;padding:0;cursor:pointer;pointer-events:auto;box-shadow:0 4px 12px -4px rgba(15,23,42,.5)}
+.lbe-ins button:hover{transform:translateX(-50%) scale(1.15)}
 .lbe-add{padding:18px 0 6px;text-align:center}
 .lbe-add button{border:2px dashed color-mix(in srgb,var(--lb-accent) 45%,#cbd5e1);background:#fff;color:var(--lb-accent-dark);border-radius:12px;padding:12px 22px;font:700 14px/1 system-ui,sans-serif;cursor:pointer;width:100%;max-width:820px}
 .lbe-add button:hover{background:var(--lb-tint)}
@@ -128,10 +132,10 @@ const LIVE_BRIDGE = String.raw`
     button(kind === 'unit' ? 'Abrir sus opciones' : kind === 'cover' ? 'Editar la portada' : kind === 'lesson' ? 'Editar el encabezado' : 'Editar', 'Abrir sus opciones', 'lbe-main', function(){ post({ type: 'edit', anchor: anchor }); });
     if (kind === 'block') {
       rule();
-      button('↑', 'Subir', '', function(){ post({ type: 'move', anchor: anchor, delta: -1 }); });
-      button('↓', 'Bajar', '', function(){ post({ type: 'move', anchor: anchor, delta: 1 }); });
-      button('Duplicar', 'Duplicar este componente', '', function(){ post({ type: 'duplicate', anchor: anchor }); });
-      button('Eliminar', 'Eliminar este componente', 'lbe-del', function(){ post({ type: 'remove', anchor: anchor }); });
+      button('↑', 'Subir (Alt+↑)', '', function(){ post({ type: 'move', anchor: anchor, delta: -1 }); });
+      button('↓', 'Bajar (Alt+↓)', '', function(){ post({ type: 'move', anchor: anchor, delta: 1 }); });
+      button('Duplicar', 'Duplicar este componente (Ctrl/Cmd+D)', '', function(){ post({ type: 'duplicate', anchor: anchor }); });
+      button('Eliminar', 'Eliminar este componente (Supr)', 'lbe-del', function(){ post({ type: 'remove', anchor: anchor }); });
       rule();
       button('+ Añadir debajo', 'Añadir un componente debajo de este', '', function(){ post({ type: 'add', anchor: anchor }); });
       // Listas, acordeones, pasos e hitos crecen y se recortan aquí mismo.
@@ -149,10 +153,10 @@ const LIVE_BRIDGE = String.raw`
       // Cada tipo llama a sus partes por su nombre.
       var noun = { scene: 'escena', cue: 'intervención', shot: 'plano', module: 'módulo' }[anchor.split(':')[0]] || 'parte';
       rule();
-      button('↑', 'Subir', '', function(){ post({ type: 'move', anchor: anchor, delta: -1 }); });
-      button('↓', 'Bajar', '', function(){ post({ type: 'move', anchor: anchor, delta: 1 }); });
-      button('Duplicar', 'Duplicar: ' + noun, '', function(){ post({ type: 'duplicate', anchor: anchor }); });
-      button('Eliminar', 'Eliminar: ' + noun, 'lbe-del', function(){ post({ type: 'remove', anchor: anchor }); });
+      button('↑', 'Subir (Alt+↑)', '', function(){ post({ type: 'move', anchor: anchor, delta: -1 }); });
+      button('↓', 'Bajar (Alt+↓)', '', function(){ post({ type: 'move', anchor: anchor, delta: 1 }); });
+      button('Duplicar', 'Duplicar: ' + noun + ' (Ctrl/Cmd+D)', '', function(){ post({ type: 'duplicate', anchor: anchor }); });
+      button('Eliminar', 'Eliminar: ' + noun + ' (Supr)', 'lbe-del', function(){ post({ type: 'remove', anchor: anchor }); });
       rule();
       button('+ Añadir ' + noun, 'Añadir debajo: ' + noun, '', function(){ post({ type: 'add', anchor: anchor }); });
     }
@@ -196,7 +200,7 @@ const LIVE_BRIDGE = String.raw`
   document.addEventListener('click', function(event){
     var target = event.target;
     if (!target.closest) return;
-    if (restoring || target.closest('.lbe-bar, .lbe-fmt')) return;
+    if (restoring || target.closest('.lbe-bar, .lbe-fmt, .lbe-ins')) return;
     // Soltar lo que se arrastraba no es tocarlo.
     if (dragged) { dragged = false; event.preventDefault(); event.stopPropagation(); return; }
     var inside = target.closest('[data-lb-item]');
@@ -248,6 +252,51 @@ const LIVE_BRIDGE = String.raw`
   }
   document.addEventListener('pointerup', drop);
   document.addEventListener('pointercancel', drop);
+  // ── El «+» entre componentes: al pasar por la unión de dos, se ofrece añadir justo ahí ──
+  if (!SLIDES && !UNITS) {
+    var ins = document.createElement('div');
+    ins.className = 'lbe-ins';
+    ins.innerHTML = '<button type="button" title="Añadir un componente aquí" aria-label="Añadir un componente aquí">+</button>';
+    document.body.appendChild(ins);
+    var insAt = null;
+    ins.firstChild.addEventListener('click', function(event){
+      event.stopPropagation();
+      if (insAt) post({ type: 'add', anchor: insAt.anchor, before: insAt.before });
+      ins.classList.remove('is-on');
+    });
+    document.addEventListener('mousemove', function(event){
+      if (event.target.closest && event.target.closest('.lbe-ins, .lbe-bar, .lbe-fmt')) return;
+      if (drag || document.activeElement && document.activeElement.hasAttribute('data-lbe-field')) { ins.classList.remove('is-on'); return; }
+      var section = event.target.closest && event.target.closest('.lb-lesson, .lc-sec');
+      var found = null, best = 15;
+      if (section) Array.prototype.forEach.call(section.querySelectorAll('[data-lb-anchor^="block:"]'), function(block){
+        var r = block.getBoundingClientRect();
+        if (!r.width || event.clientX < r.left || event.clientX > r.right) return;
+        var top = Math.abs(event.clientY - r.top), bottom = Math.abs(event.clientY - r.bottom);
+        if (top < best) { best = top; found = { anchor: block.getAttribute('data-lb-anchor'), before: true, y: r.top - 5, r: r }; }
+        if (bottom < best) { best = bottom; found = { anchor: block.getAttribute('data-lb-anchor'), before: false, y: r.bottom + 5, r: r }; }
+      });
+      insAt = found;
+      if (!found) { ins.classList.remove('is-on'); return; }
+      ins.style.top = found.y + 'px'; ins.style.left = found.r.left + 'px'; ins.style.width = found.r.width + 'px';
+      ins.classList.add('is-on');
+    });
+    document.addEventListener('mouseleave', function(){ ins.classList.remove('is-on'); });
+    window.addEventListener('scroll', function(){ ins.classList.remove('is-on'); }, true);
+  }
+
+  // ── Atajos sobre lo elegido: Supr lo quita, Ctrl/Cmd+D lo duplica, Alt+flechas lo mueven, Esc lo suelta ──
+  document.addEventListener('keydown', function(event){
+    if (!sel || !selAnchor) return;
+    var kind = kindOf(selAnchor), movable = kind === 'block' || (kind === 'unit' && selAnchor !== 'cover');
+    if (event.key === 'Escape') { choose(null); return; }
+    if (!movable) return;
+    var mod = event.metaKey || event.ctrlKey;
+    if ((event.key === 'Delete' || event.key === 'Backspace') && !mod && !event.altKey) { event.preventDefault(); post({ type: 'remove', anchor: selAnchor }); }
+    else if (mod && (event.key || '').toLowerCase() === 'd') { event.preventDefault(); post({ type: 'duplicate', anchor: selAnchor }); }
+    else if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) { event.preventDefault(); post({ type: 'move', anchor: selAnchor, delta: event.key === 'ArrowUp' ? -1 : 1 }); }
+  });
+
   // Deshacer y rehacer valen también con el foco dentro del recurso; en un texto que se escribe, el atajo es el suyo.
   document.addEventListener('keydown', function(event){
     if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
