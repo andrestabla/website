@@ -26,7 +26,7 @@ import {
   LbStageError, ensureStage, ingestStageDoc, lbStageDocs, lbStages, removeStageFiles, saveOnlineVersion, stageCommentTally,
   stageDocAt, stageDocText, stageDiffPage, stagePage, stageStates, versionForEditing,
 } from '../_lib/lb-stages.js'
-import { LB_DOC_MAX_CHARS, docIsEmpty, docText, isDoc } from '../../src/learning/lib/doc.js'
+import { LB_DOC_MAX_CHARS, docIsEmpty, docMarkup, docText, isDoc } from '../../src/learning/lib/doc.js'
 import { finishWriting, writingPrompt } from '../_lib/lb-writing.js'
 import { planningContextFor } from '../_lib/lb-planning.js'
 import { enqueueAiJob, localWorkerOnline, readAiJob } from '../_lib/lb-ai-queue.js'
@@ -297,7 +297,12 @@ async function api(req: VercelRequest, res: VercelResponse) {
       planningContextFor(resource.workspaceId, resource.folderId).catch(() => []),
       lbSources().findMany({ where: { resourceId }, orderBy: { createdAt: 'asc' }, take: 8, select: { name: true, text: true } }),
     ])
-    const current = isDoc(body.doc) ? docText(body.doc, 80_000) : ''
+    // Al revisar se devuelve el documento entero: va con su forma y sin recortar,
+    // o los recuadros, las imágenes y el final se perderían en el camino.
+    const current = !isDoc(body.doc) ? '' : mode === 'revise' ? docMarkup(body.doc) : docText(body.doc, 80_000)
+    if (mode === 'revise' && current.length > 250_000) {
+      return res.status(400).json({ ok: false, error: 'El documento es demasiado largo para que el asistente lo revise entero. Divídelo o haz el cambio a mano.' })
+    }
     // El guion parte de la Escritura: su borrador, o su última versión.
     const escritura = stage === 'GUION' ? await stageDocText(resourceId, workspace, 'TEXTO') : ''
 
