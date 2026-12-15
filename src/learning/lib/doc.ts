@@ -131,6 +131,14 @@ export function renderDocHtml(doc: LbDocNode): string {
   return `<div class="lb-doc lb-docx lb-online">${renderNode(doc)}</div>`
 }
 
+/**
+ * El documento con su forma —recuadros, tablas, enlaces, imágenes—, para que
+ * el asistente lo devuelva entero al revisarlo. Con docText esa forma se pierde.
+ */
+export function docMarkup(doc: LbDocNode): string {
+  return renderNode(doc).replace(/ target="_blank" rel="noopener noreferrer"| loading="lazy"| class="lb-[a-z]+"/g, '')
+}
+
 /** Los apartados del documento: sus títulos de nivel 1 y 2. */
 export function docUnits(doc: LbDocNode): number {
   let count = 0

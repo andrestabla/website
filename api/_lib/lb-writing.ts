@@ -173,7 +173,7 @@ ${stage === 'GUION' && options.escritura ? `ESCRITURA APROBADA DE LA QUE PARTE E
 ${corpus ? `INSUMOS DEL EXPERTO DISCIPLINAR (fuente principal de contenido):\n${corpus}\n` : ''}
 ${options.current ? `LO QUE YA ESTÁ ESCRITO:\n${options.current}\n` : ''}
 ${options.instruction ? `INDICACIÓN DE QUIEN ESCRIBE:\n${options.instruction}\n` : ''}
-${mode === 'revise' ? 'TAREA: devuelve el documento completo ya modificado según la indicación, conservando intacto lo que la indicación no toca.' : 'TAREA: escribe el documento completo.'}
+${mode === 'revise' ? 'TAREA: devuelve el documento completo ya modificado según la indicación, conservando intacto lo que la indicación no toca: su texto, y también su forma (cada <aside data-nota>, tabla, enlace, imagen, resaltado y nivel de título sigue como está).' : 'TAREA: escribe el documento completo.'}
 
 FORMA DEL DOCUMENTO:
 ${shape}
@@ -190,7 +190,7 @@ REGLAS:
     ? 'Puedes buscar en la web para actualizar datos, normas y ejemplos. Prefiere fuentes académicas, oficiales o de organismos reconocidos. Cada dato tomado de la web se cita en el texto y entra en «sources».'
     : 'No tienes búsqueda web: usa solo los insumos, la planeación y lo ya escrito. No inventes cifras, normas ni referencias.'}
 - No inventes referencias bibliográficas: cita solo fuentes reales que estén en los insumos, en la planeación o que hayas consultado.
-- El HTML solo puede usar: h2, h3, p, strong, em, ${illustrated ? 'mark, ' : ''}ul, ol, li, blockquote, table, tr, th, td, a (con href https)${illustrated ? ' y aside con su atributo data-nota' : ''}. Nada de estilos, clases, scripts ni imágenes.
+${mode === 'revise' ? `- Lo ya escrito está en HTML. Conserva todas sus etiquetas y atributos, aunque no estén en la lista siguiente; la lista vale para lo que añadas.\n` : ''}- El HTML solo puede usar: h2, h3, p, strong, em, ${illustrated ? 'mark, ' : ''}ul, ol, li, blockquote, table, tr, th, td, a (con href https)${illustrated ? ' y aside con su atributo data-nota' : ''}. Nada de estilos, clases, scripts ni imágenes.
 
 Devuelve SOLO un objeto JSON, sin Markdown alrededor, con esta forma exacta:
 { "html": "<h2>…</h2><p>…</p>", "notes": "una o dos frases: qué hiciste y qué falta decidir", "sources": [ { "title": "", "url": "https://…" } ] }`
