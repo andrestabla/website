@@ -11,6 +11,8 @@ import { canCreateWorkspace, denied, guard, lbSessionState, visibleWorkspaces } 
 import { lbDataSources, lbMembers, lbResources, lbWorkspaces, uniqueSlug, usersByIds } from '../_lib/lb-store.js'
 import { prisma } from '../_lib/prisma.js'
 import { purgeResource } from '../_lib/lb-purge.js'
+import { resourceFolder, workspaceBucket } from '../_lib/lb-storage.js'
+import crypto from 'node:crypto'
 import { LB_DEFAULT_DIRECTIVES, sanitizeDirectives } from '../../src/learning/lib/directives.js'
 import { workspaceCodeFrom } from '../_lib/lb-codes.js'
 import { platformReadiness, workspaceIntegrations } from '../_lib/lb-integrations.js'
@@ -29,6 +31,10 @@ const PROVIDERS = [
   'GENERIC', 'DATOS_GOV_CO', 'DANE', 'WORLD_BANK', 'UNESCO', 'OECD', 'CEPAL',
   'CROSSREF', 'OPENALEX', 'SEMANTIC_SCHOLAR',
 ]
+
+/** Lo que se admite como logo, y su extensión. */
+const LOGO_TYPES: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/svg+xml': 'svg' }
+const LOGO_MAX_BYTES = 2 * 1024 * 1024
 
 /** Recursos que se borran por petición al eliminar un workspace. */
 const PURGE_BATCH = 6
@@ -216,6 +222,56 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({ ok: true, done: true, orphans })
     }
 
+    // ── Logo: se sube al almacenamiento del workspace y se enlaza desde las directivas ──
+    if (op === 'logo-upload') {
+      const check = await guard(req, workspaceId, 'workspace.directives')
+      if (!check.ok) return denied(res, check)
+      const workspace = await lbWorkspaces().findUnique({ where: { id: workspaceId } })
+      if (!workspace) return res.status(404).json({ ok: false, error: 'Workspace no encontrado' })
+      const ext = LOGO_TYPES[String(body.mimeType || '').toLowerCase()]
+      if (!ext) return res.status(400).json({ ok: false, error: 'El logo debe ser PNG, JPG, WebP o SVG.' })
+      const bytes = Buffer.from(String(body.fileBase64 || ''), 'base64')
+      if (!bytes.length) return res.status(400).json({ ok: false, error: 'El archivo llegó vacío.' })
+      if (bytes.length > LOGO_MAX_BYTES) return res.status(400).json({ ok: false, error: 'El logo pesa más de 2 MB. Súbelo más liviano.' })
+      // Un SVG puede llevar código: el logo es una imagen y nada más.
+      if (ext === 'svg' && /<script|\son\w+\s*=|javascript:|<foreignObject/i.test(bytes.toString('utf8'))) {
+        return res.status(400).json({ ok: false, error: 'Ese SVG trae código incrustado. Expórtalo como SVG simple o súbelo en PNG.' })
+      }
+      const bucket = await workspaceBucket(workspace)
+      // El nombre sale del contenido: un logo nuevo no pisa al anterior, que puede seguir en recursos ya publicados.
+      const hash = crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 12)
+      const stored = await bucket.put(`${resourceFolder(workspace.code, '_MARCA')}/logo-${hash}.${ext}`, bytes, String(body.mimeType).toLowerCase())
+      return res.status(200).json({ ok: true, url: stored.url })
+    }
+
+    // ── A quién se puede sumar al equipo: quien ya tiene abierto el módulo y aún no está ──
+    if (op === 'team-candidates') {
+      const check = await guard(req, workspaceId, 'workspace.team')
+      if (!check.ok) return denied(res, check)
+      const members = await lbMembers().findMany({ where: { workspaceId }, select: { userId: true } })
+      const users = await (prisma as any).adminUser.findMany({
+        where: {
+          active: true,
+          suspendedAt: null,
+          id: { notIn: members.map((member: any) => member.userId) },
+          OR: [
+            { role: { in: ['SUPERADMIN', 'ADMIN'] } },
+            { permissions: { some: { module: 'LEARNING_BUILDER', canAccess: true } } },
+          ],
+        },
+        select: { id: true, displayName: true, username: true, email: true, role: true },
+        orderBy: { displayName: 'asc' },
+        take: 500,
+      })
+      return res.status(200).json({
+        ok: true,
+        candidates: users.map((user: any) => ({
+          userId: user.id, displayName: user.displayName, username: user.username, email: user.email,
+          admin: user.role === 'SUPERADMIN' || user.role === 'ADMIN',
+        })),
+      })
+    }
+
     // ── Equipo ──
     if (op === 'member-add' || op === 'member-role' || op === 'member-remove') {
       const check = await guard(req, workspaceId, 'workspace.team')
@@ -223,10 +279,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       if (op === 'member-add') {
         const identifier = text(body.identifier, 200).toLowerCase()
+        const userId = text(body.userId, 60)
         const role = isLbRole(body.role) ? body.role : 'AUTHOR'
-        if (!identifier) return res.status(400).json({ ok: false, error: 'Indica el usuario o su correo' })
+        if (!identifier && !userId) return res.status(400).json({ ok: false, error: 'Indica el usuario o su correo' })
         const user = await (prisma as any).adminUser.findFirst({
-          where: { OR: [{ username: identifier }, { email: identifier }] },
+          // Elegido del buscador llega por su id; escrito a mano, por usuario o correo.
+          where: userId ? { id: userId } : { OR: [{ username: identifier }, { email: identifier }] },
           select: { id: true, displayName: true, username: true, email: true },
         })
         if (!user) {

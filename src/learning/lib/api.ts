@@ -41,6 +41,15 @@ export type MemberRow = {
   createdAt: string
 }
 
+export type TeamCandidate = {
+  userId: string
+  displayName: string
+  username: string
+  email: string | null
+  /** Administrador de la plataforma: ya entra a todo workspace como gestor. */
+  admin: boolean
+}
+
 export type DataSourceRow = {
   id: string
   name: string
@@ -382,8 +391,14 @@ export const learningApi = {
       post('/api/learning/workspaces', { op: 'delete', workspaceId, confirm }),
     team: (workspaceId: string): Promise<{ members: MemberRow[]; role: LbRole }> =>
       post('/api/learning/workspaces', { op: 'team', workspaceId }),
-    memberAdd: (workspaceId: string, identifier: string, role: LbRole) =>
-      post('/api/learning/workspaces', { op: 'member-add', workspaceId, identifier, role }),
+    memberAdd: (workspaceId: string, identifier: string, role: LbRole, userId?: string) =>
+      post('/api/learning/workspaces', { op: 'member-add', workspaceId, identifier, role, userId }),
+    /** Usuarios con el módulo abierto que aún no están en el equipo. */
+    teamCandidates: (workspaceId: string): Promise<{ candidates: TeamCandidate[] }> =>
+      post('/api/learning/workspaces', { op: 'team-candidates', workspaceId }),
+    /** Sube el logo al almacenamiento del workspace y devuelve su dirección. */
+    logoUpload: (workspaceId: string, file: { fileBase64: string; mimeType: string }): Promise<{ url: string }> =>
+      post('/api/learning/workspaces', { op: 'logo-upload', workspaceId, ...file }),
     memberRole: (workspaceId: string, memberId: string, role: LbRole) =>
       post('/api/learning/workspaces', { op: 'member-role', workspaceId, memberId, role }),
     memberRemove: (workspaceId: string, memberId: string) =>

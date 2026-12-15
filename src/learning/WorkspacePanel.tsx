@@ -10,13 +10,13 @@
  * deshabilitan cuando no corresponde, y la API vuelve a comprobarlo.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Loader2, Plus, Save, Trash2, X, Users, Palette, GraduationCap, Package, Database, Plug } from 'lucide-react'
+import { Check, Loader2, Plus, Save, Trash2, X, Upload, Search, Users, Palette, GraduationCap, Package, Database, Plug } from 'lucide-react'
 import { LB_FONTS, LB_FONT_GROUP_LABEL, fontOf, fontStack, fontsHref, type LbFontGroup } from './lib/fonts'
 import { useDialogs } from '../cotizador/ui/dialogs'
 import { LB_BLOCK_SPECS, LB_BLOCK_TYPES, type LbBlockType } from './lib/blocks'
 import type { LbDirectives } from './lib/directives'
 import { LB_ROLE_ORDER, LB_ROLE_HINT, LB_ROLE_LABEL, LB_ROLE_STYLE, can, type LbRole } from './lib/roles'
-import { learningApi, type DataSourceRow, type MemberRow, type WorkspaceRow } from './lib/api'
+import { learningApi, type DataSourceRow, type MemberRow, type TeamCandidate, type WorkspaceRow } from './lib/api'
 import { IntegrationsPanel } from './IntegrationsPanel'
 
 type Tab = 'grafica' | 'instruccional' | 'entrega' | 'equipo' | 'datos' | 'apis'
@@ -197,6 +197,52 @@ export function WorkspacePanel({
     } catch (e: any) { setError(e.message) }
   }, [workspace.id])
 
+  // Buscador del equipo: quienes ya tienen abierto el módulo y aún no están aquí.
+  const [candidates, setCandidates] = useState<TeamCandidate[] | null>(null)
+  const [picked, setPicked] = useState<TeamCandidate | null>(null)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [active, setActive] = useState(0)
+  useEffect(() => {
+    if (tab !== 'equipo' || candidates !== null || !can(role, 'workspace.team')) return
+    let alive = true
+    learningApi.workspaces.teamCandidates(workspace.id)
+      .then((payload) => { if (alive) setCandidates(payload.candidates || []) })
+      .catch(() => { if (alive) setCandidates([]) })
+    return () => { alive = false }
+  }, [tab, candidates, role, workspace.id])
+  const matches = useMemo(() => {
+    // Sin tildes ni mayúsculas, y cada palabra escrita debe aparecer en algún dato de la persona.
+    const fold = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    const words = fold(invite.identifier).split(/\s+/).filter(Boolean)
+    return (candidates || [])
+      .filter((candidate) => {
+        const hay = fold(`${candidate.displayName} ${candidate.username} ${candidate.email || ''}`)
+        return words.every((word) => hay.includes(word))
+      })
+      .slice(0, 30)
+  }, [candidates, invite.identifier])
+  const choose = (candidate: TeamCandidate) => {
+    setPicked(candidate); setPickerOpen(false)
+    setInvite((current) => ({ ...current, identifier: candidate.displayName }))
+  }
+
+  const logoInput = useRef<HTMLInputElement>(null)
+  const uploadLogo = async (file: File) => {
+    setError('')
+    if (file.size > 2 * 1024 * 1024) { setError('El logo pesa más de 2 MB. Súbelo más liviano.'); return }
+    setBusy('logo')
+    try {
+      const fileBase64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result).split(',')[1] || '')
+        reader.onerror = () => reject(new Error('No se pudo leer el archivo.'))
+        reader.readAsDataURL(file)
+      })
+      const { url } = await learningApi.workspaces.logoUpload(workspace.id, { fileBase64, mimeType: file.type })
+      patchGraphic({ logoUrl: url })
+    } catch (e: any) { setError(e.message) } finally { setBusy('') }
+  }
+
   const loadData = useCallback(async () => {
     try {
       const payload = await learningApi.workspaces.dataSources(workspace.id)
@@ -257,8 +303,9 @@ export function WorkspacePanel({
     if (!invite.identifier.trim()) return
     setBusy('invite'); setError('')
     try {
-      await learningApi.workspaces.memberAdd(workspace.id, invite.identifier.trim(), invite.role)
+      await learningApi.workspaces.memberAdd(workspace.id, invite.identifier.trim(), invite.role, picked?.userId)
       setInvite({ identifier: '', role: 'AUTHOR' })
+      setPicked(null); setCandidates(null)
       await loadTeam()
     } catch (e: any) { setError(e.message) } finally { setBusy('') }
   }
@@ -424,10 +471,37 @@ export function WorkspacePanel({
                   value={directives.graphic.headingFont} disabled={!editable} onChange={(value) => patchGraphic({ headingFont: value })} />
                 <FontField label="Tipografía de texto" sample="El aprendizaje avanza paso a paso: lee, practica y comprueba."
                   value={directives.graphic.bodyFont} disabled={!editable} onChange={(value) => patchGraphic({ bodyFont: value })} />
-                <Field label="Logo (URL)" hint="Aparece en el índice de todo recurso publicado.">
-                  <input value={directives.graphic.logoUrl || ''} disabled={!editable} placeholder="https://…"
-                    onChange={(e) => patchGraphic({ logoUrl: e.target.value })} className={inputCls} />
-                </Field>
+                <div className="block text-lb-sm">
+                  <span className="mb-1 block font-semibold text-slate-600">Logo</span>
+                  <div className="flex gap-2">
+                    {directives.graphic.logoUrl && (
+                      <span className="grid h-[38px] w-14 shrink-0 place-items-center overflow-hidden rounded-lg border border-slate-200 bg-[conic-gradient(#f1f5f9_25%,#fff_0_50%,#f1f5f9_0_75%,#fff_0)] bg-[length:12px_12px]">
+                        <img src={directives.graphic.logoUrl} alt="Logo del workspace" className="max-h-full max-w-full object-contain" />
+                      </span>
+                    )}
+                    <input value={directives.graphic.logoUrl || ''} disabled={!editable} placeholder="Pega un enlace https://… o carga un archivo"
+                      aria-label="Enlace del logo" onChange={(e) => patchGraphic({ logoUrl: e.target.value })} className={`${inputCls} min-w-0 flex-1`} />
+                    {editable && (
+                      <>
+                        <input ref={logoInput} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" className="hidden"
+                          onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void uploadLogo(file) }} />
+                        <button type="button" onClick={() => logoInput.current?.click()} disabled={busy === 'logo'}
+                          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-lb-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60">
+                          {busy === 'logo' ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} Cargar
+                        </button>
+                        {directives.graphic.logoUrl && (
+                          <button type="button" onClick={() => patchGraphic({ logoUrl: '' })} title="Quitar el logo" aria-label="Quitar el logo"
+                            className="grid w-9 shrink-0 place-items-center rounded-lg border border-slate-300 bg-white text-slate-500 hover:bg-slate-50 hover:text-rose-600">
+                            <X size={14} />
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                  <span className="mt-1 block text-lb-xs leading-snug text-slate-500">
+                    PNG, JPG, WebP o SVG, hasta 2 MB. Aparece en el índice de todo recurso publicado; se aplica al guardar las directivas.
+                  </span>
+                </div>
                 <Field label="Pie de página">
                   <input value={directives.graphic.footerText || ''} disabled={!editable}
                     onChange={(e) => patchGraphic({ footerText: e.target.value })} className={inputCls} />
@@ -738,13 +812,53 @@ export function WorkspacePanel({
                 <div className="rounded-xl border border-slate-200 p-3">
                   <div className="mb-2 text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-500">Agregar al equipo</div>
                   <div className="flex flex-wrap gap-2">
-                    <input
-                      value={invite.identifier}
-                      onChange={(e) => setInvite({ ...invite, identifier: e.target.value })}
-                      onKeyDown={(e) => { if (e.key === 'Enter') void addMember() }}
-                      placeholder="usuario o correo"
-                      className="min-w-[200px] flex-1 rounded-lg border border-slate-300 px-3 py-2 text-lb-base"
-                    />
+                    <div className="relative min-w-[200px] flex-1">
+                      <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <input
+                        value={invite.identifier}
+                        role="combobox" aria-expanded={pickerOpen} aria-controls="lb-team-candidates" aria-autocomplete="list"
+                        onChange={(e) => { setInvite({ ...invite, identifier: e.target.value }); setPicked(null); setPickerOpen(true); setActive(0) }}
+                        onFocus={() => setPickerOpen(true)}
+                        onBlur={() => window.setTimeout(() => setPickerOpen(false), 150)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'ArrowDown') { e.preventDefault(); setPickerOpen(true); setActive((n) => Math.min(n + 1, matches.length - 1)) }
+                          else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((n) => Math.max(n - 1, 0)) }
+                          else if (e.key === 'Escape') setPickerOpen(false)
+                          else if (e.key === 'Enter') {
+                            e.preventDefault()
+                            if (pickerOpen && !picked && matches[active]) choose(matches[active])
+                            else void addMember()
+                          }
+                        }}
+                        placeholder="Busca por nombre, usuario o correo"
+                        className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-lb-base"
+                      />
+                      {pickerOpen && !picked && (
+                        <ul id="lb-team-candidates" role="listbox"
+                          className="absolute left-0 right-0 top-full z-20 mt-1 max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-lg">
+                          {candidates === null && <li className="px-3 py-2 text-lb-sm text-slate-500">Buscando usuarios…</li>}
+                          {candidates !== null && matches.length === 0 && (
+                            <li className="px-3 py-2 text-lb-sm leading-snug text-slate-500">
+                              {candidates.length === 0
+                                ? 'Todos los usuarios con acceso a Learning Builder ya están en este equipo.'
+                                : 'Nadie con acceso a Learning Builder coincide. Si la persona no aparece, dale el permiso en el panel de Usuarios.'}
+                            </li>
+                          )}
+                          {matches.map((candidate, index) => (
+                            <li key={candidate.userId} role="option" aria-selected={index === active}>
+                              <button type="button" onMouseDown={(e) => { e.preventDefault(); choose(candidate) }} onMouseEnter={() => setActive(index)}
+                                className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left ${index === active ? 'bg-lb-accent-50' : ''}`}>
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate text-lb-sm font-semibold text-slate-800">{candidate.displayName}</span>
+                                  <span className="block truncate text-lb-xs text-slate-500">{candidate.email || candidate.username}</span>
+                                </span>
+                                {candidate.admin && <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-lb-2xs font-bold text-slate-600">Administrador</span>}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
                     <select
                       value={invite.role}
                       onChange={(e) => setInvite({ ...invite, role: e.target.value as LbRole })}
