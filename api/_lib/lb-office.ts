@@ -21,6 +21,7 @@
 // Se importa el analizador por su archivo y no por la raíz del paquete: los
 // tipos de la raíz traen `/// <reference lib="dom" />`, que mete la librería
 // DOM en la compilación del API y cambia el tipo de `fetch` para todo lo demás.
+import { ommlToMathml } from './lb-omml.js'
 import { notesCss } from '../../src/learning/lib/doc-notes.js'
 import xmldom from '@xmldom/xmldom/lib/dom-parser.js'
 
@@ -579,9 +580,16 @@ function renderDocx(pack: Pack): { html: string; units: number } {
           if (content) out += inline(content, base, link)
           break
         }
-        case 'oMath': case 'oMathPara':
-          out += `<span class="lb-math">${esc(findAll(child, 't').map((t) => t.textContent || '').join(''))}</span>`
+        case 'oMath': case 'oMathPara': {
+          // El color y el tamaño van en los tramos de la fórmula: en una celda oscura, sin ellos no se lee.
+          const tone = hex(at(find(child, 'color'), 'val'))
+          const size = Number(at(find(child, 'sz'), 'val')) / 2
+          const css = [tone && `color:${tone}`, size >= 6 && size <= 60 && `font-size:${size}pt`].filter(Boolean).join(';')
+          const formulas = child.localName === 'oMath' ? [child] : kids(child, 'oMath')
+          const display = child.localName === 'oMathPara'
+          out += formulas.map((formula) => `<span class="lb-math"${css ? ` style="${css}"` : ''}>${ommlToMathml(formula, display)}</span>`).join('')
           break
+        }
         default: break
       }
     }
@@ -1268,7 +1276,8 @@ export const OFFICE_CSS = `${notesCss('.lb-doc')}
 .lb-tab{display:inline-block;width:2em}
 .lb-toc .lb-tab{width:1em}
 .lb-salto{border:0;border-top:1px dashed #cbd5e1;margin:2em 0}
-.lb-math{font-family:'Cambria Math',Cambria,serif;font-style:italic}
+.lb-math{font-family:'Cambria Math',Cambria,serif}
+.lb-math math{font-family:'Cambria Math','STIX Two Math','Latin Modern Math',math,serif;font-style:normal;font-weight:400}
 .lb-noimg{display:inline-block;padding:.3em .6em;border:1px dashed #cbd5e1;border-radius:4px;color:#64748b;font-size:9pt}
 .lb-caja{border:1px solid #cbd5e1;border-radius:4px;padding:.6em .8em;margin:.6em 0}
 .lb-cref::after{content:attr(data-n);display:inline-block;min-width:1.35em;margin:0 .15em;padding:0 .3em;border-radius:999px;background:#fde68a;color:#78350f;
