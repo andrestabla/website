@@ -1331,6 +1331,7 @@ export function LearningHome() {
           workspace={current}
           onClose={() => setPanelOpen(false)}
           onChanged={() => { void loadWorkspaces(); void loadLibrary(current.code) }}
+          onRemoved={() => { setPanelOpen(false); navigate('/ecosistema/learning'); void loadWorkspaces() }}
         />
       )}
     </div>

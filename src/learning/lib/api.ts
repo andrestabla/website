@@ -374,7 +374,12 @@ export const learningApi = {
       post('/api/learning/workspaces', { op: 'create', ...data }),
     update: (workspaceId: string, data: Record<string, unknown>) =>
       post('/api/learning/workspaces', { op: 'update', workspaceId, ...data }),
-    remove: (workspaceId: string) => post('/api/learning/workspaces', { op: 'delete', workspaceId }),
+    /** Cuántos recursos se perderían al eliminarlo (contando la papelera). */
+    removeCheck: (workspaceId: string): Promise<{ resources: number }> =>
+      post('/api/learning/workspaces', { op: 'delete', workspaceId, check: true }),
+    /** Elimina el workspace. Con recursos va por tandas: se repite hasta que `done`. */
+    remove: (workspaceId: string, confirm = ''): Promise<{ done: boolean; remaining?: number; orphans?: number }> =>
+      post('/api/learning/workspaces', { op: 'delete', workspaceId, confirm }),
     team: (workspaceId: string): Promise<{ members: MemberRow[]; role: LbRole }> =>
       post('/api/learning/workspaces', { op: 'team', workspaceId }),
     memberAdd: (workspaceId: string, identifier: string, role: LbRole) =>

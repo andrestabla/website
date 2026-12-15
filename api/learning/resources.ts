@@ -18,6 +18,7 @@ import { lbDeliveries, liveVersion, pkgPrefix } from '../_lib/lb-delivery.js'
 import { ensureStage, lbStageDocs, lbStages, removeStageFiles } from '../_lib/lb-stages.js'
 import { flowState } from '../../src/learning/lib/flow.js'
 import crypto from 'node:crypto'
+import { purgeResource } from '../_lib/lb-purge.js'
 import { newsFor, resourceActivity } from '../_lib/lb-activity.js'
 
 /**
@@ -69,34 +70,6 @@ function tags(value: unknown): string[] {
 
 /** Días que un recurso eliminado espera en la papelera antes de borrarse del todo. */
 const TRASH_DAYS = 30
-
-/**
- * Borrado definitivo: sus archivos del almacenamiento y luego el registro.
- * Los archivos —paquete importado en todas sus versiones, locuciones,
- * fotogramas— no los borra la base: si falla el almacenamiento se avisa, pero
- * no se deja el registro a medias, que es lo que dejaría huérfano lo demás.
- */
-async function purgeResource(resource: any, workspace: any): Promise<{ orphans: number }> {
-  const files = await lbFiles().findMany({ where: { resourceId: resource.id }, select: { path: true, version: true } })
-  let orphans = 0
-  if (files.length) {
-    try {
-      const bucket = await workspaceBucket(workspace)
-      const folder = resourceFolder(workspace.code, resource.code)
-      const removed = await bucket.remove(files.map((file: any) => `${pkgPrefix(folder, file.version || 1)}/${file.path}`))
-      orphans = files.length - removed
-    } catch {
-      orphans = files.length
-    }
-  }
-  // Los documentos de las etapas 1 y 2, con sus imágenes. Si falla, no impide el borrado.
-  try {
-    const docs = await lbStageDocs().findMany({ where: { resourceId: resource.id }, select: { keys: true } })
-    if (docs.length) await removeStageFiles(await workspaceBucket(workspace), docs)
-  } catch { /* quedan en el almacenamiento; el registro se borra igual */ }
-  await lbResources().delete({ where: { id: resource.id } })
-  return { orphans }
-}
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {

@@ -10,6 +10,7 @@
 import { canCreateWorkspace, denied, guard, lbSessionState, visibleWorkspaces } from '../_lib/lb-auth.js'
 import { lbDataSources, lbMembers, lbResources, lbWorkspaces, uniqueSlug, usersByIds } from '../_lib/lb-store.js'
 import { prisma } from '../_lib/prisma.js'
+import { purgeResource } from '../_lib/lb-purge.js'
 import { LB_DEFAULT_DIRECTIVES, sanitizeDirectives } from '../../src/learning/lib/directives.js'
 import { workspaceCodeFrom } from '../_lib/lb-codes.js'
 import { platformReadiness, workspaceIntegrations } from '../_lib/lb-integrations.js'
@@ -28,6 +29,9 @@ const PROVIDERS = [
   'GENERIC', 'DATOS_GOV_CO', 'DANE', 'WORLD_BANK', 'UNESCO', 'OECD', 'CEPAL',
   'CROSSREF', 'OPENALEX', 'SEMANTIC_SCHOLAR',
 ]
+
+/** Recursos que se borran por petición al eliminar un workspace. */
+const PURGE_BATCH = 6
 
 /** Se compone la forma Unicode antes de guardar; ver `str` en lib/common.ts. */
 function text(value: unknown, max: number): string {
@@ -188,15 +192,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (op === 'delete') {
       const check = await guard(req, workspaceId, 'workspace.manage')
       if (!check.ok) return denied(res, check)
+      const workspace = await lbWorkspaces().findUnique({ where: { id: workspaceId } })
+      if (!workspace) return res.status(404).json({ ok: false, error: 'El workspace ya no existe' })
       const inUse = await lbResources().count({ where: { workspaceId } })
+      // Antes de borrar nada se dice cuánto se va a perder.
+      if (body.check) return res.status(200).json({ ok: true, done: false, resources: inUse })
+
+      let orphans = 0
       if (inUse > 0) {
-        return res.status(400).json({
-          ok: false,
-          error: `Este workspace tiene ${inUse} recurso(s), contando los de la papelera. Desactívalo en vez de borrarlo para no perder su historia.`,
-        })
+        // Con recursos dentro, el borrado es definitivo y arrastra todo: se exige el nombre escrito.
+        if (text(body.confirm, 200).toLowerCase() !== String(workspace.name).normalize('NFC').trim().toLowerCase()) {
+          return res.status(400).json({ ok: false, error: 'Escribe el nombre del workspace tal cual para confirmar que lo eliminas.' })
+        }
+        // Por tandas: cada recurso se lleva sus archivos del almacenamiento, y una petición no da para todos.
+        const rows = await lbResources().findMany({ where: { workspaceId }, orderBy: { createdAt: 'asc' }, take: PURGE_BATCH })
+        for (const row of rows) orphans += (await purgeResource(row, workspace)).orphans
+        const remaining = await lbResources().count({ where: { workspaceId } })
+        if (remaining > 0) return res.status(200).json({ ok: true, done: false, remaining, orphans })
       }
+      // Equipo, carpetas, planeaciones y fuentes de datos se van con él.
       await lbWorkspaces().delete({ where: { id: workspaceId } })
-      return res.status(200).json({ ok: true })
+      console.info(`[learning] workspace eliminado: ${workspace.code} por ${check.session.userId}`)
+      return res.status(200).json({ ok: true, done: true, orphans })
     }
 
     // ── Equipo ──

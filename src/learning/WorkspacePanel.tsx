@@ -84,12 +84,15 @@ export function WorkspacePanel({
   workspace,
   onClose,
   onChanged,
+  onRemoved,
 }: {
   workspace: WorkspaceRow
   onClose: () => void
   onChanged: () => void
+  /** El workspace se eliminó: ya no hay nada que enseñar de él. */
+  onRemoved?: () => void
 }) {
-  const { confirm, dialogs } = useDialogs()
+  const { confirm, prompt, alert, dialogs } = useDialogs()
   const role = workspace.role
   const editable = can(role, 'workspace.directives')
 
@@ -100,6 +103,50 @@ export function WorkspacePanel({
   const [busy, setBusy] = useState('')
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
+
+  /** Eliminar el workspace: se dice lo que se pierde, se confirma y se borra por tandas. */
+  const [removing, setRemoving] = useState('')
+  const removeWorkspace = async () => {
+    setError('')
+    try {
+      const { resources } = await learningApi.workspaces.removeCheck(workspace.id)
+      let typed = ''
+      if (resources > 0) {
+        const answer = await prompt(
+          `Se eliminan definitivamente sus ${resources} recurso(s), contando los de la papelera, con sus versiones, comentarios, insumos y archivos; y también sus carpetas, planeaciones y equipo. Los enlaces públicos dejan de funcionar. No se puede deshacer.\n\nPara confirmar, escribe el nombre del workspace: ${workspace.name}`,
+          '',
+          { title: `Eliminar el workspace «${workspace.name}»`, placeholder: workspace.name, okLabel: 'Eliminar definitivamente' }
+        )
+        if (answer === null) return
+        typed = answer.trim()
+        if (typed.toLowerCase() !== workspace.name.trim().toLowerCase()) {
+          await alert('El nombre no coincide. No se eliminó nada.', { title: 'Workspace sin eliminar' })
+          return
+        }
+      } else {
+        const ok = await confirm('No tiene recursos. Se eliminan sus carpetas, planeaciones y equipo. No se puede deshacer.', {
+          title: `¿Eliminar el workspace «${workspace.name}»?`, okLabel: 'Eliminar', danger: true,
+        })
+        if (!ok) return
+      }
+      setRemoving(resources > 0 ? `Eliminando… quedan ${resources} recurso(s)` : 'Eliminando…')
+      let orphans = 0
+      // Un tope de vueltas, por si algo impidiera avanzar.
+      for (let turn = 0; turn < 400; turn++) {
+        const step = await learningApi.workspaces.remove(workspace.id, typed)
+        orphans += step.orphans || 0
+        if (step.done) {
+          if (orphans) await alert(`El workspace se eliminó, pero ${orphans} archivo(s) no se pudieron borrar del almacenamiento.`, { title: 'Workspace eliminado' })
+          onRemoved?.()
+          return
+        }
+        setRemoving(`Eliminando… quedan ${step.remaining ?? '?'} recurso(s)`)
+      }
+      setError('La eliminación no terminó. Vuelve a intentarlo: lo ya borrado no se repite.')
+    } catch (e: any) {
+      setError(e.message)
+    } finally { setRemoving('') }
+  }
 
   const [invite, setInvite] = useState({ identifier: '', role: 'AUTHOR' as LbRole })
   const [newSource, setNewSource] = useState({ name: '', provider: 'GENERIC', endpoint: '', notes: '' })
@@ -363,6 +410,25 @@ export function WorkspacePanel({
                   </select>
                 </Field>
               </div>
+              {can(role, 'workspace.manage') && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-4">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-lb-sm font-bold text-rose-900">Eliminar el workspace</p>
+                      <p className="text-lb-xs text-rose-800/80">
+                        Borra para siempre el workspace con sus recursos, carpetas, planeaciones y equipo. Si solo quieres que deje de admitir recursos, desactívalo arriba.
+                      </p>
+                    </div>
+                    <button
+                      type="button" onClick={() => void removeWorkspace()} disabled={!!removing}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-lb-sm font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-60"
+                    >
+                      {removing ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
+                      {removing || 'Eliminar workspace'}
+                    </button>
+                  </div>
+                </div>
+              )}
             </>
           )}
 
