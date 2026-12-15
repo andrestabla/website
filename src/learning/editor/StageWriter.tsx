@@ -241,8 +241,9 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
   const insertRef = useRef(insertImages)
   insertRef.current = insertImages
 
-  const saveDraft = useCallback(async () => {
-    if (!editor || conflicted.current || discarded.current || before.current) return
+  /** Guarda el borrador; dice si quedó guardado. */
+  const saveDraft = useCallback(async (): Promise<boolean> => {
+    if (!editor || conflicted.current || discarded.current || before.current) return false
     if (timer.current) { window.clearTimeout(timer.current); timer.current = null }
     setSaveState('saving')
     try {
@@ -250,10 +251,12 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
       base.current = payload.draftAt
       setDraftAt(payload.draftAt)
       setSaveState('idle')
+      return true
     } catch (e: any) {
       // Otra persona guardó este mismo borrador: no se insiste encima del suyo.
       if (e.conflict) { conflicted.current = true; setConflict(e.message) } else setError(e.message)
       setSaveState('pending')
+      return false
     }
   }, [editor, resourceId, stage])
 
@@ -383,26 +386,27 @@ export function StageWriter({ resourceId, stage, spec, kindLabel, canAi, onSaved
   }
 
   /** Dejar la propuesta, tal como quedó tras editarla: sola, o después de lo que había. */
-  const apply = (how: 'replace' | 'append') => {
+  const apply = async (how: 'replace' | 'append') => {
     if (!editor || !before.current) return
     const kept = before.current
     const edited = editor.getJSON() as LbDocNode
     const attended = fixing
     closeReview()
     setInstruction('')
-    // Se dejó la propuesta que los atendía: esos hilos quedan atendidos.
-    if (attended.length) {
-      setFixing([])
-      void Promise.allSettled(attended.map((item) => learningApi.comments.resolve(resourceId, item.id, true)))
-        .then((results) => {
-          const failed = results.filter((result) => result.status === 'rejected').length
-          if (failed) setError(`${failed} comentario(s) no se pudieron dar por atendidos: márcalos en «Versiones y comentarios».`)
-          return onCommentsChanged?.()
-        })
+    setFixing([])
+    if (how === 'append') {
+      editor.commands.setContent({ type: 'doc', content: [...(kept.content || []), ...(edited.content || [])] } as any, { emitUpdate: false })
     }
-    const next = how === 'append' ? { type: 'doc', content: [...(kept.content || []), ...(edited.content || [])] } : edited
-    // Ya es el documento: se guarda en el borrador como cualquier cambio.
-    editor.commands.setContent(next as any)
+    // Se guarda ya: la propuesta estaba a la vista, y el editor no avisa de un
+    // cambio cuando el documento queda igual que como se veía.
+    const saved = await saveDraft()
+    if (!attended.length) return
+    // Un hilo solo queda atendido si el cambio que lo atiende quedó guardado.
+    if (!saved) { setError((previous) => previous || 'El borrador no se guardó, así que los comentarios siguen abiertos.'); return }
+    const results = await Promise.allSettled(attended.map((item) => learningApi.comments.resolve(resourceId, item.id, true)))
+    const failed = results.filter((result) => result.status === 'rejected').length
+    if (failed) setError(`${failed} comentario(s) no se pudieron dar por atendidos: márcalos en «Versiones y comentarios».`)
+    await onCommentsChanged?.()
   }
 
   /** Eliminar la propuesta: vuelve lo que había. */
