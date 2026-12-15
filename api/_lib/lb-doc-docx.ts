@@ -7,7 +7,7 @@
  * con su equivalente más cercano.
  */
 import {
-  AlignmentType, BorderStyle, Document, ExternalHyperlink, HeadingLevel, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType,
+  AlignmentType, BorderStyle, Document, ExternalHyperlink, HeadingLevel, Packer, Paragraph, Table, TableCell, TableLayoutType, TableRow, TextRun, WidthType,
 } from 'docx'
 import type { LbDocNode } from '../../src/learning/lib/doc.js'
 import { LB_NOTE_SPECS, noteTone } from '../../src/learning/lib/doc-notes.js'
@@ -41,7 +41,15 @@ function inlines(node: LbDocNode): Inline[] {
   return out
 }
 
-function blocks(node: LbDocNode, list?: { ordered: boolean; level: number }): Array<Paragraph | Table> {
+/** Ancho útil de la hoja en twips: A4 menos los márgenes de una pulgada. */
+const PAGE_WIDTH = 9026
+
+/**
+ * `width` es el ancho disponible. Las tablas lo reparten y lo declaran columna
+ * por columna: sin eso, Vista Previa, Pages o Google Docs las dejan en una
+ * columna de una letra.
+ */
+function blocks(node: LbDocNode, width = PAGE_WIDTH, list?: { ordered: boolean; level: number }): Array<Paragraph | Table> {
   const out: Array<Paragraph | Table> = []
   for (const child of node.content || []) {
     const align = ALIGN[String(child.attrs?.textAlign || '')]
@@ -60,25 +68,30 @@ function blocks(node: LbDocNode, list?: { ordered: boolean; level: number }): Ar
       case 'orderedList':
       case 'taskList':
         for (const item of child.content || []) {
-          out.push(...blocks(item, { ordered: child.type === 'orderedList', level: Math.min(5, (list?.level ?? -1) + 1) }))
+          out.push(...blocks(item, width, { ordered: child.type === 'orderedList', level: Math.min(5, (list?.level ?? -1) + 1) }))
         }
         break
       case 'blockquote':
-        for (const inner of blocks(child)) out.push(inner instanceof Paragraph ? inner : inner)
+        out.push(...blocks(child, width))
         break
       case 'nota': {
         // Un recuadro de color: una celda sombreada con su filete y su rótulo.
         const spec = LB_NOTE_SPECS[noteTone(child.attrs?.tono)]
         const color = spec.color.slice(1).toUpperCase()
         const none = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' }
-        const inner = blocks(child)
+        const inner = blocks(child, width - 340)
+        const left = { style: BorderStyle.SINGLE, size: 24, color }
         out.push(new Table({
-          width: { size: 100, type: WidthType.PERCENTAGE },
+          width: { size: width, type: WidthType.DXA },
+          columnWidths: [width],
+          layout: TableLayoutType.FIXED,
+          borders: { top: none, bottom: none, right: none, left, insideHorizontal: none, insideVertical: none },
           rows: [new TableRow({
             children: [new TableCell({
+              width: { size: width, type: WidthType.DXA },
               shading: { fill: spec.bg.slice(1).toUpperCase() },
               margins: { top: 100, bottom: 100, left: 180, right: 160 },
-              borders: { top: none, bottom: none, right: none, left: { style: BorderStyle.SINGLE, size: 24, color } },
+              borders: { top: none, bottom: none, right: none, left },
               children: [
                 new Paragraph({ children: [new TextRun({ text: spec.label.toUpperCase(), bold: true, color, size: 16 })] }),
                 ...(inner.length ? inner : [new Paragraph('')]),
@@ -96,21 +109,26 @@ function blocks(node: LbDocNode, list?: { ordered: boolean; level: number }): Ar
         out.push(new Paragraph({ border: { bottom: { style: 'single', size: 6, color: 'CBD5E1', space: 4 } }, children: [] }))
         break
       case 'table': {
+        const span = (cell: LbDocNode) => Math.max(1, Math.min(20, Number(cell.attrs?.colspan) || 1))
+        const columns = Math.max(1, ...(child.content || []).map((row) => (row.content || []).reduce((sum, cell) => sum + span(cell), 0)))
+        const column = Math.floor(width / columns)
         const rows = (child.content || []).map((row) => new TableRow({
           children: (row.content || []).map((cell) => new TableCell({
-            columnSpan: Number(cell.attrs?.colspan) > 1 ? Number(cell.attrs?.colspan) : undefined,
+            columnSpan: span(cell) > 1 ? span(cell) : undefined,
+            width: { size: column * span(cell), type: WidthType.DXA },
+            margins: { top: 60, bottom: 60, left: 100, right: 100 },
             shading: cell.type === 'tableHeader' ? { fill: 'F1F5F9' } : undefined,
             children: (() => {
-              const inner = blocks(cell)
+              const inner = blocks(cell, column * span(cell) - 200)
               return inner.length ? inner : [new Paragraph('')]
             })(),
           })),
         }))
-        if (rows.length) out.push(new Table({ rows, width: { size: 100, type: WidthType.PERCENTAGE } }))
+        if (rows.length) out.push(new Table({ rows, layout: TableLayoutType.FIXED, width: { size: column * columns, type: WidthType.DXA }, columnWidths: Array(columns).fill(column) }), new Paragraph(''))
         break
       }
       default:
-        out.push(...blocks(child, list))
+        out.push(...blocks(child, width, list))
     }
   }
   return out
@@ -120,14 +138,14 @@ export async function docToDocx(doc: LbDocNode, title: string): Promise<Buffer> 
   const document = new Document({
     title,
     creator: 'Learning Builder · Algoritmo T',
-    styles: { default: { document: { run: { font: 'Calibri', size: 22 } } } },
+    styles: { default: { document: { run: { font: 'Calibri', size: 22 }, paragraph: { spacing: { after: 100 } } } } },
     numbering: {
       config: [{
         reference: 'lb-numeros',
         levels: [0, 1, 2, 3, 4, 5].map((level) => ({ level, format: 'decimal' as const, text: `%${level + 1}.`, alignment: AlignmentType.START })),
       }],
     },
-    sections: [{ children: blocks(doc) }],
+    sections: [{ properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1440, right: 1440, bottom: 1440, left: 1440 } } }, children: blocks(doc) }],
   })
   return Packer.toBuffer(document)
 }
