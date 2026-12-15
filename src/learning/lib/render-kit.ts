@@ -9,6 +9,7 @@
  * cambia —la cabecera de marca, las variables de color, la tipografía, el pie,
  * el shim de SCORM y el markdown mínimo del editor— se escribe aquí una vez.
  */
+import { fontLinks } from './fonts.js'
 import type { LbDirectives } from './directives.js'
 import { escapeHtml, type LbRenderMeta, type LbRenderMode } from './render-ova.js'
 
@@ -174,6 +175,7 @@ export function renderDocument(options: {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(docTitle)}</title>
 ${noindex}
+${fontLinks(directives)}
 <meta name="description" content="${escapeHtml(description || meta.subtitle || '')}">
 <style>${brandCss(directives)}${css}</style>
 </head>

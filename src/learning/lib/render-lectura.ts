@@ -12,6 +12,7 @@
  * índice la clase `lb-nav__item`, que es lo que usa la revisión para llegar a
  * un comentario.
  */
+import { fontLinks } from './fonts.js'
 import type { LbBlock, LbContent } from './blocks.js'
 import type { LbDirectives } from './directives.js'
 import {
@@ -316,6 +317,7 @@ export function renderLecturaHtml(options: {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(docTitle)}</title>
 ${noindex}
+${fontLinks(directives)}
 <meta name="description" content="${escapeHtml(cover.summary || meta.subtitle || '')}">
 <style>${brandVars(directives)}${blocksCss()}${lecturaCss()}</style>
 </head>

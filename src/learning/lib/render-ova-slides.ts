@@ -15,6 +15,7 @@
  * La escena se dibuja a 1280×720 y se escala al marco que haya —el portátil,
  * el proyector, el iframe del LMS—; en un teléfono vertical pasa a una columna.
  */
+import { fontLinks } from './fonts.js'
 import type { LbBlock, LbContent, LbLesson } from './blocks.js'
 import type { LbDirectives } from './directives.js'
 import {
@@ -812,6 +813,7 @@ export function renderOvaSlidesHtml(options: {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(docTitle)}</title>
 ${noindex}
+${fontLinks(directives)}
 <meta name="description" content="${escapeHtml(cover.summary || meta.subtitle || '')}">
 <style>${brandVars(directives)}${blocksCss()}${slidesCss()}</style>
 </head>

@@ -22,6 +22,7 @@
  * dos implementaciones, la caja del editor y la del alumno se irían separando
  * a cada cambio; siendo una sola, no pueden.
  */
+import { fontLinks } from './fonts.js'
 import type { LbBlock, LbContent, LbItem } from './blocks.js'
 import type { LbDirectives } from './directives.js'
 import { renderOvaSlidesHtml } from './render-ova-slides.js'
@@ -1174,6 +1175,7 @@ export function renderOvaHtml(options: {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(docTitle)}</title>
 ${noindex}
+${fontLinks(directives)}
 <meta name="description" content="${escapeHtml(cover.summary || meta.subtitle || '')}">
 <style>${ovaCss(directives)}</style>
 </head>

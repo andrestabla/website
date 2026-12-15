@@ -9,6 +9,7 @@
  * porcentaje, así que la composición se mantiene a cualquier ancho: en el
  * portátil del diseñador, en el proyector del aula y dentro del marco del LMS.
  */
+import { fontLinks } from './fonts.js'
 import type { LbInteractiveContent } from './interactive.js'
 import type { LbDirectives } from './directives.js'
 import { escapeHtml, type LbRenderMeta, type LbRenderMode } from './render-ova.js'
@@ -301,6 +302,7 @@ export function renderInteractiveHtml(options: {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(docTitle)}</title>
 ${noindex}
+${fontLinks(directives)}
 <meta name="description" content="${escapeHtml(cover.summary || meta.subtitle || '')}">
 <style>${css(directives)}</style>
 </head>

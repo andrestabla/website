@@ -11,6 +11,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Loader2, Plus, Save, Trash2, X, Users, Palette, GraduationCap, Package, Database, Plug } from 'lucide-react'
+import { LB_FONTS, LB_FONT_GROUP_LABEL, fontOf, fontStack, fontsHref, type LbFontGroup } from './lib/fonts'
 import { useDialogs } from '../cotizador/ui/dialogs'
 import { LB_BLOCK_SPECS, LB_BLOCK_TYPES, type LbBlockType } from './lib/blocks'
 import type { LbDirectives } from './lib/directives'
@@ -77,6 +78,42 @@ function Toggle({
       />
       {label}
     </label>
+  )
+}
+
+/** Elegir una tipografía del catálogo, con una muestra de cómo se ve. */
+function FontField({ label, value, sample, heading, disabled, onChange }: {
+  label: string; value: string; sample: string; heading?: boolean; disabled?: boolean; onChange: (stack: string) => void
+}) {
+  const chosen = fontOf(value)
+  // La muestra necesita la tipografía cargada también aquí, no solo en el recurso.
+  useEffect(() => {
+    const href = fontsHref([value])
+    if (!href || document.querySelector(`link[data-lb-font="${href}"]`)) return
+    const link = document.createElement('link')
+    link.rel = 'stylesheet'; link.href = href; link.setAttribute('data-lb-font', href)
+    document.head.appendChild(link)
+  }, [value])
+  return (
+    <Field label={label}>
+      <select
+        value={chosen ? chosen.name : '__custom'} disabled={disabled} className={inputCls}
+        onChange={(e) => { const font = LB_FONTS.find((row) => row.name === e.target.value); if (font) onChange(fontStack(font)) }}
+      >
+        {!chosen && <option value="__custom">Personalizada: {value.split(',')[0].trim() || 'sin definir'}</option>}
+        {(Object.keys(LB_FONT_GROUP_LABEL) as LbFontGroup[]).map((group) => (
+          <optgroup key={group} label={LB_FONT_GROUP_LABEL[group]}>
+            {LB_FONTS.filter((font) => font.group === group).map((font) => <option key={font.name} value={font.name}>{font.name}</option>)}
+          </optgroup>
+        ))}
+      </select>
+      <span
+        className={`mt-1.5 block truncate rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-800 ${heading ? 'text-xl font-bold' : 'text-sm'}`}
+        style={{ fontFamily: value }}
+      >
+        {sample}
+      </span>
+    </Field>
   )
 }
 
@@ -383,14 +420,10 @@ export function WorkspacePanel({
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Tipografía de títulos">
-                  <input value={directives.graphic.headingFont} disabled={!editable}
-                    onChange={(e) => patchGraphic({ headingFont: e.target.value })} className={inputCls} />
-                </Field>
-                <Field label="Tipografía de texto">
-                  <input value={directives.graphic.bodyFont} disabled={!editable}
-                    onChange={(e) => patchGraphic({ bodyFont: e.target.value })} className={inputCls} />
-                </Field>
+                <FontField label="Tipografía de títulos" sample={draft.name || 'Título del recurso'} heading
+                  value={directives.graphic.headingFont} disabled={!editable} onChange={(value) => patchGraphic({ headingFont: value })} />
+                <FontField label="Tipografía de texto" sample="El aprendizaje avanza paso a paso: lee, practica y comprueba."
+                  value={directives.graphic.bodyFont} disabled={!editable} onChange={(value) => patchGraphic({ bodyFont: value })} />
                 <Field label="Logo (URL)" hint="Aparece en el índice de todo recurso publicado.">
                   <input value={directives.graphic.logoUrl || ''} disabled={!editable} placeholder="https://…"
                     onChange={(e) => patchGraphic({ logoUrl: e.target.value })} className={inputCls} />
