@@ -46,8 +46,14 @@ export type LbShot = {
   narration?: string
   /** Rótulo que aparece sobre la imagen. */
   onScreen?: string
-  /** Fotograma de referencia del storyboard. */
+  /** La imagen del plano: la del storyboard y la que se monta en el video. */
   still?: LbMedia
+  /** Más imágenes para un plano largo: se reparten el tiempo con la primera. */
+  stills?: LbMedia[]
+  /** Un video propio para el plano (a cámara, captura de pantalla); con `sound`, se oye el suyo y no la locución. */
+  clip?: { url: string; sound?: boolean }
+  /** La imagen ya trae su texto dibujado: se muestra entera y el rótulo no se repite encima. */
+  baked?: boolean
   /** Indicaciones de producción: no se publican. */
   notes?: string
 }
@@ -60,13 +66,33 @@ export type LbVideoContent = {
     poster?: string
     /** Pista de subtítulos WebVTT. */
     captionsUrl?: string
+    /** Los mismos subtítulos, en texto: así salen también fuera de la web, donde el archivo no se deja leer. */
+    captions?: string
+    /** El mismo video en vertical, para redes y teléfono. */
+    verticalUrl?: string
+    /** Cuando lo produjo el builder: de qué producción salió y cómo estaba cada plano. */
+    made?: { job: string; at: string; trial?: boolean; shots: string[] }
   }
+  /** Cómo se produce: la voz, la música y los formatos elegidos. */
+  production?: LbVideoProduction
   shots: LbShot[]
+}
+
+export type LbVideoProduction = {
+  voice: string
+  music: string
+  /** Solo con música propia: el archivo subido. */
+  musicUrl?: string
+  vertical?: boolean
+  /** Subtítulos dibujados sobre la imagen, además de la pista. */
+  burn?: boolean
 }
 
 // ── Saneamiento ──────────────────────────────────────────────────────────────
 
 const MAX_SHOTS = 120
+/** Imágenes de más que admite un plano. */
+export const MAX_STILLS = 5
 
 function sanitizeShot(value: unknown, index: number): LbShot {
   const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
@@ -74,12 +100,18 @@ function sanitizeShot(value: unknown, index: number): LbShot {
     id: ident(raw.id, 'p'),
     title: str(raw.title, 200) || `Plano ${index + 1}`,
     kind: pick(raw.kind, LB_SHOT_KINDS, 'broll'),
-    seconds: num(raw.seconds, 10, 1, 3600),
+    // Con un decimal: al producir, la duración sale de la voz real y de ella dependen los capítulos.
+    seconds: num(Number(raw.seconds) * 10, 100, 10, 36000) / 10,
   }
   const visual = str(raw.visual, 2000); if (visual) shot.visual = visual
   const narration = str(raw.narration, 4000); if (narration) shot.narration = narration
   const onScreen = str(raw.onScreen, 400); if (onScreen) shot.onScreen = onScreen
   const still = sanitizeMedia(raw.still); if (still) shot.still = still
+  const stills = (Array.isArray(raw.stills) ? raw.stills : []).slice(0, MAX_STILLS).flatMap((row) => { const media = sanitizeMedia(row); return media ? [media] : [] })
+  if (shot.still && stills.length) shot.stills = stills
+  const rawClip = (raw.clip && typeof raw.clip === 'object' ? raw.clip : {}) as Record<string, unknown>
+  const clipUrl = safeUrl(rawClip.url); if (clipUrl) shot.clip = { url: clipUrl, ...(rawClip.sound ? { sound: true } : {}) }
+  if (raw.baked) shot.baked = true
   const notes = str(raw.notes, 2000); if (notes) shot.notes = notes
   return shot
 }
@@ -95,8 +127,31 @@ export function sanitizeVideo(value: unknown): LbVideoContent {
     content.film = { url }
     const poster = safeUrl(rawFilm.poster); if (poster) content.film.poster = poster
     const captionsUrl = safeUrl(rawFilm.captionsUrl); if (captionsUrl) content.film.captionsUrl = captionsUrl
+    const captions = str(rawFilm.captions, 120_000); if (/^\uFEFF?WEBVTT/.test(captions)) content.film.captions = captions
+    const verticalUrl = safeUrl(rawFilm.verticalUrl); if (verticalUrl) content.film.verticalUrl = verticalUrl
+    const made = (rawFilm.made && typeof rawFilm.made === 'object' ? rawFilm.made : null) as Record<string, unknown> | null
+    if (made && Array.isArray(made.shots)) {
+      content.film.made = {
+        job: str(made.job, 40), at: str(made.at, 40), ...(made.trial ? { trial: true } : {}),
+        shots: made.shots.slice(0, MAX_SHOTS).map((row) => str(row, 60)),
+      }
+    }
   }
+  if (raw.production && typeof raw.production === 'object') content.production = sanitizeProduction(raw.production)
   return content
+}
+
+export function sanitizeProduction(value: unknown): LbVideoProduction {
+  const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
+  const musicUrl = safeUrl(raw.musicUrl)
+  const music = str(raw.music, 20)
+  return {
+    voice: LB_VIDEO_VOICES.some((row) => row.key === raw.voice) ? String(raw.voice) : LB_VIDEO_VOICES[0].key,
+    music: music === 'propia' && !musicUrl ? 'ninguna' : LB_VIDEO_MUSIC.some((row) => row.key === music) ? music : 'piano',
+    ...(musicUrl ? { musicUrl } : {}),
+    ...(raw.vertical ? { vertical: true } : {}),
+    ...(raw.burn ? { burn: true } : {}),
+  }
 }
 
 export function scaffoldVideo(title: string): LbVideoContent {
@@ -140,7 +195,18 @@ export function validateVideo(content: LbVideoContent, directives: LbDirectives)
     issues.push({ level: 'warning', message: 'Ningún plano tiene locución: no habrá transcripción.' })
   }
 
-  if (content.film?.url && !content.film.captionsUrl) {
+  if (content.film?.made?.trial) {
+    issues.push({ level: 'error', message: 'El video es de prueba: lleva la voz sintética del Mac. Prodúcelo con una voz definitiva antes de publicarlo.' })
+  }
+  const drift = filmDrift(content)
+  if (drift.length) {
+    issues.push({
+      level: 'warning',
+      message: `El video ya no coincide con el guion: ${drift.slice(0, 4).join('; ')}${drift.length > 4 ? ` y ${drift.length - 4} más` : ''}. Actualízalo en «Producir y publicar».`,
+    })
+  }
+
+  if (content.film?.url && !content.film.captionsUrl && !content.film.captions) {
     issues.push({
       level: 'warning',
       message: 'El video montado no trae subtítulos; la transcripción por planos queda como alternativa.',
@@ -158,10 +224,88 @@ export function validateVideo(content: LbVideoContent, directives: LbDirectives)
   return issues
 }
 
+// ── Producción ───────────────────────────────────────────────────────────────
+
+/** Las voces que ofrece el builder. Las cuatro primeras son colombianas, del catálogo de Magnific. */
+export const LB_VIDEO_VOICES = [
+  { key: '846', name: 'Valentina Santos', detail: 'Mujer, cálida y natural', magnific: 846 },
+  { key: '1286', name: 'Ignacio Bustamante', detail: 'Hombre, locutor profesional', magnific: 1286 },
+  { key: '612', name: 'Sofía Ramírez', detail: 'Mujer, cercana y conversacional', magnific: 612 },
+  { key: '1297', name: 'Gonzalo Quintana', detail: 'Hombre, paisa, cálido', magnific: 1297 },
+  { key: 'prueba', name: 'Voz de prueba', detail: 'Sin costo, para ver el ritmo antes de gastar. No se publica', magnific: 0 },
+] as const
+
+/** Las camas musicales; la propia se sube, y las demás se crean una vez por workspace y se reutilizan. */
+export const LB_VIDEO_MUSIC = [
+  { key: 'piano', name: 'Piano sobrio', prompt: 'Solo piano, sober and reflective, sparse notes, slow tempo' },
+  { key: 'calida', name: 'Guitarra cálida', prompt: 'Warm nylon guitar and soft pads, hopeful and calm, gentle movement' },
+  { key: 'marimba', name: 'Marimba suave', prompt: 'Colombian Pacific marimba de chonta with soft hand percussion, warm, light movement' },
+  { key: 'pulso', name: 'Pulso electrónico discreto', prompt: 'Minimal electronic pulse with soft synthesizers, steady, modern and discreet' },
+  { key: 'propia', name: 'Mi música', prompt: '' },
+  { key: 'ninguna', name: 'Sin música', prompt: '' },
+] as const
+
+/** Créditos de Magnific: la voz cobra por carácter; la música, por pista. */
+export const voiceCredits = (text: string) => Math.ceil(text.trim().length * 0.2)
+export const MUSIC_CREDITS = 80
+
+/** La marca que resume cómo está un plano: si cambia, el video montado ya no lo refleja. */
+export function shotMark(shot: LbShot): string {
+  const says = (shot.narration || '').trim()
+  const parts = [
+    shot.kind, says, (shot.onScreen || '').trim(), shot.clip?.url || '', shot.clip?.sound ? 1 : 0, shot.baked ? 1 : 0,
+    shot.still?.url || '', ...(shot.stills || []).map((row) => row.url),
+    // Con voz, la duración la pone la voz; sin ella, la que se escribió.
+    says || shot.clip?.sound ? '' : shot.seconds,
+  ].join('\u0001')
+  let hash = 5381
+  for (let i = 0; i < parts.length; i += 1) hash = ((hash * 33) ^ parts.charCodeAt(i)) >>> 0
+  return `${shot.id}:${hash.toString(36)}`
+}
+
+/** Qué cambió en el guion desde que se montó el video, plano por plano; vacío si coincide o si el video no lo hizo el builder. */
+export function filmDrift(content: LbVideoContent): string[] {
+  const made = content.film?.made
+  if (!made) return []
+  const now = content.shots.map(shotMark)
+  if (now.length === made.shots.length && now.every((mark, i) => mark === made.shots[i])) return []
+  const idOf = (mark: string) => mark.slice(0, mark.lastIndexOf(':'))
+  const before = new Map(made.shots.map((mark) => [idOf(mark), mark]))
+  const changes = content.shots.flatMap((shot, i) => {
+    const old = before.get(shot.id)
+    return !old ? [`«${shot.title}» es nuevo`] : old !== now[i] ? [`«${shot.title}» cambió`] : []
+  })
+  const left = made.shots.filter((mark) => !content.shots.some((shot) => shot.id === idOf(mark))).length
+  if (left) changes.push(left === 1 ? 'se quitó un plano' : `se quitaron ${left} planos`)
+  return changes.length ? changes : ['cambió el orden de los planos']
+}
+
+/** ¿Le falta imagen a este plano? La cabecera y el cierre llevan la placa de la marca. */
+export const lacksImage = (shot: LbShot) => !shot.still?.url && !shot.clip?.url && shot.kind !== 'title' && shot.kind !== 'outro'
+
+/** Lo que se le pide a la imagen de un plano: lo que se ve o, si no está escrito, lo que se dice. */
+export const briefOf = (shot: LbShot) => (shot.visual || shot.narration || '').replace(/\s+/g, ' ').trim().slice(0, 900)
+
+/** Lo que tarda en decirse un texto en voz alta; las cifras se leen más largas de lo que se escriben. */
+export function spokenSeconds(text: string): number {
+  return Math.round(String(text || '').trim().split(/\s+/).filter(Boolean).reduce((sum, word) => {
+    const digits = word.match(/\d/g)?.length ?? 0
+    return sum + (word.match(/\p{L}/gu)?.length ?? 0) / 14 + (digits >= 4 ? 1.1 : digits ? digits * 0.33 + 0.15 : 0) + (/[.:;?!]/.test(word) ? 0.35 : word.endsWith(',') ? 0.1 : 0)
+  }, 0))
+}
+
+/** La duración de cada plano, ajustada a lo que se dice en él. */
+export function retimeShots(shots: LbShot[]): LbShot[] {
+  return shots.map((shot) => {
+    const says = spokenSeconds(shot.narration || '')
+    return says && !shot.clip?.sound ? { ...shot, seconds: Math.max(3, says + 1) } : shot
+  })
+}
+
 // ── Utilidades ───────────────────────────────────────────────────────────────
 
 export function videoSeconds(content: LbVideoContent): number {
-  return content.shots.reduce((total, shot) => total + shot.seconds, 0)
+  return Math.round(content.shots.reduce((total, shot) => total + shot.seconds, 0) * 10) / 10
 }
 
 /** Punto de entrada de cada plano, acumulando duraciones. */

@@ -20,12 +20,17 @@
  * imagen— y el resultado se lee de la respuesta del banco, no de lo que diga
  * Claude.
  *
+ * Los videos (video.produce) duran varios minutos y mueven archivos grandes:
+ * van de uno en uno, aparte de los demás, y cada uno corre en su propio
+ * proceso (scripts/lb-video-produce.ts).
+ *
  * Mientras corre, late cada 15 s en LbAiWorker; si deja de latir, la web lo
  * dice en vez de encolar (api/_lib/lb-ai-route.ts).
  */
 import 'dotenv/config'
 import { spawn } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import pg from 'pg'
@@ -48,6 +53,8 @@ const db = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 3 })
 // «error» sin dueño que tumba el proceso. El pool abre otra en la siguiente consulta.
 db.on('error', (error) => console.error(new Date().toISOString(), 'conexión ociosa cerrada:', error?.message || error))
 let running = 0
+/** La producción de video en curso. */
+let video: { id: string; stop: () => void } | null = null
 let stopping = false
 
 function log(...parts: unknown[]) {
@@ -72,14 +79,14 @@ async function heartbeat() {
 }
 
 /** Toma el trabajo más antiguo sin que otro trabajador lo tome a la vez. */
-async function claim(): Promise<any | null> {
+async function claim(kind: 'video' | 'resto' = 'resto'): Promise<any | null> {
   const { rows } = await db.query(
     `UPDATE "LbAiJob" SET "status" = 'RUNNING', "workerId" = $1, "claimedAt" = now(), "attempts" = "attempts" + 1
      WHERE "id" = (
-       SELECT "id" FROM "LbAiJob" WHERE "status" = 'QUEUED' ORDER BY "createdAt" LIMIT 1 FOR UPDATE SKIP LOCKED
+       SELECT "id" FROM "LbAiJob" WHERE "status" = 'QUEUED' AND ("kind" = 'video.produce') = $2 ORDER BY "createdAt" LIMIT 1 FOR UPDATE SKIP LOCKED
      )
      RETURNING *`,
-    [WORKER_ID]
+    [WORKER_ID, kind === 'video']
   )
   return rows[0] ?? null
 }
@@ -186,6 +193,33 @@ function runStock(job: any): Promise<{ data: any; cost: number }> {
   })
 }
 
+/** Produce un video en su propio proceso; él mismo cuenta en qué va y deja el resultado. */
+function runVideo(job: any): Promise<void> {
+  log(`▶ ${job.kind} ${job.id}`)
+  const script = path.join(import.meta.dirname, 'lb-video-produce.ts')
+  const child = spawn(process.execPath, ['--import', createRequire(import.meta.url).resolve('tsx'), script, job.id], {
+    cwd: path.dirname(import.meta.dirname),
+    env: { ...process.env, TMPDIR: path.join(WORK_ROOT, 'tmp'), LB_WORKER_DIR: WORK_ROOT },
+    stdio: ['ignore', 'inherit', 'inherit'],
+  })
+  video = { id: job.id, stop: () => child.kill('SIGTERM') }
+  return new Promise((resolve) => {
+    let closed = false
+    const end = (note: string) => {
+      if (closed) return
+      closed = true
+      video = null
+      log(note)
+      // Si el proceso murió sin dejar dicho nada, se dice aquí.
+      if (stopping) return resolve()
+      db.query(`UPDATE "LbAiJob" SET "status" = 'ERROR', "error" = 'La producción se interrumpió. Vuelve a producirlo: las voces que ya se grabaron no se cobran de nuevo.', "finishedAt" = now() WHERE "id" = $1 AND "status" = 'RUNNING'`, [job.id])
+        .catch((error) => log('no se pudo cerrar el video:', error?.message || error)).then(() => resolve())
+    }
+    child.on('error', (error) => end(`✗ ${job.id}: ${error.message}`))
+    child.on('close', (code) => end(`■ ${job.id} (video) terminó con código ${code}`))
+  })
+}
+
 async function handleJob(job: any) {
   const started = Date.now()
   log(`▶ ${job.kind} ${job.id}`)
@@ -221,6 +255,10 @@ async function handleJob(job: any) {
 async function loop() {
   while (!stopping) {
     try {
+      if (!video) {
+        const job = await claim('video')
+        if (job) void runVideo(job)
+      }
       while (running < CONCURRENCY) {
         const job = await claim()
         if (!job) break
@@ -244,6 +282,11 @@ async function main() {
   const shutdown = async () => {
     stopping = true
     clearInterval(beat)
+    // Un video a medias vuelve a la cola: lo que ya se locutó está guardado.
+    if (video) {
+      video.stop()
+      await db.query(`UPDATE "LbAiJob" SET "status" = 'QUEUED', "workerId" = NULL WHERE "id" = $1 AND "status" = 'RUNNING'`, [video.id]).catch(() => undefined)
+    }
     // Al apagarse deja de latir de inmediato: la web vuelve al respaldo sin esperar.
     await db.query(`DELETE FROM "LbAiWorker" WHERE "id" = $1`, [WORKER_ID]).catch(() => undefined)
     await db.end().catch(() => undefined)

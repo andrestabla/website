@@ -91,6 +91,9 @@
     "api/learning/media.ts": {
       "maxDuration": 120
     },
+    "api/learning/video.ts": {
+      "maxDuration": 60
+    },
     "api/learning/stages.ts": {
       "memory": 1024,
       "maxDuration": 60

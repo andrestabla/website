@@ -58,7 +58,7 @@ export function aiFixFor(kind: string, content: LbResourceContent, issue: LbIssu
     return alt && shot ? { kind: 'alt', blockId: shot.id, alt } : null
   }
   // Falta un archivo que solo se produce fuera: el audio locutado, el video, sus subtítulos.
-  if (/audio|subtítulos|no tiene fondo/i.test(issue.message)) return null
+  if (/audio|subtítulos|no tiene fondo|video es de prueba|video ya no coincide/i.test(issue.message)) return null
   return { kind: 'text' }
 }
 

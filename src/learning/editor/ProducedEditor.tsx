@@ -12,7 +12,7 @@
  * encima de vuelta al contenido.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { MonitorPlay, SlidersHorizontal } from 'lucide-react'
+import { Clapperboard, MonitorPlay, SlidersHorizontal } from 'lucide-react'
 import { Segmented } from '../ui'
 import type { LbDirectives } from '../lib/directives'
 import type { LbInteractiveContent } from '../lib/interactive'
@@ -44,7 +44,7 @@ const TEMPLATE: Record<Family, { name: string; detail: string; options: string }
   video: {
     name: 'Video',
     detail: 'El video montado con su índice de planos y la transcripción; mientras no hay video, el guion técnico.',
-    options: 'Planos y pieza montada',
+    options: 'Planos',
   },
   route: {
     name: 'Ruta de aprendizaje',
@@ -60,6 +60,8 @@ const HINT: Record<Family, string> = {
   video: 'Es el recurso tal como se publica. Escribe sobre sus textos; toca un plano para moverlo o abrir sus opciones.',
   route: 'Es el recurso tal como se publica. Escribe sobre sus textos; toca un módulo para añadirle actividades, moverlo o abrir sus opciones.',
 }
+
+type Mode = 'live' | 'form' | 'studio'
 
 type Row = { id: string; [key: string]: unknown }
 
@@ -156,6 +158,8 @@ export function ProducedEditor<T extends object>({
   content,
   directives,
   onChange,
+  studio,
+  banner,
   children,
 }: {
   family: Family
@@ -164,16 +168,21 @@ export function ProducedEditor<T extends object>({
   content: T
   directives: LbDirectives
   onChange: (next: T) => void
+  /** Una vista más, propia del tipo: en el video, producirlo y publicarlo. Recibe cómo ir a una unidad. */
+  studio?: { label: string; dot?: boolean; render: (goTo: (unit: string) => void) => ReactNode }
+  /** Una franja sobre el editor, con cómo abrir esa vista. */
+  banner?: (mode: Mode, openStudio: () => void) => ReactNode
   /** El editor de estructura del tipo; recibe la unidad tocada sobre el recurso. */
   children: (focusUnit: string | undefined, key: number) => ReactNode
 }) {
-  const [mode, setMode] = useState<'live' | 'form'>(() => {
+  const [mode, setMode] = useState<Mode>(() => {
     try { return sessionStorage.getItem('lbEditorModo') === 'list' ? 'form' : 'live' } catch { return 'live' }
   })
   const [focus, setFocus] = useState<{ unit: string; n: number }>({ unit: '', n: 0 })
   const template = TEMPLATE[family]
-  const switchMode = (next: 'live' | 'form') => {
+  const switchMode = (next: Mode) => {
     setMode(next)
+    if (next === 'studio') return
     try { sessionStorage.setItem('lbEditorModo', next === 'form' ? 'list' : 'live') } catch { /* sin almacenamiento, no se recuerda */ }
   }
 
@@ -273,22 +282,26 @@ export function ProducedEditor<T extends object>({
           <span className="ml-2 text-slate-500">
             {mode === 'live'
               ? HINT[family]
-              : template.detail}
+              : mode === 'studio' ? 'Del guion al video terminado, y del video al enlace público.' : template.detail}
           </span>
         </div>
         <Segmented
           items={[
-            { key: 'live', label: 'Sobre el recurso', icon: MonitorPlay },
+            { key: 'live' as Mode, label: 'Sobre el recurso', icon: MonitorPlay },
             { key: 'form', label: template.options, icon: SlidersHorizontal },
+            ...(studio ? [{ key: 'studio' as const, label: studio.dot ? `${studio.label} •` : studio.label, icon: Clapperboard }] : []),
           ]}
           value={mode}
-          onChange={(next) => switchMode(next === 'form' ? 'form' : 'live')}
+          onChange={switchMode}
         />
       </div>
+      {banner?.(mode, () => switchMode('studio'))}
       <div className="min-h-0 flex-1">
         {mode === 'live'
           ? <LiveFrame ref={live} html={html} onMessage={onLive} />
-          : children(focus.unit || undefined, focus.n)}
+          : mode === 'studio' && studio
+            ? studio.render((unit) => { setFocus((prev) => ({ unit, n: prev.n + 1 })); switchMode('form') })
+            : children(focus.unit || undefined, focus.n)}
       </div>
       {dialogs}
     </div>

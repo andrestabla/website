@@ -40,6 +40,7 @@ import { PodcastEditor } from './editor/PodcastEditor'
 import { RouteEditor } from './editor/RouteEditor'
 import { SceneEditor } from './editor/SceneEditor'
 import { VideoEditor } from './editor/VideoEditor'
+import { VideoWorkspace } from './editor/VideoStudio'
 import { CommentsPanel } from './CommentsPanel'
 import type { AiPieceChange, CommentRow, StagesPayload } from './lib/api'
 import type { PieceAssist } from './editor/PackagePanel'
@@ -355,6 +356,9 @@ export function ResourceBuilder() {
   /** Deshacer y rehacer lo editado en el recurso producido; cada paso se guarda solo, como cualquier cambio. */
   const history = useTrail<LbResourceContent>(applyContent, tab === 'guion' && editProduced)
   const onContentChange = history.record
+  const updateVideo = (change: (now: LbVideoContent) => LbVideoContent) => {
+    if (latest.current) onContentChange(change(latest.current as LbVideoContent))
+  }
   const resetTrail = history.reset
 
   useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current) }, [])
@@ -1306,9 +1310,17 @@ export function ResourceBuilder() {
                     )
                   case 'video':
                     return (
-                      <ProducedEditor key={editorNonce} family="video" title={resource.title} workspaceName={workspaceName} content={content as LbVideoContent} directives={directives} onChange={onContentChange}>
-                        {(focusUnit, n) => <VideoEditor key={n} {...shared} focusUnit={focusUnit} content={content as LbVideoContent} onChange={onContentChange} />}
-                      </ProducedEditor>
+                      <VideoWorkspace
+                        key={editorNonce} resourceId={resource.id} title={resource.title} workspaceName={workspaceName} content={content as LbVideoContent} directives={directives} onChange={onContentChange}
+                        update={updateVideo}
+                        mayProduce={can(role, 'ai.use')}
+                        publishing={{
+                          may: can(role, 'resource.publish'), published, pending: pendingPublish, busy: busy === 'publish' || busy === 'republish',
+                          publish: togglePublish, update: updatePublication,
+                        }}
+                      >
+                        {(focusUnit, n) => <VideoEditor key={n} {...shared} update={updateVideo} focusUnit={focusUnit} content={content as LbVideoContent} onChange={onContentChange} />}
+                      </VideoWorkspace>
                     )
                   case 'route':
                     return (

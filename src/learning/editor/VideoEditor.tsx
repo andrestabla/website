@@ -11,32 +11,29 @@
  * se muestra lo que tardaría en leerse la locución. Cuando no cuadra, se
  * avisa ahí mismo, que es donde se arregla.
  */
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import {
-  AlertTriangle, ChevronDown, ChevronUp, Clapperboard, Copy, Film, Image as ImageIcon, MessageSquare,
-  Plus, Trash2,
+  AlertTriangle, ChevronDown, ChevronUp, Clapperboard, Copy, Image as ImageIcon, MessageSquare,
+  Plus, Trash2, X,
 } from 'lucide-react'
 import type { LbIssue } from '../lib/blocks'
 import type { LbDirectives } from '../lib/directives'
 import {
-  LB_SHOT_KINDS, LB_SHOT_KIND_LABEL, shotStarts, videoSeconds,
+  LB_SHOT_KINDS, LB_SHOT_KIND_LABEL, MAX_STILLS, briefOf, shotMark, shotStarts, spokenSeconds, videoSeconds,
   type LbShot, type LbVideoContent,
 } from '../lib/video'
 import { clock, newLbId } from '../lib/common'
 import { CoverFields } from './CoverFields'
+import { ImageGenerateButton, ImageUploadButton, ResourceIdContext } from './ImageUpload'
+import { MediaFileButton, type UpdateVideo } from './VideoStudio'
 import { addCls, fieldCls, move, textareaCls } from './ui'
-
-/** Lo que tarda en leerse una locución en voz alta: unas 150 palabras/minuto. */
-function spokenSeconds(text: string): number {
-  const words = text.trim().split(/\s+/).filter(Boolean).length
-  return Math.round((words / 150) * 60)
-}
 
 export function VideoEditor({
   content,
   directives,
   issues,
   onChange,
+  update,
   commentsByAnchor,
   onOpenComments,
   focusUnit,
@@ -47,10 +44,11 @@ export function VideoEditor({
   directives: LbDirectives
   issues: LbIssue[]
   onChange: (next: LbVideoContent) => void
+  update: UpdateVideo
   commentsByAnchor?: Map<string, { total: number; open: number }>
   onOpenComments?: (anchor: string) => void
 }) {
-  const [tab, setTab] = useState<'planos' | 'pieza' | 'portada'>(focusUnit === 'cover' ? 'portada' : 'planos')
+  const [tab, setTab] = useState<'planos' | 'portada'>(focusUnit === 'cover' ? 'portada' : 'planos')
 
   const issuesByShot = new Map<string, LbIssue[]>()
   for (const issue of issues) {
@@ -60,10 +58,12 @@ export function VideoEditor({
 
   const setShots = (shots: LbShot[]) => onChange({ ...content, shots })
   const patchShot = (id: string, patch: Partial<LbShot>) =>
-    setShots(content.shots.map((row) => (row.id === id ? { ...row, ...patch } : row)))
+    // Una imagen o un video pueden tardar en llegar: se ponen sobre lo que haya en ese momento.
+    update((now) => ({ ...now, shots: now.shots.map((row) => (row.id === id ? { ...row, ...patch } : row)) }))
 
   const starts = shotStarts(content)
   const total = videoSeconds(content)
+  const made = content.film?.made && new Set(content.film.made.shots)
   const spoken = content.shots.reduce((sum, shot) => sum + spokenSeconds(shot.narration || ''), 0)
 
   const addShot = (after?: number) => {
@@ -81,7 +81,7 @@ export function VideoEditor({
   return (
     <div className="flex h-full flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2.5">
-        {([['planos', 'Planos', Clapperboard], ['pieza', 'Pieza montada', Film], ['portada', 'Portada', ImageIcon]] as const).map(
+        {([['planos', 'Planos', Clapperboard], ['portada', 'Portada', ImageIcon]] as const).map(
           ([key, label, Icon]) => (
             <button
               key={key}
@@ -96,7 +96,7 @@ export function VideoEditor({
         )}
         <div className="ml-auto flex items-center gap-3 text-lb-xs text-slate-500">
           <span>{content.shots.length} planos</span>
-          <span className="font-bold text-slate-700">{clock(total)}</span>
+          <span className="font-bold text-slate-700">{clock(Math.round(total))}</span>
           {spoken > 0 && (
             <span className={spoken > total ? 'font-bold text-amber-600' : ''}>
               locución {clock(spoken)}
@@ -115,8 +115,6 @@ export function VideoEditor({
           />
         )}
 
-        {tab === 'pieza' && <FilmPanel content={content} onChange={onChange} />}
-
         {tab === 'planos' && (
           <div className="mx-auto max-w-4xl">
             {content.shots.map((shot, index) => (
@@ -124,7 +122,8 @@ export function VideoEditor({
                 key={shot.id}
                 shot={shot}
                 index={index}
-                startsAt={starts[index]}
+                startsAt={Math.floor(starts[index])}
+                filmed={made ? (made.has(shotMark(shot)) ? 'igual' : 'cambio') : undefined}
                 issues={issuesByShot.get(shot.id) || []}
                 requireAlt={directives.instructional.rules.requireImageAlt}
                 comments={commentsByAnchor?.get(`block:${shot.id}`)}
@@ -152,12 +151,14 @@ export function VideoEditor({
 }
 
 function ShotCard({
-  shot, index, startsAt, issues, requireAlt, comments, onOpenComments,
+  shot, index, startsAt, filmed, issues, requireAlt, comments, onOpenComments,
   onChange, onMove, onDuplicate, onRemove, onAddAfter,
 }: {
   shot: LbShot
   index: number
   startsAt: number
+  /** Frente al video montado: si el plano sigue como estaba o cambió después. */
+  filmed?: 'igual' | 'cambio'
   issues: LbIssue[]
   requireAlt: boolean
   comments?: { total: number; open: number }
@@ -168,10 +169,13 @@ function ShotCard({
   onRemove: () => void
   onAddAfter: () => void
 }) {
+  const resourceId = useContext(ResourceIdContext)
+  // Con el video montado, la duración de un plano con voz es la de su voz: de ella salen los capítulos.
+  const timed = !!filmed && (!!shot.narration?.trim() || !!shot.clip?.sound)
   const hasErrors = issues.some((issue) => issue.level === 'error')
   const needs = spokenSeconds(shot.narration || '')
   // Un margen del veinte por ciento: por debajo de eso el aviso sería ruido.
-  const tight = needs > 0 && needs > shot.seconds * 1.2
+  const tight = !timed && needs > 0 && needs > shot.seconds * 1.2
 
   return (
     <article data-lb-row={`shot:${shot.id}`} className={`mb-2 scroll-mt-4 rounded-xl border bg-white ${hasErrors ? 'border-rose-300' : 'border-slate-200'}`}>
@@ -181,9 +185,12 @@ function ShotCard({
           type="number"
           min={1}
           max={3600}
+          step="any"
           value={shot.seconds}
+          disabled={timed}
+          title={timed ? 'La pone la voz del video montado' : undefined}
           onChange={(event) => onChange({ seconds: Math.max(1, Number(event.target.value) || 1) })}
-          className="w-16 rounded-md border border-slate-200 px-1.5 py-0.5 text-lb-sm"
+          className="w-16 rounded-md border border-slate-200 px-1.5 py-0.5 text-lb-sm disabled:bg-slate-100 disabled:text-slate-600"
           aria-label="Duración en segundos"
         />
         <span className="text-lb-xs text-slate-500">s</span>
@@ -195,6 +202,9 @@ function ShotCard({
           {LB_SHOT_KINDS.map((kind) => <option key={kind} value={kind}>{LB_SHOT_KIND_LABEL[kind]}</option>)}
         </select>
 
+        {filmed === 'cambio' && (
+          <span className="rounded-full bg-amber-50 px-2 py-0.5 text-lb-2xs font-bold text-amber-800" title="El video montado todavía muestra cómo estaba antes">Cambió desde el video</span>
+        )}
         {tight && (
           <span
             className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-lb-2xs font-bold text-amber-700"
@@ -234,27 +244,66 @@ function ShotCard({
             <img
               src={shot.still.url}
               alt={shot.still.alt || ''}
-              className="aspect-video w-full rounded-lg border border-slate-200 object-cover"
+              className={`aspect-video w-full rounded-lg border border-slate-200 bg-white ${/\/figura-/.test(shot.still.url) || shot.baked ? 'object-contain' : 'object-cover'}`}
             />
           ) : (
-            <div className="grid aspect-video w-full place-items-center rounded-lg border border-dashed border-slate-300 text-lb-xs text-slate-500">
-              Sin fotograma
+            <div className="grid aspect-video w-full place-items-center rounded-lg border border-dashed border-slate-300 px-3 text-center text-lb-xs text-slate-500">
+              {shot.kind === 'title' || shot.kind === 'outro' ? 'Lleva la placa de la marca' : 'Sin imagen'}
             </div>
           )}
-          <input
-            value={shot.still?.url || ''}
-            onChange={(event) => onChange({ still: event.target.value ? { url: event.target.value, alt: shot.still?.alt } : undefined })}
-            className={`${fieldCls} text-lb-sm`}
-            placeholder="URL del fotograma"
-          />
+          <div className="flex flex-wrap gap-1.5">
+            <ImageUploadButton label={shot.still?.url ? 'Cambiar' : 'Subir'} onUploaded={(url) => onChange({ still: { url, alt: shot.still?.alt } })} />
+            <ImageGenerateButton brief={briefOf(shot)} onCreated={(url, alt) => onChange({ still: { url, alt: alt || shot.still?.alt || briefOf(shot).slice(0, 280) } })} />
+            {shot.still?.url && (
+              <button type="button" onClick={() => { const [first, ...rest] = shot.stills || []; onChange({ still: first, stills: rest.length ? rest : undefined }) }} className="rounded-lg px-2 py-1.5 text-lb-xs font-bold text-slate-600 hover:bg-rose-50 hover:text-rose-700">Quitar</button>
+            )}
+          </div>
           {shot.still?.url && (
             <input
               value={shot.still.alt || ''}
-              onChange={(event) => onChange({ still: { url: shot.still!.url, alt: event.target.value } })}
+              onChange={(event) => onChange({ still: { ...shot.still!, alt: event.target.value } })}
               className={`${fieldCls} text-lb-sm`}
               placeholder={requireAlt ? 'Texto alternativo · obligatorio' : 'Texto alternativo'}
             />
           )}
+          {shot.still?.url && (
+            <label className="flex items-start gap-2 text-lb-xs leading-snug text-slate-700">
+              <input type="checkbox" className="mt-0.5" checked={!!shot.baked} onChange={(event) => onChange({ baked: event.target.checked || undefined })} />
+              La imagen ya trae el texto: no repetir el rótulo encima
+            </label>
+          )}
+          {shot.still?.url && (
+            <div className="space-y-1.5">
+              {!!shot.stills?.length && (
+                <ul className="grid grid-cols-3 gap-1.5">
+                  {shot.stills.map((media, n) => (
+                    <li key={`${media.url}-${n}`} className="relative">
+                      <img src={media.url} alt={media.alt || ''} className="aspect-video w-full rounded-md border border-slate-200 object-cover" />
+                      <button type="button" aria-label={`Quitar la imagen ${n + 2}`} onClick={() => { const rest = shot.stills!.filter((_, at) => at !== n); onChange({ stills: rest.length ? rest : undefined }) }} className="absolute -right-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full bg-slate-800 text-white"><X size={11} /></button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {(shot.stills?.length || 0) < MAX_STILLS && (
+                <ImageUploadButton label="Otra imagen" onUploaded={(url) => onChange({ stills: [...(shot.stills || []), { url }] })} />
+              )}
+            </div>
+          )}
+          <div className="space-y-1.5 border-t border-slate-100 pt-2">
+            {shot.clip ? (
+              <>
+                <video src={shot.clip.url} controls preload="metadata" className="aspect-video w-full rounded-lg bg-black" />
+                <label className="flex items-start gap-2 text-lb-xs leading-snug text-slate-700">
+                  <input type="checkbox" className="mt-0.5" checked={!!shot.clip.sound} onChange={(event) => onChange({ clip: { url: shot.clip!.url, ...(event.target.checked ? { sound: true } : {}) } })} />
+                  Usar el sonido de este video en lugar de la locución
+                </label>
+                <button type="button" onClick={() => onChange({ clip: undefined })} className="text-lb-xs font-bold text-slate-600 hover:text-rose-700 hover:underline">Quitar el video del plano</button>
+              </>
+            ) : resourceId && (
+              <MediaFileButton resourceId={resourceId} accept="video/mp4,video/webm" kind="video" label="Usar un video propio"
+                onUploaded={(up) => onChange({ clip: { url: up.url, ...(shot.kind === 'talking' || shot.kind === 'interview' ? { sound: true } : {}) } })} />
+            )}
+          </div>
         </div>
 
         <div className="space-y-2">
@@ -286,16 +335,18 @@ function ShotCard({
             />
           </label>
           <div className="grid gap-2 sm:grid-cols-2">
-            <input
+            <textarea
               value={shot.onScreen || ''}
               onChange={(event) => onChange({ onScreen: event.target.value })}
-              className={fieldCls}
-              placeholder="Rótulo en pantalla"
+              rows={2}
+              className={textareaCls}
+              aria-label="Rótulo en pantalla"
+              placeholder="Rótulo en pantalla, una idea por línea"
             />
             <input
               value={shot.notes || ''}
               onChange={(event) => onChange({ notes: event.target.value })}
-              className={`${fieldCls} bg-amber-50/50`}
+              className={`${fieldCls} self-start bg-amber-50/50`}
               placeholder="Nota de producción (no se publica)"
             />
           </div>
@@ -307,69 +358,5 @@ function ShotCard({
         </div>
       </div>
     </article>
-  )
-}
-
-function FilmPanel({
-  content,
-  onChange,
-}: {
-  content: LbVideoContent
-  onChange: (next: LbVideoContent) => void
-}) {
-  const film = content.film
-  const patch = (value: Partial<NonNullable<LbVideoContent['film']>>) => {
-    const next = { ...(film || { url: '' }), ...value }
-    onChange({ ...content, film: next.url ? next : undefined })
-  }
-
-  return (
-    <div className="max-w-2xl space-y-4">
-      <h3 className="text-lb-lg font-black tracking-tight">Pieza montada</h3>
-      <p className="text-lb-sm text-slate-500">
-        Mientras no haya video, el recurso se publica como guion técnico y se puede entregar igual.
-        Al pegar la URL, los planos de arriba pasan a ser los capítulos del reproductor: cada uno
-        salta al segundo que le corresponde según su duración.
-      </p>
-
-      <label className="block text-lb-sm">
-        <span className="mb-1 block font-semibold text-slate-600">URL del video (MP4 o WebM)</span>
-        <input
-          value={film?.url || ''}
-          onChange={(event) => patch({ url: event.target.value })}
-          className={fieldCls}
-          placeholder="https://…/video.mp4"
-        />
-      </label>
-      <label className="block text-lb-sm">
-        <span className="mb-1 block font-semibold text-slate-600">Imagen de espera (póster)</span>
-        <input
-          value={film?.poster || ''}
-          onChange={(event) => patch({ poster: event.target.value })}
-          className={fieldCls}
-          placeholder="https://…/poster.jpg"
-        />
-      </label>
-      <label className="block text-lb-sm">
-        <span className="mb-1 block font-semibold text-slate-600">Subtítulos (archivo .vtt)</span>
-        <input
-          value={film?.captionsUrl || ''}
-          onChange={(event) => patch({ captionsUrl: event.target.value })}
-          className={fieldCls}
-          placeholder="https://…/subtitulos.vtt"
-        />
-      </label>
-
-      {film?.url && (
-        <video
-          key={film.url}
-          controls
-          poster={film.poster}
-          className="w-full rounded-xl border border-slate-200 bg-black"
-        >
-          <source src={film.url} />
-        </video>
-      )}
-    </div>
   )
 }

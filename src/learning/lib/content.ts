@@ -176,7 +176,7 @@ export function contentStats(kind: string, content: unknown): { screens: number;
       const shots = list(raw.shots)
       return {
         screens: shots.length,
-        pieces: shots.reduce((n, shot) => n + (Number(shot?.seconds) || 0), 0),
+        pieces: Math.round(shots.reduce((n, shot) => n + (Number(shot?.seconds) || 0), 0)),
         checks: raw?.film?.url ? 1 : 0,
       }
     }

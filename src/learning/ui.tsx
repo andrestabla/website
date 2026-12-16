@@ -180,7 +180,7 @@ export function Segmented<K extends string>({ items, value, onChange, className 
             role="tab"
             aria-selected={active}
             onClick={() => onChange(key)}
-            className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-lb-sm font-semibold transition ${
+            className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 sm:whitespace-nowrap py-1.5 text-lb-sm font-semibold transition ${
               active ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
             }`}
           >

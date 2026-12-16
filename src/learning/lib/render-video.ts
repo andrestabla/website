@@ -112,8 +112,9 @@ export function renderVideoHtml(options: {
     ? `<div class="vd-stage">
         <video id="vd-film" controls controlslist="nodownload noremoteplayback" disablepictureinpicture oncontextmenu="return false" preload="metadata"${film.poster ? ` poster="${escapeHtml(film.poster)}"` : ''}>
           <source src="${escapeHtml(film.url)}">
-          ${film.captionsUrl
-            ? `<track kind="captions" srclang="es" label="Español" src="${escapeHtml(film.captionsUrl)}" default>`
+          ${film.captions || film.captionsUrl
+            // El archivo vive en otro dominio y el navegador no lo deja leer desde aquí: los subtítulos van dentro.
+            ? `<track kind="captions" srclang="es" label="Español" src="${film.captions ? `data:text/vtt;charset=utf-8,${encodeURIComponent(film.captions)}` : escapeHtml(film.captionsUrl)}" default>`
             : ''}
           Tu navegador no puede reproducir este video. La transcripción completa está más abajo.
         </video>
@@ -128,7 +129,7 @@ export function renderVideoHtml(options: {
       return `<div class="vd-shot" data-at="${starts[index]}"${unit(`shot:${shot.id}`)}>
         <div class="vd-time">
           <button type="button" class="vd-at"${film?.url ? '' : ' disabled'}>${escapeHtml(clock(starts[index]))}</button>
-          <span class="vd-dur">${shot.seconds} s</span>
+          <span class="vd-dur">${Math.round(shot.seconds)} s</span>
           <span class="vd-kind">${escapeHtml(LB_SHOT_KIND_LABEL[shot.kind])}</span>
         </div>
         ${still}
@@ -146,7 +147,7 @@ export function renderVideoHtml(options: {
     <span class="lb-chip">${content.shots.length} plano(s)</span>
     <span class="lb-chip">${escapeHtml(clock(total))} de duración</span>
     ${film?.url ? '<span class="lb-chip">Video montado</span>' : '<span class="lb-chip">Guion técnico</span>'}
-    ${film?.captionsUrl ? '<span class="lb-chip">Con subtítulos</span>' : ''}
+    ${film?.captionsUrl || film?.captions ? '<span class="lb-chip">Con subtítulos</span>' : ''}
   </div>`
 
   const body = `

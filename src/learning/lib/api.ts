@@ -7,6 +7,7 @@ import type { LbProvider, LbProviderSpec, LbProviderStatus } from './integration
 import type { LbFinal } from './final.js'
 import type { LbMirrorContent } from './mirror.js'
 import type { LbPodcastContent } from './podcast.js'
+import type { LbVideoContent, LbVideoProduction } from './video.js'
 import type { LbCapability, LbRole } from './roles.js'
 import type { LbResourceKind, LbShareMode, LbStatus } from './resources.js'
 import type { LbReviewTarget } from './review.js'
@@ -333,6 +334,28 @@ function resumeAi<T>(key: string, poll: (jobId: string) => Promise<any>, onStatu
   return pollAiJob<T>(key, jobId, poll, onStatus)
 }
 
+export type VideoFile = { url: string; bytes: number; kind: 'video' | 'audio' | 'text'; captions?: string }
+/** Lo que deja una producción de video terminada (scripts/lb-video-produce.ts). */
+export type VideoProduced = {
+  film: { url: string; poster: string; captionsUrl?: string; captions?: string; verticalUrl?: string }
+  shots: Array<{ id: string; seconds: number }>
+  marks: string[]
+  trial: boolean
+  seconds: number
+  bytes: number
+  credits: number
+  checks: Array<{ name: string; ok: boolean; detail: string }>
+  findings: Array<{ shot: string; level: 'importante' | 'menor'; detail: string }>
+  summary: string
+}
+export type VideoJob = {
+  id: string; status: 'QUEUED' | 'RUNNING' | 'DONE' | 'ERROR'; error: string | null; createdAt: string; finishedAt: string | null
+  production: LbVideoProduction | null
+  progress: { step: string; share: number; at: string } | null
+  result: VideoProduced | null
+}
+export type VideoStatus = { online: boolean; beds: string[]; voiced: string[]; jobs: VideoJob[] }
+
 export type StockItem = { id: number; type: string; title: string; preview: string; ai?: boolean }
 
 async function post(path: string, body: Record<string, unknown>) {
@@ -596,6 +619,25 @@ export const learningApi = {
     stockGet: (resourceId: string, item: StockItem): Promise<{ downloadUrl: string; alt: string }> =>
       waitForAi(post('/api/learning/media', { op: 'stock-get', resourceId, stockId: item.id, stockType: item.type, title: item.title }),
         (jobId) => post('/api/learning/media', { op: 'job', resourceId, jobId })),
+  },
+  /** El video: producirlo en la Mac, seguirlo y subir los archivos propios que lleve. */
+  video: {
+    status: (resourceId: string): Promise<VideoStatus> => post('/api/learning/video', { op: 'status', resourceId }),
+    produce: (resourceId: string, content: LbVideoContent): Promise<{ jobId: string }> =>
+      post('/api/learning/video', { op: 'produce', resourceId, content }),
+    cancel: (resourceId: string): Promise<{ stopped: number }> => post('/api/learning/video', { op: 'cancel', resourceId }),
+    /** Un video, una música o unos subtítulos: sube por trozos y devuelve su dirección. */
+    file: async (resourceId: string, file: File, onStep?: (share: number) => void): Promise<VideoFile> => {
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      const { uploadId, maxPartBytes } = await learningApi.importPkg.begin(resourceId, bytes.length)
+      const parts = Math.ceil(bytes.length / maxPartBytes)
+      for (let index = 0; index < parts; index += 1) {
+        onStep?.(index / parts)
+        await learningApi.importPkg.part(resourceId, uploadId, index, toBase64(bytes.subarray(index * maxPartBytes, (index + 1) * maxPartBytes)))
+      }
+      onStep?.(1)
+      return post('/api/learning/video', { op: 'file', resourceId, uploadId, parts })
+    },
   },
   /** Subida por trozos del paquete original de una pieza importada. */
   /**

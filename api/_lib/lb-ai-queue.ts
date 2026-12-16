@@ -22,7 +22,7 @@ const QUEUE_TIMEOUT_MS = 3 * 60_000
 /** Cuánto puede tardar un trabajo en curso. */
 const RUN_TIMEOUT_MS = 12 * 60_000
 
-export type LbAiJobKind = 'planning.propose' | 'planning.suggest' | 'resource.image' | 'stock.search' | 'stock.download' | 'resource.draft' | 'resource.revise' | 'stage.write' | 'research'
+export type LbAiJobKind = 'video.produce' | 'planning.propose' | 'planning.suggest' | 'resource.image' | 'stock.search' | 'stock.download' | 'resource.draft' | 'resource.revise' | 'stage.write' | 'research'
 
 export type LbAiJobOptions = {
   /** Si la respuesta debe ser JSON. */
@@ -129,4 +129,45 @@ function view(row: any): LbAiJobView {
     resourceId: row.resourceId ?? null,
     workspaceId: row.workspaceId,
   }
+}
+
+// ── Producción de video ──────────────────────────────────────────────────────
+// Dura varios minutos y va contando en qué va, así que no se mide por cuánto
+// lleva sino por cuándo dio señales por última vez.
+
+/** Sin señales durante este tiempo, la producción se da por caída. */
+const VIDEO_SILENCE_MS = 4 * 60_000
+
+export type LbVideoJob = { id: string; status: LbAiJobView['status']; result: any; error: string | null; createdAt: string; finishedAt: string | null; production: unknown }
+
+/** Las últimas producciones de un recurso, de la más nueva a la más vieja. */
+export async function videoJobs(resourceId: string, take = 8): Promise<LbVideoJob[]> {
+  const rows = await lbAiJobs().findMany({ where: { resourceId, kind: 'video.produce' }, orderBy: { createdAt: 'desc' }, take })
+  return Promise.all(rows.map(async (row: any) => {
+    const signal = new Date(row.result?.progress?.at || row.claimedAt || row.createdAt).getTime()
+    if (row.status === 'RUNNING' && Date.now() - signal > VIDEO_SILENCE_MS) {
+      row.status = 'ERROR'
+      row.error = 'La producción se interrumpió en la Mac. Vuelve a producirlo: las voces que ya se grabaron no se cobran de nuevo.'
+      await lbAiJobs().updateMany({ where: { id: row.id, status: 'RUNNING' }, data: { status: 'ERROR', error: row.error, finishedAt: new Date() } })
+    }
+    return {
+      id: row.id, status: row.status, result: row.result ?? null, error: row.error ?? null,
+      createdAt: row.createdAt, finishedAt: row.finishedAt ?? null, production: row.options?.context?.content?.production ?? null,
+    }
+  }))
+}
+
+/** Detiene la producción en curso de un recurso; la Mac lo nota en su siguiente aviso. */
+export async function cancelVideoJobs(resourceId: string): Promise<number> {
+  const { count } = await lbAiJobs().updateMany({
+    where: { resourceId, kind: 'video.produce', status: { in: ['QUEUED', 'RUNNING'] } },
+    data: { status: 'ERROR', error: 'Se canceló la producción.', finishedAt: new Date() },
+  })
+  return count
+}
+
+/** Las camas musicales que el workspace ya tiene creadas. */
+export async function videoBeds(workspaceId: string): Promise<string[]> {
+  const rows = await (prisma as any).$queryRaw`SELECT DISTINCT "result"->>'bed' AS bed FROM "LbAiJob" WHERE "workspaceId" = ${workspaceId} AND "kind" = 'video.produce' AND "status" = 'DONE'`
+  return (rows as Array<{ bed: string | null }>).flatMap((row) => (row.bed ? [row.bed] : []))
 }

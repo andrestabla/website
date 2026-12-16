@@ -36,7 +36,7 @@ Reglas: entre 2 y 3 hablantes; cada intervención con su "speakerId" (las cortin
   "cover": { "kicker": "", "title": "", "subtitle": "", "summary": "" },
   "shots": [ { "id": "", "title": "", "kind": "title | talking | broll | screencast | animation | interview | outro", "seconds": 10, "narration": "lo que se dice (es también la transcripción)", "visual": "lo que se ve: plano, imagen, gráfico", "onScreen": "rótulo sobre la imagen", "notes": "indicaciones de producción (no se publican)" } ]
 }
-Reglas: "seconds" realistas para la locución (unas 2,5 palabras por segundo); abre con "title" y cierra con "outro"; la suma de los planos es la duración del video.`,
+Reglas: "seconds" realistas para la locución (unas 2,5 palabras por segundo); abre con "title" y cierra con "outro"; la suma de los planos es la duración del video. Cada plano lleva una sola idea y no pasa de 20 segundos: si se dice más, son dos planos. "visual" describe una imagen que se pueda dibujar o encontrar en un banco, sin textos dentro; los textos van en "onScreen", cortos y tomados de lo que se dice (varios rótulos, uno por renglón).`,
   route: `Ruta de aprendizaje de un curso. JSON:
 {
   "cover": { "kicker": "", "title": "", "subtitle": "", "summary": "" },
@@ -195,8 +195,12 @@ export function keepMedia(kind: string, previous: LbResourceContent, next: LbRes
     }
     case 'video': {
       const shots = byId(before.shots)
-      for (const shot of after.shots || []) if (!shot.still && shots.get(shot.id)?.still) shot.still = shots.get(shot.id).still
+      for (const shot of after.shots || []) {
+        const old = shots.get(shot.id)
+        for (const key of ['still', 'stills', 'clip', 'baked']) if (!shot[key] && old?.[key]) shot[key] = old[key]
+      }
       if (!after.film && before.film) after.film = before.film
+      if (!after.production && before.production) after.production = before.production
       break
     }
     case 'scenes': {
