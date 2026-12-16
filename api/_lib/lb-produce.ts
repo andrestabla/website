@@ -221,5 +221,7 @@ export function keepMedia(kind: string, previous: LbResourceContent, next: LbRes
       break
   }
   if (before.cover?.media && after.cover && !after.cover.media) after.cover.media = before.cover.media
+  const art = (before.cover as { art?: string } | undefined)?.art
+  if (art && after.cover) (after.cover as { art?: string }).art = art
   return after as LbResourceContent
 }

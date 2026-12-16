@@ -24,6 +24,9 @@ import { renderPodcastHtml } from '../lib/render-podcast'
 import { renderRouteHtml } from '../lib/render-route'
 import { renderVideoHtml } from '../lib/render-video'
 import { BLANK, LiveFrame, type LiveHandle, type LiveMessage } from './LiveEditor'
+import { useLiveImages } from './LiveImages'
+import { briefOf, type LbShot } from '../lib/video'
+import type { LbMedia } from '../lib/blocks'
 import { useDialogs } from '../../cotizador/ui/dialogs'
 import { newLbId } from '../lib/common'
 
@@ -204,7 +207,48 @@ export function ProducedEditor<T extends object>({
   const { confirm, dialogs } = useDialogs()
   const units = UNITS[family]
 
+  // ── Las imágenes, sobre el recurso: el fondo de una escena y el fotograma de un plano ──
+  const latest = useRef(content)
+  latest.current = content
+  const slot = family === 'scenes' ? 'background' : family === 'video' ? 'still' : ''
+  const rowsOf = (from: T) => ((from as unknown as Record<string, unknown>)[units.list] as Row[] | undefined) || []
+  const images = useMemo(
+    () => (slot ? Object.fromEntries((((content as Record<string, unknown>)[units.list] as Row[] | undefined) || []).map((row) => [`${units.mark}:${row.id}`, !!(row[slot] as LbMedia | undefined)?.url])) : undefined),
+    [content, slot, units]
+  )
+  const pictures = useLiveImages({
+    look: (anchor) => {
+      const row = slot ? rowsOf(latest.current).find((candidate) => `${units.mark}:${candidate.id}` === anchor) : undefined
+      if (!row) return null
+      const media = row[slot] as LbMedia | undefined
+      const told = family === 'video' ? briefOf(row as unknown as LbShot) : media?.alt || `Fondo para la escena «${row.title || ''}». ${row.intro || ''}`.trim()
+      return { media, brief: told.trim().length >= 8 ? told : `Imagen para «${title}». ${row.title || ''}`.trim() }
+    },
+    put: (anchor, media) => {
+      const now = latest.current
+      const rows = rowsOf(now)
+      if (!slot || !rows.some((row) => `${units.mark}:${row.id}` === anchor)) return false
+      const next = { ...now, [units.list]: rows.map((row) => (`${units.mark}:${row.id}` === anchor ? { ...row, [slot]: media } : row)) } as T
+      latest.current = next
+      onChange(next)
+      return true
+    },
+  })
+
   const onLive = async (message: LiveMessage) => {
+    if (message.type === 'image') { pictures.onImage(message); return }
+    if (message.type === 'place') {
+      const rows = [...rowsOf(content)]
+      const from = rows.findIndex((row) => `${units.mark}:${row.id}` === message.anchor)
+      if (from < 0 || message.anchor === message.target) return
+      const [row] = rows.splice(from, 1)
+      const to = rows.findIndex((candidate) => `${units.mark}:${candidate.id}` === message.target)
+      if (to < 0) return
+      rows.splice(to + (message.before ? 0 : 1), 0, row)
+      live.current?.go(message.anchor, true)
+      onChange({ ...content, [units.list]: rows } as T)
+      return
+    }
     if (message.type === 'field') { onChange(setAtPath(content, message.path.split('/'), message.value) as T); return }
     if (message.type === 'edit') { setFocus((prev) => ({ unit: message.anchor, n: prev.n + 1 })); switchMode('form'); return }
     if (message.type === 'item') {
@@ -298,7 +342,7 @@ export function ProducedEditor<T extends object>({
       {banner?.(mode, () => switchMode('studio'))}
       <div className="min-h-0 flex-1">
         {mode === 'live'
-          ? <LiveFrame ref={live} html={html} onMessage={onLive} />
+          ? <div className="relative h-full"><LiveFrame ref={live} html={html} images={pictures.enabled ? images : undefined} onMessage={onLive} />{pictures.dock}</div>
           : mode === 'studio' && studio
             ? studio.render((unit) => { setFocus((prev) => ({ unit, n: prev.n + 1 })); switchMode('form') })
             : children(focus.unit || undefined, focus.n)}

@@ -23,7 +23,7 @@
  * a cada cambio; siendo una sola, no pueden.
  */
 import { fontLinks } from './fonts.js'
-import { plural } from './common.js'
+import { coverMedia, marks, plural } from './common.js'
 import type { LbBlock, LbContent, LbItem } from './blocks.js'
 import { colorVars } from './contrast.js'
 import type { LbDirectives } from './directives.js'
@@ -51,9 +51,7 @@ export function escapeHtml(value: unknown): string {
 
 /** Markdown mínimo del editor: **negrita**, *cursiva* y saltos de párrafo. */
 export function inline(value: unknown): string {
-  return escapeHtml(value)
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>')
+  return marks(escapeHtml(value))
 }
 
 export function prose(value: unknown): string {
@@ -688,10 +686,10 @@ body{background:#fff}
 
 /* Portada */
 .lb-cover__hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;min-height:86vh;gap:24px;padding:40px 0 40px 8vw;position:relative;overflow:hidden}
-.lb-cover__text{position:relative;z-index:2;max-width:620px}
+.lb-cover__text{position:relative;z-index:2;max-width:620px;container-type:inline-size}
 .lb-cover__kicker{display:inline-flex;align-items:center;gap:10px;font-size:.72em;font-weight:800;letter-spacing:.18em;text-transform:uppercase;color:var(--lb-accent-ink)}
 .lb-cover__kicker::before{content:"";width:28px;height:3px;border-radius:3px;background:var(--lb-hl)}
-.lb-cover h1{font-size:clamp(2.2em,4.4vw,3.5em);font-weight:800;margin:16px 0 0;color:var(--lb-text)}
+.lb-cover h1{font-size:clamp(1.6em,min(4.4vw,11cqi),3.5em);font-weight:800;margin:16px 0 0;color:var(--lb-text)}
 .lb-cover__sub{color:var(--lb-muted);font-size:1.15em;margin:16px 0 0}
 .lb-cover__start{margin-top:34px;display:inline-flex;align-items:center;gap:10px;border:0;cursor:pointer;background:var(--lb-accent-ink);color:#fff;border-radius:999px;padding:16px 34px;font-family:var(--lb-heading);font-weight:800;font-size:.8em;letter-spacing:.16em;text-transform:uppercase;box-shadow:0 12px 24px -12px color-mix(in srgb,var(--lb-accent-ink) 80%,transparent);transition:transform .2s,background .2s}
 .lb-cover__start:hover{background:var(--lb-accent-dark);transform:translateY(-2px)}
@@ -1066,7 +1064,7 @@ function renderRiseCover(content: LbContent, meta: LbRenderMeta, label: string):
   const cover = content.cover || {}
   const outcomes = cover.outcomes || []
   const lessons = content.lessons || []
-  const art = cover.media?.url
+  const art = coverMedia(cover)
     ? `<div class="lb-cover__blob">${mediaTag(cover.media)}</div>`
     : '<div class="lb-cover__blob is-empty"></div>'
   return `<section class="lb-screen lb-cover" data-screen="0" id="lb-screen-0" data-lb-anchor="cover">
@@ -1180,7 +1178,7 @@ export function renderOvaHtml(options: {
   const docTitle = cover.title || meta.title
   const scormShim = mode === 'scorm' ? '<script src="scorm-api.js"></script>' : ''
   const noindex = mode === 'public' ? '' : '<meta name="robots" content="noindex">'
-  const heroMedia = cover.media?.url ? mediaTag(cover.media) : ''
+  const heroMedia = coverMedia(cover) ? mediaTag(cover.media) : ''
 
   return `<!DOCTYPE html>
 <html lang="es">

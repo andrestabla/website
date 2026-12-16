@@ -16,7 +16,7 @@
  * el proyector, el iframe del LMS—; en un teléfono vertical pasa a una columna.
  */
 import { fontLinks } from './fonts.js'
-import { plural } from './common.js'
+import { coverMedia, plural } from './common.js'
 import type { LbBlock, LbContent, LbLesson } from './blocks.js'
 import type { LbDirectives } from './directives.js'
 import {
@@ -518,7 +518,7 @@ function slideHtml(slide: LbSlide, n: number, ctx: {
             ${cover.subtitle || meta.subtitle ? `<p class="sl-cover__sub">${inline(cover.subtitle || meta.subtitle)}</p>` : ''}
             <button type="button" class="sl-start" data-next>Iniciar ${ICON.right}</button>
           </div>
-          <div class="sl-cover__art${cover.media?.url ? '' : ' is-empty'}">${mediaTag(cover.media)}</div>
+          <div class="sl-cover__art${coverMedia(cover) ? '' : ' is-empty'}">${mediaTag(coverMedia(cover))}</div>
         </div>
         ${lessons.length ? `<div class="sl-cover__badge"><span><b>${lessons.length}</b> ${escapeHtml(plural(label, lessons.length).toLowerCase())}</span><span>·</span><span><b>${ctx.slides.length}</b> pantallas</span></div>` : ''}
       </section>`

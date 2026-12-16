@@ -22,6 +22,9 @@ import {
 import { Segmented } from '../ui'
 import { BlockPreview } from './BlockPreview'
 import { LiveEditor, type LiveHandle, type LiveMessage } from './LiveEditor'
+import { CoverArt, CoverDecision, type CoverArtActions } from './CoverArt'
+import { coverMedia } from '../lib/common'
+import { useLiveImages } from './LiveImages'
 import { setAtPath } from './ProducedEditor'
 import {
   LB_BLOCK_SPECS, defaultVariant, newId,
@@ -234,9 +237,87 @@ export function GuionEditor({
     const at = locate(anchor)
     return at ? { type: 'block', lessonId: at.lesson.id, blockId: at.block.id } : null
   }
+  // ── Las imágenes, sobre el recurso ──
+  const holdsImage = (block: LbBlock) => block.type === 'image' || block.type === 'hotspots'
+  const images = useMemo(() => {
+    const map: Record<string, boolean> = { cover: !!coverMedia(content.cover) }
+    for (const row of content.lessons) for (const block of row.blocks) if (block.type === 'image' || block.type === 'hotspots') map[`block:${block.id}`] = !!block.media?.url
+    return map
+  }, [content])
+  /** Un cambio que llega tarde se hace sobre el contenido de ese momento. */
+  const commit = (next: LbContent) => { latest.current = next; onChange(next) }
+  const pictures = useLiveImages({
+    look: (anchor) => {
+      const now = latest.current
+      if (anchor === 'cover') return { media: now.cover?.media, source: 'stock', brief: `Imagen de portada para «${now.cover?.title || title || ''}». ${now.cover?.summary || now.cover?.subtitle || ''}`.trim().slice(0, 400) }
+      for (const row of now.lessons) {
+        const index = row.blocks.findIndex((block) => `block:${block.id}` === anchor)
+        if (index < 0) continue
+        const block = row.blocks[index]
+        if (!holdsImage(block)) return null
+        // Sin indicación, la imagen se busca por lo que se está contando justo antes.
+        const around = [...row.blocks.slice(0, index)].reverse().find((candidate) => candidate.text?.trim())?.text || ''
+        const brief = [block.brief, block.media?.alt, block.caption].find((text) => (text || '').trim().length >= 8)
+        return { media: block.media, brief: brief || `Imagen para «${row.title}». ${around.slice(0, 260)}`.trim() }
+      }
+      return null
+    },
+    put: (anchor, media) => {
+      const now = latest.current
+      if (anchor === 'cover') { commit({ ...now, cover: { ...(now.cover || {}), media, art: 'image' } }); return true }
+      const id = anchor.slice(6)
+      if (!now.lessons.some((row) => row.blocks.some((block) => block.id === id))) return false
+      commit({ ...now, lessons: now.lessons.map((row) => ({ ...row, blocks: row.blocks.map((block) => (block.id === id ? { ...block, media } : block)) })) })
+      return true
+    },
+    insert: (anchor, before, media) => {
+      const now = latest.current
+      const created: LbBlock = { ...emptyBlock('image'), media }
+      let done = false
+      const lessons = now.lessons.map((row) => {
+        const index = row.blocks.findIndex((block) => `block:${block.id}` === anchor)
+        if (index < 0) return row
+        done = true
+        const blocks = [...row.blocks]
+        blocks.splice(index + (before ? 0 : 1), 0, created)
+        return { ...row, blocks }
+      })
+      if (!done) return null
+      live.current?.go(`block:${created.id}`, true)
+      commit({ ...now, lessons })
+      return `block:${created.id}`
+    },
+  })
+  const dressCover = (art: 'shapes' | 'image') => commit({ ...latest.current, cover: { ...(latest.current.cover || {}), art } })
+  const coverArt: CoverArtActions = {
+    enabled: pictures.enabled,
+    shapes: () => dressCover('shapes'),
+    image: () => dressCover('image'),
+    bank: () => pictures.onImage({ type: 'image', op: 'choose', anchor: 'cover' }),
+    upload: (file) => pictures.onImage({ type: 'image', op: 'upload', anchor: 'cover', file, at: 'replace' }),
+  }
+  // Las formas son de la lectura y del OVA; una lectura sin portada no las lleva.
+  const undecided = pictures.enabled && !content.cover?.art && !content.cover?.media?.url && content.covers !== false
   /** Lo que se hace sobre el recurso llega aquí y cambia el contenido. */
   const onLive = (message: LiveMessage) => {
     if (message.type === 'field') return
+    if (message.type === 'image' && message.op === 'shapes') { dressCover('shapes'); return }
+    if (message.type === 'image') { pictures.onImage(message); return }
+    if (message.type === 'place') {
+      // Arrastrado junto a otro componente, también de otra sección.
+      const from = locate(message.anchor)
+      if (!from || !locate(message.target) || message.anchor === message.target) return
+      const lessons = content.lessons.map((row) => ({ ...row, blocks: row.blocks.filter((block) => block.id !== from.block.id) })).map((row) => {
+        const index = row.blocks.findIndex((block) => `block:${block.id}` === message.target)
+        if (index < 0) return row
+        const blocks = [...row.blocks]
+        blocks.splice(index + (message.before ? 0 : 1), 0, from.block)
+        return { ...row, blocks }
+      })
+      live.current?.go(message.anchor, true)
+      setLessons(lessons)
+      return
+    }
     if (message.type === 'item') {
       // Un elemento de una lista, un acordeón, un proceso o una línea de tiempo: se añade tras el elegido o se quita.
       const at = message.anchor ? locate(message.anchor) : null
@@ -356,7 +437,8 @@ export function GuionEditor({
   )
 
   return (
-    <div className="grid h-full grid-cols-1 md:grid-cols-[240px_minmax(0,1fr)]">
+    <div className="relative grid h-full grid-cols-1 md:grid-cols-[240px_minmax(0,1fr)]">
+      <div className="pointer-events-none absolute inset-0 z-20 md:left-[240px]">{pictures.dock}</div>
       {/* Índice */}
       <aside className="border-b border-slate-200 bg-slate-50 p-3 md:border-b-0 md:border-r">
         <button
@@ -412,6 +494,7 @@ export function GuionEditor({
         >
           <Plus size={13} /> Añadir {instructional.lessonLabel.toLowerCase()}
         </button>
+        {undecided && <CoverDecision actions={coverArt} />}
         {resourceId && (missing.length > 0 || making) && (
           <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-2.5">
             <div className="text-lb-xs font-bold text-amber-900">
@@ -453,8 +536,9 @@ export function GuionEditor({
         <div className="relative min-h-0 min-w-0">
           {/* Con las opciones abiertas el recurso se estrecha: no queda tapado. */}
           <div className={`h-full ${panel ? 'lg:pr-[460px]' : ''}`}>
-            <LiveEditor ref={live} kind={kind || 'OVA'} meta={meta} content={content} directives={directives} issues={issues} onMessage={onLive} />
+            <LiveEditor ref={live} kind={kind || 'OVA'} meta={meta} content={content} directives={directives} issues={issues} images={pictures.enabled ? images : undefined} insertImages={pictures.enabled && instructional.blocks.includes('image')} onMessage={onLive} />
           </div>
+
           {panel && (() => {
             const row = panel.type === 'cover' ? null : content.lessons.find((candidate) => candidate.id === panel.lessonId) || null
             const block = panel.type === 'block' ? row?.blocks.find((candidate) => candidate.id === panel.blockId) || null : null
@@ -471,7 +555,7 @@ export function GuionEditor({
                   <button type="button" onClick={() => setPanel(null)} className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100" aria-label="Cerrar las opciones"><X size={16} /></button>
                 </header>
                 <div className="min-h-0 flex-1 overflow-y-auto p-4">
-                  {panel.type === 'cover' && <CoverEditor kind={kind} content={content} instructional={instructional} onChange={onChange} bare />}
+                  {panel.type === 'cover' && <CoverEditor kind={kind} content={content} directives={directives} art={coverArt} onChange={onChange} bare />}
                   {panel.type === 'lesson' && row && (
                     <div className="space-y-3">
                       <label className="block text-lb-sm">
@@ -548,7 +632,7 @@ export function GuionEditor({
       {/* Contenido */}
       <div className={`min-w-0 overflow-y-auto p-4 sm:p-6 ${mode === 'live' ? 'hidden' : ''}`}>
         {selected === 'cover' ? (
-          <CoverEditor kind={kind} content={content} instructional={instructional} onChange={onChange} />
+          <CoverEditor kind={kind} content={content} directives={directives} art={coverArt} onChange={onChange} />
         ) : !lesson ? (
           <div className="grid h-40 place-items-center text-lb-sm text-slate-500">Elige una lección.</div>
         ) : (
@@ -656,7 +740,8 @@ const TEMPLATE_BY_KIND: Record<string, { name: string; detail: string }> = {
 function CoverEditor({
   kind,
   content,
-  instructional,
+  directives,
+  art,
   onChange,
   bare,
 }: {
@@ -664,9 +749,11 @@ function CoverEditor({
   /** Dentro del panel de opciones: sin su propio título. */
   bare?: boolean
   content: LbContent
-  instructional: LbDirectives['instructional']
+  directives: LbDirectives
+  art: CoverArtActions
   onChange: (next: LbContent) => void
 }) {
+  const instructional = directives.instructional
   const cover = content.cover || {}
   const patch = (value: Partial<typeof cover>) => onChange({ ...content, cover: { ...cover, ...value } })
   const outcomes = cover.outcomes || []
@@ -716,24 +803,8 @@ function CoverEditor({
         </span>
         <textarea value={cover.summary || ''} onChange={(e) => patch({ summary: e.target.value })} rows={4} className={areaCls} />
       </label>
-      <label className="block text-lb-sm">
-        <span className="mb-1 block font-semibold text-slate-600">Imagen de portada</span>
-        <span className="flex items-stretch gap-2">
-          <input
-            value={cover.media?.url || ''}
-            onChange={(e) => patch({ media: e.target.value ? { url: e.target.value, alt: cover.media?.alt } : undefined })}
-            className={inputCls}
-            placeholder="https://… o súbela"
-          />
-          <ImageUploadButton onUploaded={(url) => patch({ media: { url, alt: cover.media?.alt } })} />
-        </span>
-      </label>
-      <ImageGenerateButton
-        label="Elegir dibujo o banco"
-        brief={`Imagen de portada de «${cover.title || ''}». ${cover.subtitle || ''} ${(cover.summary || '').slice(0, 300)}`.trim()}
-        onCreated={(url, alt) => patch({ media: { url, alt: alt || `Imagen de portada de ${cover.title || 'el recurso'}` } })}
-      />
-      {cover.media?.url && (
+      <CoverArt cover={cover} graphic={directives.graphic} actions={art} />
+      {coverMedia(cover) && (
         <label className="block text-lb-sm">
           <span className="mb-1 block font-semibold text-slate-600">
             Texto alternativo {instructional.rules.requireImageAlt && <em className="not-italic text-rose-500">· obligatorio</em>}

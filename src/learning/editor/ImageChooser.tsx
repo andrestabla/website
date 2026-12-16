@@ -13,7 +13,7 @@ import { learningApi, type StockItem } from '../lib/api'
 import type { ImageChoice } from './ImageUpload'
 import { fieldCls } from './ui'
 
-export type ImageRequest = { key: string; brief: string; where?: string }
+export type ImageRequest = { key: string; brief: string; where?: string; /** De dónde se propone, cuando ya se sabe. */ source?: 'stock' }
 
 type Row = { source: 'draw' | 'stock'; query: string; items: StockItem[] | null; picked: StockItem | null; busy: boolean; error: string }
 
@@ -28,7 +28,7 @@ export function ImageChooser({ resourceId, items, onClose, onDecide }: {
   onDecide: (choices: Record<string, ImageChoice>) => void
 }) {
   const [rows, setRows] = useState<Record<string, Row>>(() => Object.fromEntries(items.map((item) => [item.key, {
-    source: 'draw', query: '', items: null, picked: null, busy: false, error: '',
+    source: item.source || 'draw', query: '', items: null, picked: null, busy: false, error: '',
   }])))
   const box = useRef<HTMLDivElement>(null)
   const alive = useRef(true)
@@ -40,6 +40,7 @@ export function ImageChooser({ resourceId, items, onClose, onDecide }: {
     alive.current = true
     const before = document.activeElement as HTMLElement | null
     box.current?.focus()
+    for (const item of items) if (item.source === 'stock') search(item, '')
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); onClose() } }
     document.addEventListener('keydown', onKey, true)
     return () => { alive.current = false; document.removeEventListener('keydown', onKey, true); before?.focus?.() }

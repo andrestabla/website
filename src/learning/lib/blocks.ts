@@ -329,6 +329,8 @@ export type LbCover = {
   subtitle?: string
   summary?: string
   media?: LbMedia
+  /** Lo que se decidió para el fondo: las formas de la marca o la imagen. Sin decidir, la imagen si la hay. */
+  art?: 'shapes' | 'image'
   /** Resultados de aprendizaje declarados de la unidad. */
   outcomes?: string[]
   /** Lecturas: el texto de la contraportada. Sin él, la contraportada lleva el título y los resultados. */
@@ -495,6 +497,7 @@ export function sanitizeContent(value: unknown, directives?: LbDirectives): LbCo
   const summary = str(rawCover.summary, 2000); if (summary) cover.summary = summary
   const closing = str(rawCover.closing, 2000); if (closing) cover.closing = closing
   const media = sanitizeMedia(rawCover.media); if (media) cover.media = media
+  if (rawCover.art === 'shapes' || rawCover.art === 'image') cover.art = rawCover.art
   if (Array.isArray(rawCover.outcomes)) {
     const outcomes = (rawCover.outcomes as unknown[]).slice(0, 12).map((o) => str(o, 400)).filter(Boolean)
     if (outcomes.length) cover.outcomes = outcomes

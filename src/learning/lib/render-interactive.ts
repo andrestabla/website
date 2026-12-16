@@ -11,15 +11,14 @@
  */
 import { fontLinks } from './fonts.js'
 import type { LbInteractiveContent } from './interactive.js'
+import { marks } from './common.js'
 import { colorVars } from './contrast.js'
 import type { LbDirectives } from './directives.js'
 import { escapeHtml, type LbRenderMeta, type LbRenderMode } from './render-ova.js'
 import { ed, item, items, unit } from './render-kit.js'
 
 function inline(value: unknown): string {
-  return escapeHtml(value)
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>')
+  return marks(escapeHtml(value))
 }
 
 function prose(value: unknown): string {

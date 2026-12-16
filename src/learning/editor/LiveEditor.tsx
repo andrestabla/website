@@ -15,6 +15,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import type { LbContent, LbIssue } from '../lib/blocks'
 import type { LbDirectives } from '../lib/directives'
+import type { ImageMessage } from './LiveImages'
 import { renderLecturaHtml } from '../lib/render-lectura'
 import { renderOvaHtml, type LbRenderMeta } from '../lib/render-ova'
 
@@ -28,6 +29,9 @@ export type LiveMessage =
   | { type: 'text'; anchor: string; field: string; value: string }
   /** Un texto marcado por su ruta dentro del contenido (los tipos que no son de bloques). */
   | { type: 'field'; path: string; value: string }
+  /** Una parte que se llevó arrastrando junto a otra. */
+  | { type: 'place'; anchor: string; target: string; before: boolean }
+  | ImageMessage
   /** Algo de dentro de una unidad (un punto activo, una actividad), por su ruta: se añade a su lista, se quita o se mueve. */
   | { type: 'item'; op: 'add' | 'remove' | 'move'; path: string; x?: number; y?: number; /** En un recurso de bloques: el componente al que pertenece, y el texto que se estaba escribiendo al pedirlo. */ anchor?: string; value?: string }
 
@@ -99,6 +103,16 @@ tr.lbe-item{outline-offset:-2px}
 .lbe-ins.is-on{display:block}
 .lbe-ins button{position:absolute;left:50%;top:-14px;transform:translateX(-50%);width:26px;height:26px;border-radius:999px;border:0;background:var(--lb-accent);color:#fff;font:700 18px/26px system-ui,sans-serif;padding:0;cursor:pointer;pointer-events:auto;box-shadow:0 4px 12px -4px rgba(15,23,42,.5)}
 .lbe-ins button:hover{transform:translateX(-50%) scale(1.15)}
+.lbe-drop{position:fixed;z-index:2147483002;display:none;pointer-events:none;box-sizing:border-box;border:3px solid var(--lb-accent);border-radius:12px;background:color-mix(in srgb,var(--lb-accent) 16%,transparent)}
+.lbe-drop.is-on{display:block}
+.lbe-drop.is-line{height:0;border-width:2px 0 2px;border-radius:2px;background:none}
+.lbe-drop span{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#0f172a;color:#fff;font:700 13px/1.2 system-ui,sans-serif;padding:8px 12px;border-radius:8px;white-space:nowrap}
+.lbe-bar button.lbe-grip{cursor:grab;touch-action:none;font-size:15px;padding:7px 8px}
+.lbe-carry,.lbe-carry *{cursor:grabbing !important;user-select:none !important}
+.lbe-lift{opacity:.4}
+.lbe-fmt input{width:230px;border:0;border-radius:6px;padding:0 9px;height:28px;font:500 13px/1 system-ui,sans-serif;color:#0f172a;background:#fff}
+.lbe-fmt input.is-wrong{box-shadow:0 0 0 2px #fb7185}
+.lbe-fmt button.lbe-wide{width:auto;padding:0 10px;font:700 12px/1 system-ui,sans-serif}
 .lbe-add{padding:18px 0 6px;text-align:center}
 .lbe-add button{border:2px dashed color-mix(in srgb,var(--lb-accent) 45%,#cbd5e1);background:#fff;color:var(--lb-accent-dark);border-radius:12px;padding:12px 22px;font:700 14px/1 system-ui,sans-serif;cursor:pointer;width:100%;max-width:820px}
 .lbe-add button:hover{background:var(--lb-tint)}
@@ -137,14 +151,145 @@ const LIVE_BRIDGE = String.raw`
     b.addEventListener('click', function(event){ event.stopPropagation(); run(); });
     bar.appendChild(b);
   }
+  // Elegir una imagen del equipo, desde la barra.
+  var chooser = document.createElement('input');
+  chooser.type = 'file'; chooser.accept = 'image/*'; chooser.style.display = 'none';
+  chooser.addEventListener('change', function(){
+    if (chooser.files[0] && selAnchor) post({ type: 'image', op: 'upload', anchor: selAnchor, file: chooser.files[0], at: 'replace' });
+  });
+  document.body.appendChild(chooser);
+
+  // ── Dónde cae lo que se arrastra: una parte, o un archivo del equipo ──
+  var mark = document.createElement('div');
+  mark.className = 'lbe-drop';
+  mark.innerHTML = '<span></span>';
+  document.body.appendChild(mark);
+  function unmark(){ mark.className = 'lbe-drop'; }
+  function parts(){
+    var seen = {};
+    return Array.prototype.filter.call(document.querySelectorAll(UNITS ? '[data-lb-unit]' : '[data-lb-anchor^="block:"]'), function(el){
+      var a = el.getAttribute(MARK);
+      if (a === 'cover' || seen[a] || !el.getBoundingClientRect().width) return false;
+      seen[a] = 1; return true;
+    });
+  }
+  /** La unión más cercana a la altura del cursor. */
+  function seam(y){
+    var found = null, best = Infinity;
+    parts().forEach(function(el){
+      var r = el.getBoundingClientRect(), a = el.getAttribute(MARK);
+      [[r.top, true], [r.bottom, false]].forEach(function(row){
+        var d = Math.abs(y - row[0]);
+        if (d < best) { best = d; found = { anchor: a, before: row[1], y: row[0] + (row[1] ? -5 : 5), r: r }; }
+      });
+    });
+    return found;
+  }
+  function line(at){
+    mark.className = 'lbe-drop is-on is-line'; mark.firstChild.style.display = 'none';
+    mark.style.left = at.r.left + 'px'; mark.style.width = at.r.width + 'px'; mark.style.top = (at.y - 2) + 'px'; mark.style.height = '';
+  }
+  // Cerca del borde, el recurso avanza solo: se puede llevar algo más allá de lo que se ve.
+  var pull = 0, puller = 0;
+  function edge(y){
+    pull = y < 70 ? -14 : y > window.innerHeight - 70 ? 14 : 0;
+    if (pull && !puller) puller = setInterval(function(){ if (pull) window.scrollBy(0, pull); }, 16);
+    if (!pull) still();
+  }
+  function still(){ clearInterval(puller); puller = 0; pull = 0; }
+
+  var carry = null;
+  function grip(){
+    // En una presentación por pantallas, o con una sola parte a la vista, no hay a dónde llevarla.
+    if (SLIDES || parts().length < 2) return;
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'lbe-grip'; b.textContent = '⠿'; b.title = 'Arrastra para llevarlo a otro lugar'; b.setAttribute('aria-label', b.title);
+    b.addEventListener('pointerdown', function(event){
+      if (event.button) return;
+      event.preventDefault();
+      carry = { anchor: selAnchor, el: sel, at: null, y: event.clientY, moved: false };
+      b.setPointerCapture(event.pointerId);
+    });
+    b.addEventListener('pointermove', function(event){
+      if (!carry) return;
+      if (!carry.moved && Math.abs(event.clientY - carry.y) < 5) return;
+      if (!carry.moved) { carry.moved = true; document.documentElement.classList.add('lbe-carry'); carry.el.classList.add('lbe-lift'); }
+      edge(event.clientY);
+      carry.at = seam(event.clientY);
+      if (carry.at) line(carry.at);
+    });
+    b.addEventListener('pointerup', function(){ settle(true); });
+    b.addEventListener('pointercancel', function(){ settle(false); });
+    bar.appendChild(b);
+  }
+  function settle(ok){
+    if (!carry) return;
+    var was = carry; carry = null; still(); unmark();
+    document.documentElement.classList.remove('lbe-carry'); was.el.classList.remove('lbe-lift');
+    if (ok && was.moved && was.at && was.at.anchor !== was.anchor) post({ type: 'place', anchor: was.anchor, target: was.at.anchor, before: was.at.before });
+  }
+  document.addEventListener('keydown', function(event){ if (event.key === 'Escape' && carry) { event.stopImmediatePropagation(); settle(false); } }, true);
+
+  // Un archivo soltado encima de una imagen la cambia; entre dos componentes, nace ahí.
+  function carriesFile(event){ return event.dataTransfer && Array.prototype.indexOf.call(event.dataTransfer.types || [], 'Files') >= 0; }
+  function landing(event){
+    var el = event.target.closest && event.target.closest('[' + MARK + ']'), a = el ? el.getAttribute(MARK) : '';
+    if (a && S.images && a in S.images) return { anchor: a, at: 'replace', r: el.getBoundingClientRect() };
+    var near = S.insert && !SLIDES ? seam(event.clientY) : null;
+    return near ? { anchor: near.anchor, at: near.before ? 'before' : 'after', r: near.r, y: near.y } : null;
+  }
+  document.addEventListener('dragover', function(event){
+    if (!carriesFile(event)) return;
+    event.preventDefault();
+    var to = landing(event);
+    event.dataTransfer.dropEffect = to ? 'copy' : 'none';
+    edge(event.clientY);
+    if (!to) { unmark(); return; }
+    if (to.at !== 'replace') { line(to); return; }
+    mark.className = 'lbe-drop is-on'; mark.firstChild.style.display = ''; mark.firstChild.textContent = S.images[to.anchor] ? 'Suelta para cambiar la imagen' : 'Suelta para poner la imagen';
+    mark.style.left = to.r.left + 'px'; mark.style.top = to.r.top + 'px'; mark.style.width = to.r.width + 'px'; mark.style.height = to.r.height + 'px';
+  });
+  document.addEventListener('dragleave', function(event){ if (!event.relatedTarget) { still(); unmark(); } });
+  document.addEventListener('drop', function(event){
+    if (!carriesFile(event)) return;
+    // Sin esto, el navegador abriría el archivo en lugar del recurso.
+    event.preventDefault(); still(); unmark();
+    var to = landing(event), file = event.dataTransfer.files[0];
+    if (to && file) post({ type: 'image', op: 'upload', anchor: to.anchor, file: file, at: to.at });
+  });
+  document.addEventListener('paste', function(event){
+    var data = event.clipboardData;
+    // Word y Excel acompañan el texto con una foto de sí mismo: si hay texto, manda el texto.
+    if (!data || data.getData('text/plain')) return;
+    var file = Array.prototype.filter.call(data.files || [], function(f){ return f.type.indexOf('image/') === 0; })[0];
+    if (!file) return;
+    var host = event.target.closest && event.target.closest('[' + MARK + ']');
+    var a = host ? host.getAttribute(MARK) : selAnchor;
+    if (!a) return;
+    var at = S.images && a in S.images ? 'replace' : S.insert && kindOf(a) === 'block' ? 'after' : '';
+    if (!at) return;
+    event.preventDefault();
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    post({ type: 'image', op: 'upload', anchor: a, file: file, at: at });
+  });
+
   function rule(){ bar.appendChild(document.createElement('i')); }
   function paint(){
     bar.innerHTML = '';
     if (!sel) { bar.classList.remove('is-on'); return; }
     var anchor = selAnchor, kind = kindOf(anchor);
     button(kind === 'unit' ? 'Abrir sus opciones' : kind === 'cover' ? 'Editar la portada' : kind === 'lesson' ? 'Editar el encabezado' : 'Editar', 'Abrir sus opciones', 'lbe-main', function(){ post({ type: 'edit', anchor: anchor }); });
+    if (S.images && kind === 'cover') {
+      button('Imagen del banco', 'Elegir la imagen de la portada en el banco de Magnific', '', function(){ post({ type: 'image', op: 'choose', anchor: anchor }); });
+      button('Subir imagen', 'Elegir una imagen de tu equipo. También puedes soltarla encima o pegarla.', '', function(){ chooser.value = ''; chooser.click(); });
+      if (S.images.cover) button('Formas de la marca', 'Cambiar la imagen por las formas con los colores de la marca', '', function(){ post({ type: 'image', op: 'shapes', anchor: anchor }); });
+    } else if (S.images && anchor in S.images) {
+      button(S.images[anchor] ? 'Cambiar imagen' : 'Subir imagen', 'Elegir una imagen de tu equipo. También puedes soltarla encima o pegarla.', '', function(){ chooser.value = ''; chooser.click(); });
+      button('Dibujo o banco', 'Dibujarla o elegirla en el banco de Magnific', '', function(){ post({ type: 'image', op: 'choose', anchor: anchor }); });
+    }
     if (kind === 'block') {
       rule();
+      grip();
       button('↑', 'Subir (Alt+↑)', '', function(){ post({ type: 'move', anchor: anchor, delta: -1 }); });
       button('↓', 'Bajar (Alt+↓)', '', function(){ post({ type: 'move', anchor: anchor, delta: 1 }); });
       button('Duplicar', 'Duplicar este componente (Ctrl/Cmd+D)', '', function(){ post({ type: 'duplicate', anchor: anchor }); });
@@ -166,6 +311,7 @@ const LIVE_BRIDGE = String.raw`
       // Cada tipo llama a sus partes por su nombre.
       var noun = { scene: 'escena', cue: 'intervención', shot: 'plano', module: 'módulo' }[anchor.split(':')[0]] || 'parte';
       rule();
+      grip();
       button('↑', 'Subir (Alt+↑)', '', function(){ post({ type: 'move', anchor: anchor, delta: -1 }); });
       button('↓', 'Bajar (Alt+↓)', '', function(){ post({ type: 'move', anchor: anchor, delta: 1 }); });
       button('Duplicar', 'Duplicar: ' + noun + ' (Ctrl/Cmd+D)', '', function(){ post({ type: 'duplicate', anchor: anchor }); });
@@ -279,7 +425,7 @@ const LIVE_BRIDGE = String.raw`
     });
     document.addEventListener('mousemove', function(event){
       if (event.target.closest && event.target.closest('.lbe-ins, .lbe-bar, .lbe-fmt')) return;
-      if (drag || document.activeElement && document.activeElement.hasAttribute('data-lbe-field')) { ins.classList.remove('is-on'); return; }
+      if (drag || carry || document.activeElement && document.activeElement.hasAttribute('data-lbe-field')) { ins.classList.remove('is-on'); return; }
       var section = event.target.closest && event.target.closest('.lb-lesson, .lc-sec');
       var found = null, best = 15;
       if (section) Array.prototype.forEach.call(section.querySelectorAll('[data-lb-anchor^="block:"]'), function(block){
@@ -334,6 +480,7 @@ const LIVE_BRIDGE = String.raw`
       if (tag === 'BR') out += '\n';
       else if (tag === 'STRONG' || tag === 'B') out += wrap(inner, '**');
       else if (tag === 'EM' || tag === 'I') out += wrap(inner, '*');
+      else if (tag === 'A' && /^(https?:|mailto:)/i.test(child.getAttribute('href') || '') && inner.trim()) out += '[' + inner.replace(/[\[\]\n]/g, ' ').trim() + '](' + child.getAttribute('href').replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/\s/g, '%20').replace(/\*/g, '%2A') + ')';
       else if (tag === 'P' || tag === 'DIV') out += (out && !/\n\n$/.test(out) ? '\n\n' : '') + inner + '\n\n';
       else out += inner;
     });
@@ -347,6 +494,8 @@ const LIVE_BRIDGE = String.raw`
     // Los párrafos y las frases admiten negrita y cursiva; los títulos no, porque también se leen en índices y rótulos.
     var rich = multi || !(/^(H[1-6]|B|STRONG)$/.test(el.tagName) || el.closest('h1,h2,h3,h4,h5,h6'));
     if (rich) el.setAttribute('data-lbe-rich', '1');
+    // Los enlaces, donde se lee y no donde se locuta, ni dentro de algo que ya se pulsa.
+    if (rich && !el.closest('summary, button, a') && (!UNITS || /\/(body|intro|description|summary|outcome)$/.test(field))) el.setAttribute('data-lbe-links', '1');
     // Vacío, enseña en gris qué va ahí; lo que no se escribe no se publica.
     var HINTS = { closing: 'Escribe aquí el cierre de la contraportada', subtitle: 'Subtítulo', summary: 'Presentación', intro: 'Texto de entrada de la escena', body: 'Qué se descubre en este punto', text: 'Escribe aquí', visual: 'Lo que se ve', narration: 'Lo que se dice', onScreen: 'Texto en pantalla', description: 'Descripción', evidence: 'Evidencia', outcome: 'Qué se logra al terminar', caption: 'Pie o autor', assessment: 'Cómo se evalúa el curso', date: 'Fecha', title: 'Título', label: 'Título' };
     el.setAttribute('data-lbe-ph', HINTS[field.split('/').pop()] || 'Escribe aquí');
@@ -370,10 +519,12 @@ const LIVE_BRIDGE = String.raw`
     }
     el.addEventListener('input', function(){ blank(); clearTimeout(timer); timer = setTimeout(send, 250); });
     el.addEventListener('focus', function(){ post({ type: 'typing', on: true }); });
-    el.addEventListener('blur', function(){ clearTimeout(timer); send(); post({ type: 'typing', on: false }); });
+    el.addEventListener('lbe-save', function(){ clearTimeout(timer); send(); });
+    el.addEventListener('blur', function(){ if (linking) return; clearTimeout(timer); send(); post({ type: 'typing', on: false }); });
     el.addEventListener('keydown', function(event){
       event.stopPropagation();
       if (!rich && (event.metaKey || event.ctrlKey) && /^[biu]$/i.test(event.key || '')) { event.preventDefault(); return; }
+      if ((event.metaKey || event.ctrlKey) && /^k$/i.test(event.key || '')) { event.preventDefault(); askLink(); return; }
       if (event.key === 'Escape') { el.blur(); return; }
       if (listed && event.key === 'Enter') {
         event.preventDefault(); clearTimeout(timer); handed = true;
@@ -408,7 +559,64 @@ const LIVE_BRIDGE = String.raw`
     b.addEventListener('mousedown', function(event){ event.preventDefault(); event.stopPropagation(); document.execCommand(row[0], false, null); format(); });
     fmt.appendChild(b);
   });
+  // ── El enlace: se elige el texto, se pega la dirección y ya ──
+  var linking = null;
+  var linkBtn = document.createElement('button');
+  linkBtn.type = 'button'; linkBtn.className = 'lbe-wide'; linkBtn.textContent = 'Enlace'; linkBtn.title = 'Enlazar (Ctrl/Cmd+K)';
+  linkBtn.addEventListener('mousedown', function(event){ event.preventDefault(); event.stopPropagation(); askLink(); });
+  fmt.appendChild(linkBtn);
+  var linkBox = document.createElement('span');
+  linkBox.style.cssText = 'display:none;gap:2px';
+  linkBox.innerHTML = '<input type="text" inputmode="url" placeholder="Pega la dirección" aria-label="Dirección del enlace"><button type="button" class="lbe-wide">Poner</button><button type="button" class="lbe-wide">Quitar</button>';
+  fmt.appendChild(linkBox);
+  var linkInput = linkBox.children[0], linkOk = linkBox.children[1], linkOff = linkBox.children[2];
+  function linkAt(node){ var el = node && (node.nodeType === 1 ? node : node.parentElement); return el && el.closest('[data-lbe-field] a[href]'); }
+  function askLink(){
+    var s = window.getSelection();
+    if (!s || !s.rangeCount) return;
+    var at = s.anchorNode && (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement), field = at && at.closest('[data-lbe-links]');
+    if (!field) return;
+    var a = linkAt(s.anchorNode) || linkAt(s.focusNode), range = s.getRangeAt(0).cloneRange();
+    if (a) range.selectNodeContents(a);
+    if (range.collapsed) return;
+    linking = { field: field, range: range, a: a };
+    Array.prototype.forEach.call(fmt.children, function(el){ el.style.display = el === linkBox ? 'flex' : 'none'; });
+    linkInput.value = a ? a.getAttribute('href') : ''; linkInput.className = '';
+    linkOff.style.display = a ? '' : 'none';
+    fmt.classList.add('is-on'); linkInput.focus(); linkInput.select();
+  }
+  function endLink(run){
+    var was = linking; if (!was) return;
+    was.field.focus();
+    var s = window.getSelection(); s.removeAllRanges(); s.addRange(was.range);
+    if (run) run(was);
+    linking = null;
+    Array.prototype.forEach.call(fmt.children, function(el){ el.style.display = el === linkBox ? 'none' : ''; });
+    if (run) { s.collapseToEnd(); was.field.dispatchEvent(new Event('lbe-save')); }
+    format();
+  }
+  function putLink(){
+    var url = linkInput.value.trim();
+    if (/^[^\s@:\/]+@[^\s@\/]+\.[a-z]{2,}$/i.test(url)) url = 'mailto:' + url;
+    else if (url && !/^[a-z][a-z0-9+.-]*:/i.test(url) && /^[^\s\/]+\.[a-z]{2,}/i.test(url)) url = 'https://' + url;
+    if (!/^(https?:\/\/[^\s\/]+\.[^\s]+|mailto:\S+@\S+)$/i.test(url)) { linkInput.className = 'is-wrong'; linkInput.focus(); return; }
+    endLink(function(){ document.execCommand('createLink', false, url); });
+  }
+  linkInput.addEventListener('keydown', function(event){
+    event.stopPropagation();
+    if (event.key === 'Enter') { event.preventDefault(); putLink(); }
+    if (event.key === 'Escape') { event.preventDefault(); endLink(); }
+  });
+  linkOk.addEventListener('mousedown', function(event){ event.preventDefault(); putLink(); });
+  linkOff.addEventListener('mousedown', function(event){ event.preventDefault(); endLink(function(){ document.execCommand('unlink', false, null); }); });
+  // Tocar fuera deja el texto como estaba.
+  document.addEventListener('mousedown', function(event){
+    if (!linking || fmt.contains(event.target)) return;
+    var was = linking; endLink();
+    if (!was.field.contains(event.target)) was.field.blur();
+  }, true);
   function format(){
+    if (linking) return;
     var s = window.getSelection();
     var node = s && s.rangeCount && !s.isCollapsed ? s.anchorNode : null;
     var at = node && (node.nodeType === 1 ? node : node.parentElement);
@@ -417,7 +625,9 @@ const LIVE_BRIDGE = String.raw`
     var rect = s.getRangeAt(0).getBoundingClientRect();
     if (!rect.width && !rect.height) { fmt.classList.remove('is-on'); return; }
     fmt.classList.add('is-on');
-    Array.prototype.forEach.call(fmt.children, function(b){ b.classList.toggle('is-on', document.queryCommandState(b.getAttribute('data-cmd'))); });
+    Array.prototype.forEach.call(fmt.querySelectorAll('[data-cmd]'), function(b){ b.classList.toggle('is-on', document.queryCommandState(b.getAttribute('data-cmd'))); });
+    linkBtn.style.display = field.hasAttribute('data-lbe-links') ? '' : 'none';
+    linkBtn.classList.toggle('is-on', !!linkAt(s.anchorNode));
     var top = rect.top - fmt.offsetHeight - 8;
     if (top < 8) top = rect.bottom + 8;
     fmt.style.top = top + 'px';
@@ -555,6 +765,7 @@ const LIVE_BRIDGE = String.raw`
 `
 
 const NO_ISSUES: LbIssue[] = []
+const NO_IMAGES: Record<string, boolean> = {}
 
 function renderLive(kind: string, meta: LbRenderMeta, content: LbContent, directives: LbDirectives): string {
   const options = { meta, content: withPlaceholders(content), directives, mode: 'preview' as const }
@@ -568,12 +779,14 @@ export const LiveEditor = forwardRef<LiveHandle, {
   content: LbContent
   directives: LbDirectives
   issues: LbIssue[]
+  images?: Record<string, boolean>
+  insertImages?: boolean
   onMessage: (message: LiveMessage) => void
-}>(function LiveEditor({ kind, meta, content, directives, issues, onMessage }, handle) {
+}>(function LiveEditor({ kind, meta, content, directives, issues, images, insertImages, onMessage }, handle) {
   const html = useMemo(() => {
     try { return renderLive(kind, meta, content, directives) } catch { return '' }
   }, [kind, meta, content, directives])
-  return <LiveFrame ref={handle} html={html} issues={issues} onMessage={onMessage} />
+  return <LiveFrame ref={handle} html={html} issues={issues} images={images} insertImages={insertImages} onMessage={onMessage} />
 })
 
 /**
@@ -583,8 +796,12 @@ export const LiveEditor = forwardRef<LiveHandle, {
 export const LiveFrame = forwardRef<LiveHandle, {
   html: string
   issues?: LbIssue[]
+  /** Las partes que llevan imagen y si ya la tienen: sobre ellas se suelta, se pega o se cambia. */
+  images?: Record<string, boolean>
+  /** Si una imagen puede nacer entre dos partes. */
+  insertImages?: boolean
   onMessage: (message: LiveMessage) => void
-}>(function LiveFrame({ html, issues = NO_ISSUES, onMessage }, handle) {
+}>(function LiveFrame({ html, issues = NO_ISSUES, images = NO_IMAGES, insertImages = false, onMessage }, handle) {
   const frames = [useRef<HTMLIFrameElement>(null), useRef<HTMLIFrameElement>(null)]
   const [docs, setDocs] = useState<[string, string]>(['', ''])
   const [active, setActive] = useState(0)
@@ -604,12 +821,13 @@ export const LiveFrame = forwardRef<LiveHandle, {
   }, [issues])
 
   // Lo que identifica una pintura: el recurso y lo que se le señala encima.
-  const signature = useMemo(() => html + JSON.stringify(issueMap), [html, issueMap])
+  const extras = useMemo(() => JSON.stringify({ issues: issueMap, images, insert: insertImages }), [issueMap, images, insertImages])
+  const signature = html + extras
 
   useEffect(() => {
     if (!html || typing || signature === shown.current) return
     const timer = window.setTimeout(() => {
-      const state = JSON.stringify({ ...where.current, issues: issueMap }).replace(/</g, '\\u003c')
+      const state = JSON.stringify({ ...where.current, ...JSON.parse(extras) }).replace(/</g, '\\u003c')
       const layer = `<style>${LIVE_CSS}</style><script>window.__lbe=${state}</script><script>${LIVE_BRIDGE}</script>`
       const doc = html.includes('</body>') ? html.replace('</body>', `${layer}</body>`) : html + layer
       const target = shown.current ? 1 - activeRef.current : activeRef.current
@@ -618,7 +836,7 @@ export const LiveFrame = forwardRef<LiveHandle, {
       setDocs((prev) => (target === 0 ? [doc, prev[1]] : [prev[0], doc]))
     }, shown.current ? 220 : 0)
     return () => window.clearTimeout(timer)
-  }, [html, signature, typing, issueMap])
+  }, [html, signature, typing, extras])
 
   useEffect(() => {
     const listen = (event: MessageEvent) => {

@@ -10,6 +10,7 @@
  * el shim de SCORM y el markdown mínimo del editor— se escribe aquí una vez.
  */
 import { fontLinks } from './fonts.js'
+import { marks } from './common.js'
 import { colorVars } from './contrast.js'
 import type { LbDirectives } from './directives.js'
 import { escapeHtml, type LbRenderMeta, type LbRenderMode } from './render-ova.js'
@@ -19,9 +20,7 @@ export type { LbRenderMeta, LbRenderMode }
 
 /** Markdown mínimo del editor: **negrita** y *cursiva*, sobre texto ya escapado. */
 export function inline(value: unknown): string {
-  return escapeHtml(value)
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>')
+  return marks(escapeHtml(value))
 }
 
 /** Párrafos separados por línea en blanco; los saltos sueltos son <br>. */

@@ -125,6 +125,9 @@ export function coverAnchors(cover: LbCover): LbAnchorTarget[] {
   ]
 }
 
+/** La imagen que se ve en la portada: ninguna si se eligieron las formas de la marca, aunque haya una guardada. */
+export const coverMedia = (cover: LbCover | undefined): LbMedia | undefined => (cover?.art === 'shapes' || !cover?.media?.url ? undefined : cover.media)
+
 /** Segundos a mm:ss, para duraciones de audio y video. */
 export function clock(seconds: number): string {
   const total = Math.max(0, Math.round(seconds))
@@ -134,6 +137,18 @@ export function clock(seconds: number): string {
 }
 
 /** «Lección» → «Lecciones», «Tema» → «Temas». */
+/**
+ * Markdown mínimo del editor sobre texto ya escapado: **negrita**, *cursiva* y
+ * [enlace](https://…). Un enlace abre aparte, para no sacar a nadie del curso.
+ */
+export function marks(escaped: string): string {
+  return escaped
+    .replace(/\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (_all, text: string, url: string) =>
+      `<a class="lb-link" href="${url.replace(/\*/g, '%2A')}" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:underline;text-underline-offset:.18em">${text}</a>`)
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>')
+}
+
 export function plural(label: string, count: number): string {
   if (count === 1) return label
   return /[aeiouáéíóú]$/i.test(label) ? `${label}s` : `${label.replace(/ó(n)$/i, 'o$1')}es`

@@ -12,6 +12,7 @@
  * índice la clase `lb-nav__item`, que es lo que usa la revisión para llegar a
  * un comentario.
  */
+import { coverMedia } from './common.js'
 import { fontLinks } from './fonts.js'
 import type { LbBlock, LbContent } from './blocks.js'
 import type { LbDirectives } from './directives.js'
@@ -388,17 +389,18 @@ export function renderLecturaHtml(options: {
   const opening = `${cover.summary ? `<div class="lb-prose lc-summary">${prose(cover.summary)}</div>` : ''}${outcomes.length
         ? `<div class="lc-outcomes"><h2>Lo que lograrás con esta lectura</h2><ul>${outcomes.map((outcome) => `<li><span class="lb-list__c">${ICON.check}</span><span>${inline(outcome)}</span></li>`).join('')}</ul></div>`
         : ''}`
-  const plain = !cover.media?.url
+  const art = coverMedia(cover)
+  const plain = !art
 
   // La portada es la pantalla 0: la revisión y el índice cuentan con ella.
   const coverPage = covers
-    ? `<header class="lb-screen lc-head lc-cover${plain ? ' is-plain' : ''}${isFigure(cover.media?.url) ? ' is-figure' : ''}" data-screen="0" id="lb-screen-0" data-lb-anchor="cover">
+    ? `<header class="lb-screen lc-head lc-cover${plain ? ' is-plain' : ''}${isFigure(art?.url) ? ' is-figure' : ''}" data-screen="0" id="lb-screen-0" data-lb-anchor="cover">
   <div class="lc-cover__text">
     ${brandMark}
     <div>${titles}</div>
     ${facts}
   </div>
-  <div class="lc-cover__art">${plain ? '<i class="lc-orb lc-orb--1"></i><i class="lc-orb lc-orb--2"></i><i class="lc-orb lc-orb--3"></i><i class="lc-orb lc-orb--4"></i>' : mediaTag(cover.media)}</div>
+  <div class="lc-cover__art">${plain ? '<i class="lc-orb lc-orb--1"></i><i class="lc-orb lc-orb--2"></i><i class="lc-orb lc-orb--3"></i><i class="lc-orb lc-orb--4"></i>' : mediaTag(art)}</div>
 </header>`
     : ''
   const head = covers
@@ -406,7 +408,7 @@ export function renderLecturaHtml(options: {
     : `<header class="lb-screen lc-head" data-screen="0" id="lb-screen-0" data-lb-anchor="cover">
       ${titles}
       ${facts}
-      ${plain ? '' : `<figure class="lc-figure">${mediaTag(cover.media)}</figure>`}
+      ${plain ? '' : `<figure class="lc-figure">${mediaTag(art)}</figure>`}
       ${opening}
     </header>`
   const contents = lessons.length
