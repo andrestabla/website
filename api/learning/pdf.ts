@@ -13,6 +13,7 @@ import { hasAccess } from '../_lib/lb-access.js'
 import { lecturaPdf } from '../_lib/lb-pdf.js'
 import { renderResourceHtml } from '../_lib/lb-render-any.js'
 import { safeFileName } from '../_lib/lb-scorm.js'
+import { servesOriginal } from '../../src/learning/lib/content.js'
 import { asPublic, loadResource, loadResourceByPublicId } from '../_lib/lb-store.js'
 
 type VercelRequest = any
@@ -48,6 +49,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const { resource, workspace, directives, content } = loaded
     if (resource.kind !== 'LECTURA') return res.status(400).json({ ok: false, error: 'Solo las lecturas se entregan en PDF.' })
+
+    // Con pieza original, lo que se entrega es ese archivo: sus bloques son solo un guion.
+    if (servesOriginal(resource.kind, content, loaded.final)) {
+      return res.status(400).json({ ok: false, error: 'Esta lectura se entrega con su pieza original; el PDF se arma solo para las lecturas hechas en el editor.' })
+    }
 
     const html = renderResourceHtml({
       kind: resource.kind,
