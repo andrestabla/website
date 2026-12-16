@@ -333,6 +333,8 @@ function resumeAi<T>(key: string, poll: (jobId: string) => Promise<any>, onStatu
   return pollAiJob<T>(key, jobId, poll, onStatus)
 }
 
+export type StockItem = { id: number; type: string; title: string; preview: string; ai?: boolean }
+
 async function post(path: string, body: Record<string, unknown>) {
   const res = await fetch(path, {
     method: 'POST',
@@ -586,6 +588,14 @@ export const learningApi = {
     generate: (resourceId: string, brief: string, onStatus?: AiWaitStatus): Promise<{ url: string; bytes: number }> =>
       waitForAi(post('/api/learning/media', { op: 'generate', resourceId, brief }),
         (jobId) => post('/api/learning/media', { op: 'job', resourceId, jobId }), onStatus),
+    /** Candidatas del banco de Magnific para una indicación, o para lo que se escriba. */
+    stockSearch: (resourceId: string, brief: string, query = ''): Promise<{ items: StockItem[]; query: string }> =>
+      waitForAi(post('/api/learning/media', { op: 'stock-search', resourceId, brief, query }),
+        (jobId) => post('/api/learning/media', { op: 'job', resourceId, jobId })),
+    /** El enlace de la elegida; pedirlo gasta una descarga del cupo diario. */
+    stockGet: (resourceId: string, item: StockItem): Promise<{ downloadUrl: string; alt: string }> =>
+      waitForAi(post('/api/learning/media', { op: 'stock-get', resourceId, stockId: item.id, stockType: item.type, title: item.title }),
+        (jobId) => post('/api/learning/media', { op: 'job', resourceId, jobId })),
   },
   /** Subida por trozos del paquete original de una pieza importada. */
   /**

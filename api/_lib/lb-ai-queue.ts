@@ -22,13 +22,15 @@ const QUEUE_TIMEOUT_MS = 3 * 60_000
 /** Cuánto puede tardar un trabajo en curso. */
 const RUN_TIMEOUT_MS = 12 * 60_000
 
-export type LbAiJobKind = 'planning.propose' | 'planning.suggest' | 'resource.image' | 'resource.draft' | 'resource.revise' | 'stage.write' | 'research'
+export type LbAiJobKind = 'planning.propose' | 'planning.suggest' | 'resource.image' | 'stock.search' | 'stock.download' | 'resource.draft' | 'resource.revise' | 'stage.write' | 'research'
 
 export type LbAiJobOptions = {
   /** Si la respuesta debe ser JSON. */
   json?: boolean
   /** Si puede buscar en la web (solo búsqueda; nunca abre ni escribe archivos). */
   web?: boolean
+  /** Consulta al banco de Magnific, con esa única herramienta. */
+  stock?: 'search' | 'download'
   /** Instrucciones de sistema del trabajo. */
   system?: string
   /** Lo que el endpoint necesita para terminar de procesar el resultado. */
@@ -85,6 +87,11 @@ export async function enqueueAiJob(job: {
     select: { id: true },
   })
   return row.id
+}
+
+/** Cuántos trabajos de un tipo se han pedido en las últimas 24 horas. */
+export function countRecentJobs(kind: LbAiJobKind): Promise<number> {
+  return lbAiJobs().count({ where: { kind, status: { not: 'ERROR' }, createdAt: { gt: new Date(Date.now() - 24 * 3600_000) } } })
 }
 
 /**

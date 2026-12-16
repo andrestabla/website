@@ -11,6 +11,7 @@
  */
 import { fontLinks } from './fonts.js'
 import type { LbInteractiveContent } from './interactive.js'
+import { colorVars } from './contrast.js'
 import type { LbDirectives } from './directives.js'
 import { escapeHtml, type LbRenderMeta, type LbRenderMode } from './render-ova.js'
 import { ed, item, items, unit } from './render-kit.js'
@@ -31,11 +32,7 @@ function css(directives: LbDirectives): string {
   const brand = directives.graphic
   return `
 :root{
-  --lb-accent:${brand.accent};
-  --lb-accent-dark:${brand.accentDark};
-  --lb-surface:${brand.surface};
-  --lb-text:${brand.text};
-  --lb-muted:${brand.muted};
+  ${colorVars(brand)};
   --lb-radius:${brand.corners}px;
   --lb-heading:${brand.headingFont};
   --lb-body:${brand.bodyFont};
@@ -55,10 +52,10 @@ button{font:inherit}
 .ip-title{font-family:var(--lb-heading);font-weight:800;font-size:15px;color:#fff}
 .ip-steps{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
 .ip-step{border:0;background:rgba(255,255,255,.12);color:#cbd5e1;border-radius:999px;padding:6px 13px;font-size:12.5px;cursor:pointer}
-.ip-step.is-active{background:var(--lb-accent);color:#fff;font-weight:700}
+.ip-step.is-active{background:var(--lb-accent-ink);color:#fff;font-weight:700}
 
 .ip-cover{background:var(--lb-surface);border-radius:var(--lb-radius);padding:44px 40px}
-.ip-cover .k{font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--lb-accent)}
+.ip-cover .k{font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--lb-accent-ink)}
 .ip-cover h1{font-size:38px;margin:10px 0 0}
 .ip-cover .s{color:var(--lb-muted);font-size:19px;margin:10px 0 0}
 .ip-cover .sum{margin-top:20px}
@@ -76,7 +73,7 @@ button{font:inherit}
   background:radial-gradient(circle at 30% 30%, rgba(255,255,255,.14), transparent 60%)}
 
 .ip-spot{position:absolute;transform:translate(-50%,-50%);border:0;cursor:pointer;padding:0;background:none;z-index:2}
-.ip-pin{width:34px;height:34px;border-radius:999px;background:var(--lb-accent);color:#fff;
+.ip-pin{width:34px;height:34px;border-radius:999px;background:var(--lb-accent-ink);color:#fff;
   display:grid;place-items:center;font-weight:800;font-size:14px;
   box-shadow:0 0 0 6px color-mix(in srgb, var(--lb-accent) 35%, transparent);
   animation:ip-pulse 2.4s ease-out infinite}
@@ -85,7 +82,7 @@ button{font:inherit}
 .ip-spot.is-open .ip-pin{background:#fff;color:var(--lb-accent-dark);animation:none}
 .ip-area{transform:none;border:2px dashed rgba(255,255,255,.85);border-radius:calc(var(--lb-radius)*.6);
   background:color-mix(in srgb, var(--lb-accent) 22%, transparent)}
-.ip-area .ip-tag{position:absolute;left:6px;top:6px;background:var(--lb-accent);color:#fff;
+.ip-area .ip-tag{position:absolute;left:6px;top:6px;background:var(--lb-accent-ink);color:#fff;
   border-radius:6px;padding:3px 8px;font-size:11.5px;font-weight:700}
 
 .ip-panel{position:absolute;inset:auto 0 0 0;background:var(--lb-surface);border-top:3px solid var(--lb-accent);
@@ -100,16 +97,16 @@ button{font:inherit}
 .ip-legend{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .ip-legend button{border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#e2e8f0;
   border-radius:999px;padding:7px 14px;font-size:13px;cursor:pointer;text-align:left}
-.ip-legend button:hover{border-color:var(--lb-accent);color:#fff}
-.ip-legend button.is-done{opacity:.6}
+.ip-legend button:hover{border-color:var(--lb-accent-ink);color:#fff}
+.ip-legend button.is-done{opacity:.8}
 
 .ip-nav{display:flex;align-items:center;gap:10px;margin-top:16px}
-.ip-btn{background:var(--lb-accent);color:#fff;border:0;border-radius:calc(var(--lb-radius)*.7);
+.ip-btn{background:var(--lb-accent-ink);color:#fff;border:0;border-radius:calc(var(--lb-radius)*.7);
   padding:11px 20px;font-weight:700;cursor:pointer}
 .ip-btn:hover{background:var(--lb-accent-dark)}
 .ip-btn--ghost{background:transparent;color:#cbd5e1;border:1px solid rgba(255,255,255,.22)}
 .ip-progress{margin-left:auto;font-size:12px;color:#94a3b8}
-.ip-foot{color:#64748b;font-size:12px;margin-top:18px}
+.ip-foot{color:#94a3b8;font-size:12px;margin-top:18px}
 
 @media (max-width:760px){
   .ip-cover{padding:28px 22px}

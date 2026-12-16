@@ -148,6 +148,13 @@ export function DeliveryView({
               })}
             </>
           )}
+          {resource.kind === 'LECTURA' && !final && !mirror && exportCard({
+            enabled: true,
+            href: `/api/learning/pdf?id=${encodeURIComponent(resource.id)}`,
+            icon: <FileText size={18} />,
+            title: 'PDF para imprimir',
+            hint: 'Con portada, índice, numeración y contraportada. Tarda unos segundos.',
+          })}
           {exportCard({
             enabled: true,
             href: learningApi.exportUrl(resource.id, 'json'),

@@ -10,6 +10,7 @@
  * el shim de SCORM y el markdown mínimo del editor— se escribe aquí una vez.
  */
 import { fontLinks } from './fonts.js'
+import { colorVars } from './contrast.js'
 import type { LbDirectives } from './directives.js'
 import { escapeHtml, type LbRenderMeta, type LbRenderMode } from './render-ova.js'
 
@@ -42,11 +43,7 @@ export function brandCss(directives: LbDirectives): string {
   const brand = directives.graphic
   return `
 :root{
-  --lb-accent:${brand.accent};
-  --lb-accent-dark:${brand.accentDark};
-  --lb-surface:${brand.surface};
-  --lb-text:${brand.text};
-  --lb-muted:${brand.muted};
+  ${colorVars(brand)};
   --lb-radius:${brand.corners}px;
   --lb-heading:${brand.headingFont};
   --lb-body:${brand.bodyFont};
@@ -58,7 +55,7 @@ body{background:#f1f5f9;color:var(--lb-text);font-family:var(--lb-body);font-siz
 h1,h2,h3,h4{font-family:var(--lb-heading);line-height:1.2;margin:0}
 img{max-width:100%;display:block}
 button{font:inherit}
-a{color:var(--lb-accent)}
+a{color:var(--lb-accent-ink)}
 
 .lb-wrap{max-width:980px;margin:0 auto;padding:18px}
 .lb-top{display:flex;align-items:center;gap:12px;padding:6px 2px 16px}
@@ -68,7 +65,7 @@ a{color:var(--lb-accent)}
 
 .lb-cover{background:var(--lb-surface);border-radius:var(--lb-radius);padding:44px 40px;
   box-shadow:0 1px 2px rgba(15,23,42,.06),0 12px 28px -18px rgba(15,23,42,.35)}
-.lb-cover .k{font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--lb-accent)}
+.lb-cover .k{font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--lb-accent-ink)}
 .lb-cover h1{font-size:38px;margin:10px 0 0}
 .lb-cover .s{color:var(--lb-muted);font-size:19px;margin:10px 0 0}
 .lb-cover .sum{margin-top:20px}
@@ -79,7 +76,7 @@ a{color:var(--lb-accent)}
 .lb-card{background:var(--lb-surface);border-radius:var(--lb-radius);padding:24px 26px;margin-top:16px;
   box-shadow:0 1px 2px rgba(15,23,42,.06)}
 .lb-h{font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--lb-muted);margin:0 0 12px}
-.lb-btn{background:var(--lb-accent);color:#fff;border:0;border-radius:calc(var(--lb-radius)*.7);
+.lb-btn{background:var(--lb-accent-ink);color:#fff;border:0;border-radius:calc(var(--lb-radius)*.7);
   padding:11px 20px;font-weight:700;cursor:pointer}
 .lb-btn:hover{background:var(--lb-accent-dark)}
 .lb-chip{display:inline-block;border:1px solid var(--lb-line);border-radius:999px;padding:3px 10px;

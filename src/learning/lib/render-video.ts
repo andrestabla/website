@@ -28,7 +28,7 @@ const CSS = `
 .vd-time{display:flex;flex-direction:column;gap:4px}
 .vd-at{border:0;background:none;padding:0;text-align:left;font-family:var(--lb-heading);font-weight:800;
   font-size:15px;color:var(--lb-accent-dark);cursor:pointer}
-.vd-at:hover{color:var(--lb-accent)}
+.vd-at:hover{color:var(--lb-accent-ink)}
 .vd-at[disabled]{cursor:default;color:var(--lb-accent-dark)}
 .vd-dur{font-size:11.5px;color:var(--lb-muted)}
 .vd-kind{font-size:10.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--lb-muted)}

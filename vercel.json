@@ -78,6 +78,10 @@
       "memory": 1024,
       "maxDuration": 30
     },
+    "api/learning/pdf.ts": {
+      "memory": 3008,
+      "maxDuration": 60
+    },
     "api/learning/planning.ts": {
       "maxDuration": 300
     },

@@ -34,7 +34,7 @@ const CSS = `
 .rt-mod{border-top:4px solid var(--lb-accent)}
 .rt-mod-top{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
 .rt-num{display:grid;place-items:center;width:30px;height:30px;border-radius:999px;
-  background:var(--lb-accent);color:#fff;font-weight:800;font-size:14px;flex:none}
+  background:var(--lb-accent-ink);color:#fff;font-weight:800;font-size:14px;flex:none}
 .rt-mod h3{font-size:21px}
 .rt-weeks{margin-left:auto}
 .rt-out{margin-top:10px;border-left:3px solid var(--lb-accent);padding-left:14px;font-size:14.5px}

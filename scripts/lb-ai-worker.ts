@@ -14,6 +14,12 @@
  * la configuración ni la memoria de esta Mac. Solo los trabajos de
  * investigación pueden buscar en la web, y nada más que buscar.
  *
+ * Los trabajos del banco de imágenes (options.stock) son la excepción: el
+ * banco de Magnific solo se alcanza por el conector de la cuenta de esta Mac.
+ * Corren con una única herramienta permitida —buscar, o pedir el enlace de una
+ * imagen— y el resultado se lee de la respuesta del banco, no de lo que diga
+ * Claude.
+ *
  * Mientras corre, late cada 15 s en LbAiWorker; si deja de latir, la web lo
  * dice en vez de encolar (api/_lib/lb-ai-route.ts).
  */
@@ -25,6 +31,9 @@ import path from 'node:path'
 import pg from 'pg'
 
 const MODEL = process.env.LB_WORKER_MODEL || 'claude-opus-5-5'
+/** Buscar en el banco es elegir unas palabras clave: no pide el modelo grande. */
+const STOCK_MODEL = process.env.LB_WORKER_STOCK_MODEL || 'claude-haiku-5-5'
+const STOCK_TOOL = { search: 'mcp__claude_ai_Magnific__stock_search', download: 'mcp__claude_ai_Magnific__stock_download' } as const
 const EFFORT = process.env.LB_WORKER_EFFORT || 'medium'
 const CONCURRENCY = Math.max(1, Number(process.env.LB_WORKER_CONCURRENCY || 2))
 const JOB_TIMEOUT_MS = 10 * 60_000
@@ -123,10 +132,73 @@ function runClaude(job: any): Promise<{ text: string; cost: number }> {
   })
 }
 
+/** Una consulta al banco de Magnific: una herramienta, una vez, y su respuesta tal cual. */
+function runStock(job: any): Promise<{ data: any; cost: number }> {
+  const op: 'search' | 'download' = job.options.stock === 'download' ? 'download' : 'search'
+  const tool = STOCK_TOOL[op]
+  const dir = path.join(WORK_ROOT, 'run', job.id)
+  mkdirSync(dir, { recursive: true })
+  const args = [
+    '-p', '--output-format', 'stream-json', '--verbose',
+    '--model', STOCK_MODEL, '--effort', 'low',
+    '--permission-mode', 'default',
+    '--no-session-persistence',
+    // Los conectores de la cuenta solo cargan con la configuración del usuario.
+    '--setting-sources', 'user',
+    '--tools', 'ToolSearch',
+    '--allowedTools', tool, 'ToolSearch',
+  ]
+  return new Promise((resolve, reject) => {
+    const child = spawn(CLAUDE_BIN, args, {
+      cwd: dir,
+      // Sin esperar a que conecte, la primera respuesta sale sin el banco a mano.
+      env: { ...process.env, TMPDIR: path.join(WORK_ROOT, 'tmp'), MCP_CONNECTION_NONBLOCKING: 'false' },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    })
+    let stdout = ''
+    const timer = setTimeout(() => { child.kill('SIGTERM'); reject(new Error('El banco de Magnific tardó demasiado. Vuelve a intentarlo.')) }, 2 * 60_000)
+    child.stdout.on('data', (chunk) => { stdout += chunk })
+    child.stderr.resume()
+    child.on('error', (error) => { clearTimeout(timer); reject(error) })
+    child.on('close', () => {
+      clearTimeout(timer)
+      const rows = stdout.split('\n').flatMap((line) => { try { return [JSON.parse(line)] } catch { return [] } })
+      const parts = rows.flatMap((row) => (Array.isArray(row?.message?.content) ? row.message.content : []))
+      const call = parts.find((part) => part?.type === 'tool_use' && part.name === tool)
+      const answer = call && parts.find((part) => part?.type === 'tool_result' && part.tool_use_id === call.id)
+      const end = rows.find((row) => row?.type === 'result')
+      const raw = Array.isArray(answer?.content) ? answer.content.map((part: any) => part?.text || '').join('') : String(answer?.content || '')
+      let found: any = null
+      try { found = JSON.parse(raw) } catch { /* no hubo respuesta del banco */ }
+      if (!found) return reject(new Error(raw && answer?.is_error ? `Magnific respondió: ${raw.slice(0, 240)}` : 'No se pudo llegar al banco de Magnific desde la Mac. Vuelve a intentarlo.'))
+      const cost = Number(end?.total_cost_usd || 0)
+      if (op === 'search') {
+        const items = (Array.isArray(found.items) ? found.items : []).slice(0, 24).map((item: any) => ({
+          id: Number(item.id), type: String(item.type || 'photo'), title: String(item.title || '').slice(0, 160),
+          preview: String(item.previewUrl || ''), ai: !!item.aiGenerated,
+        }))
+        return resolve({ data: { items, query: String(call.input?.query || '') }, cost })
+      }
+      if (Number(call.input?.id) !== Number(job.options?.context?.stockId)) return reject(new Error('El banco devolvió otra imagen. Vuelve a intentarlo.'))
+      resolve({ data: { url: String(found.downloadUrl || ''), alt: String(end?.result || '').replace(/^[«"\s]+|[»"\s]+$/g, '').slice(0, 280) }, cost })
+    })
+    child.stdin.end(job.prompt)
+  })
+}
+
 async function handleJob(job: any) {
   const started = Date.now()
   log(`▶ ${job.kind} ${job.id}`)
   try {
+    if (job.options?.stock) {
+      const { data, cost } = await runStock(job)
+      await db.query(
+        `UPDATE "LbAiJob" SET "status" = 'DONE', "result" = $2, "finishedAt" = now(), "error" = NULL WHERE "id" = $1`,
+        [job.id, JSON.stringify({ data, model: STOCK_MODEL, costUsd: cost, ms: Date.now() - started })]
+      )
+      log(`✓ ${job.id} en ${Math.round((Date.now() - started) / 1000)} s`)
+      return
+    }
     const { text, cost } = await runClaude(job)
     let data: any = null
     if (job.options?.json) {

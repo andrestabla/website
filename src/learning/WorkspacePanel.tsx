@@ -14,6 +14,7 @@ import { Check, Loader2, Plus, Save, Trash2, X, Upload, Search, Users, Palette, 
 import { LB_FONTS, LB_FONT_GROUP_LABEL, fontOf, fontStack, fontsHref, type LbFontGroup } from './lib/fonts'
 import { useDialogs } from '../cotizador/ui/dialogs'
 import { LB_BLOCK_SPECS, LB_BLOCK_TYPES, type LbBlockType } from './lib/blocks'
+import { adjustedColors } from './lib/contrast'
 import type { LbDirectives } from './lib/directives'
 import { LB_ROLE_ORDER, LB_ROLE_HINT, LB_ROLE_LABEL, LB_ROLE_STYLE, can, type LbRole } from './lib/roles'
 import { learningApi, type DataSourceRow, type MemberRow, type TeamCandidate, type WorkspaceRow } from './lib/api'
@@ -465,6 +466,11 @@ export function WorkspacePanel({
                   </Field>
                 ))}
               </div>
+              {adjustedColors(directives.graphic).length > 0 && (
+                <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-lb-sm text-slate-600">
+                  Para que todo se lea, donde hay texto se usa un tono con más contraste de: <b>{adjustedColors(directives.graphic).join(', ')}</b>. Tus colores no cambian.
+                </p>
+              )}
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <FontField label="Tipografía de títulos" sample={draft.name || 'Título del recurso'} heading

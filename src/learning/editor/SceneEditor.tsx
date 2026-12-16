@@ -9,7 +9,7 @@
  * Doble clic sobre el lienzo crea un punto donde se hizo clic; arrastrar lo
  * mueve; el panel de la derecha edita el que esté seleccionado.
  */
-import { ImageUploadButton } from './ImageUpload'
+import { ImageGenerateButton, ImageUploadButton } from './ImageUpload'
 import { useCallback, useRef, useState } from 'react'
 import {
   ChevronDown, ChevronUp, Copy, Image as ImageIcon, MapPin, Plus, Square, Trash2, AlertTriangle, MessageSquare,
@@ -360,6 +360,10 @@ export function SceneEditor({
                 <ImageUploadButton onUploaded={(url) => patchSpot(scene.id, spot.id, { media: { url, alt: spot.media?.alt } })} />
               </span>
             </label>
+            <ImageGenerateButton
+              brief={[spot.media?.alt, spot.label, spot.body].filter(Boolean).join('. ').slice(0, 900)}
+              onCreated={(url, alt) => patchSpot(scene.id, spot.id, { media: { url, alt: alt || spot.media?.alt || spot.label } })}
+            />
             {spot.media?.url && (
               <label className="block text-lb-sm">
                 <span className="mb-1 block font-semibold text-slate-600">Texto alternativo</span>

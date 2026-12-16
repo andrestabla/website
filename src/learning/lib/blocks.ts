@@ -331,6 +331,8 @@ export type LbCover = {
   media?: LbMedia
   /** Resultados de aprendizaje declarados de la unidad. */
   outcomes?: string[]
+  /** Lecturas: el texto de la contraportada. Sin él, la contraportada lleva el título y los resultados. */
+  closing?: string
 }
 
 /**
@@ -346,6 +348,8 @@ export type LbContent = {
   cover: LbCover
   lessons: LbLesson[]
   layout?: LbOvaLayout
+  /** Lecturas: portada y contraportada. Salen siempre; solo `false` las quita. */
+  covers?: false
 }
 
 
@@ -489,6 +493,7 @@ export function sanitizeContent(value: unknown, directives?: LbDirectives): LbCo
   const title = str(rawCover.title, 240); if (title) cover.title = title
   const subtitle = str(rawCover.subtitle, 400); if (subtitle) cover.subtitle = subtitle
   const summary = str(rawCover.summary, 2000); if (summary) cover.summary = summary
+  const closing = str(rawCover.closing, 2000); if (closing) cover.closing = closing
   const media = sanitizeMedia(rawCover.media); if (media) cover.media = media
   if (Array.isArray(rawCover.outcomes)) {
     const outcomes = (rawCover.outcomes as unknown[]).slice(0, 12).map((o) => str(o, 400)).filter(Boolean)
@@ -498,6 +503,7 @@ export function sanitizeContent(value: unknown, directives?: LbDirectives): LbCo
   const lessonsRaw = Array.isArray(raw.lessons) ? raw.lessons.slice(0, MAX_LESSONS) : []
   const content: LbContent = { cover, lessons: lessonsRaw.map((lesson) => sanitizeLesson(lesson, allowed)) }
   if (raw.layout === 'slides') content.layout = 'slides'
+  if (raw.covers === false) content.covers = false
   return content
 }
 

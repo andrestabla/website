@@ -13,7 +13,8 @@
  */
 import { createContext, useContext, useRef, useState } from 'react'
 import { ImagePlus, Loader2, Sparkles } from 'lucide-react'
-import { learningApi, readAsDataUrl } from '../lib/api'
+import { learningApi, readAsDataUrl, type StockItem } from '../lib/api'
+import { ImageChooser } from './ImageChooser'
 
 /** El recurso que se está editando; lo pone el builder y lo leen los campos de imagen. */
 export const ResourceIdContext = createContext('')
@@ -26,8 +27,8 @@ const MAX_UPLOAD_BYTES = 3 * 1024 * 1024
 const MAX_SIDE = 2400
 
 /** Reduce una foto grande; lo que no es foto (SVG, GIF animado) pasa tal cual. */
-async function fit(file: File): Promise<File> {
-  if (file.size <= MAX_UPLOAD_BYTES || !/^image\/(png|jpeg|webp|avif)$/.test(file.type)) return file
+async function fit(file: File, limit = MAX_UPLOAD_BYTES): Promise<File> {
+  if (file.size <= limit || !/^image\/(png|jpeg|webp|avif)$/.test(file.type)) return file
   const bitmap = await createImageBitmap(file)
   const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
   const canvas = document.createElement('canvas')
@@ -37,7 +38,7 @@ async function fit(file: File): Promise<File> {
   bitmap.close()
   for (const quality of [0.88, 0.75, 0.6]) {
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', quality))
-    if (blob && blob.size <= MAX_UPLOAD_BYTES) return new File([blob], file.name.replace(/\.[a-z0-9]+$/i, '') + '.webp', { type: 'image/webp' })
+    if (blob && blob.size <= limit) return new File([blob], file.name.replace(/\.[a-z0-9]+$/i, '') + '.webp', { type: 'image/webp' })
   }
   return file
 }
@@ -54,20 +55,42 @@ export async function uploadImage(resourceId: string, file: File, stage: ImageSt
   return payload.url
 }
 
-/** Crea con IA la imagen que describe la indicación del hueco. */
-export function ImageGenerateButton({ brief, onCreated, label = 'Crear con IA', className = '' }: {
+/** De dónde sale una imagen que falta: dibujada por la IA o elegida en el banco. */
+export type ImageChoice = { source: 'draw' } | { source: 'stock'; item: StockItem }
+
+/**
+ * Pone en el almacenamiento del workspace la imagen que se decidió. La del
+ * banco se baja aquí y se reduce como una foto subida: el original pesa varios
+ * megas. `alt` solo viene del banco, donde la imagen no es exactamente la que
+ * pedía la indicación.
+ */
+export async function createImage(resourceId: string, brief: string, choice: ImageChoice): Promise<{ url: string; alt?: string }> {
+  if (choice.source === 'draw') return { url: (await learningApi.media.generate(resourceId, brief)).url }
+  const { downloadUrl, alt } = await learningApi.media.stockGet(resourceId, choice.item)
+  const answer = await fetch(downloadUrl).catch(() => null)
+  if (!answer?.ok) throw new Error('El banco no dejó descargar la imagen. Elige otra o vuelve a intentarlo.')
+  const blob = await answer.blob()
+  // «figura-» le dice al diseño que se muestra entera: un vector con rótulos no se recorta.
+  const name = `${choice.item.type === 'vector' ? 'figura-' : ''}banco-${choice.item.id}.jpg`
+  const ready = await fit(new File([blob], name, { type: blob.type.startsWith('image/') ? blob.type : 'image/jpeg' }), 600 * 1024)
+  return { url: await uploadImage(resourceId, ready), alt: alt || choice.item.title }
+}
+
+/** Crea la imagen que describe la indicación del hueco: pregunta primero si dibujo o banco. */
+export function ImageGenerateButton({ brief, onCreated, label = 'Dibujo o banco', className = '' }: {
   brief: string
-  onCreated: (url: string) => void
+  onCreated: (url: string, alt?: string) => void
   label?: string
   className?: string
 }) {
   const resourceId = useContext(ResourceIdContext)
   const [busy, setBusy] = useState(false)
+  const [choosing, setChoosing] = useState(false)
   const [error, setError] = useState('')
   if (!resourceId) return null
-  const run = async () => {
-    setBusy(true); setError('')
-    try { onCreated((await learningApi.media.generate(resourceId, brief)).url) }
+  const run = async (choice: ImageChoice) => {
+    setChoosing(false); setBusy(true); setError('')
+    try { const made = await createImage(resourceId, brief, choice); onCreated(made.url, made.alt) }
     catch (e: any) { setError(e?.message || 'No se pudo crear la imagen') }
     finally { setBusy(false) }
   }
@@ -75,14 +98,15 @@ export function ImageGenerateButton({ brief, onCreated, label = 'Crear con IA', 
     <span className={`relative inline-flex shrink-0 ${className}`}>
       <button
         type="button"
-        onClick={() => void run()}
+        onClick={() => setChoosing(true)}
         disabled={busy || brief.trim().length < 8}
-        title={brief.trim().length < 8 ? 'Describe primero qué debe mostrar la imagen' : 'Crear la imagen a partir de su indicación. Puede tardar unos minutos.'}
+        title={brief.trim().length < 8 ? 'Describe primero qué debe mostrar la imagen' : 'Elegir si la imagen se dibuja o sale del banco de Magnific'}
         className="inline-flex h-full items-center gap-1.5 rounded-lg border border-violet-300 bg-white px-2.5 py-2 text-lb-xs font-bold text-violet-800 hover:bg-violet-50 disabled:opacity-60"
       >
         {busy ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-        {busy ? 'Creando…' : label}
+        {busy ? 'Poniendo…' : label}
       </button>
+      {choosing && <ImageChooser resourceId={resourceId} items={[{ key: 'una', brief }]} onClose={() => setChoosing(false)} onDecide={(choices) => void run(choices.una)} />}
       {error && <span role="alert" className="absolute right-0 top-full z-10 mt-1 w-64 rounded-lg bg-rose-600 px-2.5 py-1.5 text-lb-xs font-semibold text-white shadow-lg">{error}</span>}
     </span>
   )

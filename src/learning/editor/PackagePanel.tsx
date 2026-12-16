@@ -30,6 +30,7 @@ import {
 } from 'lucide-react'
 import { packageEditCount, type LbListItem, type LbPackage, type LbPatch } from '../lib/final'
 import { LB_BLOCK_SPECS, newId, type LbBlock, type LbBlockType } from '../lib/blocks'
+import { colorVars } from '../lib/contrast'
 import type { LbDirectives } from '../lib/directives'
 import { escapeHtml, renderBlock } from '../lib/render-ova'
 import { KIT_MARK } from '../lib/render-ova-kit'
@@ -1141,8 +1142,7 @@ function ImageDialog({
 function kitHtml(block: LbBlock, directives: LbDirectives, id: string): string {
   const brand = directives.graphic
   const vars = [
-    `--lb-accent:${brand.accent}`, `--lb-accent-dark:${brand.accentDark}`, `--lb-hl:${brand.highlight || '#f5b301'}`,
-    `--lb-surface:${brand.surface}`, `--lb-text:${brand.text}`, `--lb-muted:${brand.muted}`, `--lb-radius:${brand.corners}px`,
+    colorVars(brand), `--lb-radius:${brand.corners}px`,
   ].join(';')
   return `<div class="lb-kit" ${KIT_MARK}="${escapeHtml(id)}" data-lb-kit-src="${escapeHtml(JSON.stringify(block))}" style="${escapeHtml(vars)}">${renderBlock(block, 0)}</div>`
 }

@@ -43,12 +43,12 @@ const CSS = `
 .pc-part{font-size:10.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--lb-muted)}
 .pc-at{border:0;background:none;padding:0;text-align:left;font-size:12px;color:var(--lb-muted);
   cursor:pointer;text-decoration:underline dotted}
-.pc-at:hover{color:var(--lb-accent)}
+.pc-at:hover{color:var(--lb-accent-ink)}
 .pc-body p{margin:0 0 .7em}
 .pc-body p:last-child{margin-bottom:0}
 .pc-cue.is-live{background:color-mix(in srgb, var(--lb-accent) 7%, transparent);
   border-radius:calc(var(--lb-radius)*.6);padding-left:12px;padding-right:12px}
-.pc-cue.is-live .pc-who{color:var(--lb-accent)}
+.pc-cue.is-live .pc-who{color:var(--lb-accent-ink)}
 .pc-title{font-family:var(--lb-heading);font-weight:800;font-size:15px;margin:0 0 4px}
 .pc-silent{font-size:12.5px;color:var(--lb-muted);font-style:italic}
 

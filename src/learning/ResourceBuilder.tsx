@@ -46,7 +46,7 @@ import type { PieceAssist } from './editor/PackagePanel'
 import { StagePanel } from './editor/StagePanel'
 import type { TeamMember } from './CommentBits'
 import { StageWriter } from './editor/StageWriter'
-import { ResourceIdContext } from './editor/ImageUpload'
+import { createImage, ResourceIdContext, type ImageChoice } from './editor/ImageUpload'
 import { UnsavedDialog } from './builder/UnsavedDialog'
 import { useTrail } from './builder/useTrail'
 import type { WriterGuard } from './editor/StageWriter'
@@ -62,6 +62,7 @@ import { AssistantColumn, type AiEntry } from './builder/AssistantColumn'
 import { ReviewView, issueKey, type AiFixState } from './builder/ReviewView'
 import { aiFixFor, altFromBrief, fixInstruction, withMedia } from './lib/issue-fix'
 import { DeliveryView } from './builder/DeliveryView'
+import { ImageChooser, type ImageRequest } from './editor/ImageChooser'
 import { PendingKindView } from './builder/PendingKindView'
 import { BuilderSkeleton, Notice, Segmented, Tabs, type TabItem } from './ui'
 import { useFillHeight } from './lib/useFillHeight'
@@ -720,8 +721,11 @@ export function ResourceBuilder() {
   const mayFix = editProduced && !!role && can(role, 'ai.use') && !final
   const canFix = (issue: LbIssue) => mayFix && !!resource && !!content && !!aiFixFor(resource.kind, content, issue)
 
-  const fixIssues = async (list: LbIssue[]) => {
+  // Con imágenes de por medio se pregunta antes: cada una, dibujo o banco.
+  const [choosing, setChoosing] = useState<{ list: LbIssue[]; items: ImageRequest[] } | null>(null)
+  const fixIssues = async (list: LbIssue[], choices?: Record<string, ImageChoice>) => {
     if (!resource || !latest.current || !mayFix || fix?.running) return
+    setChoosing(null)
     const kind = resource.kind
     const run = (fixRun.current += 1)
     const current = () => fixRun.current === run
@@ -733,10 +737,14 @@ export function ResourceBuilder() {
     const written = jobs.filter((job) => job.how.kind === 'text')
     if (written.length && aiBusy) { setError('El asistente ya está trabajando en otra petición. Espera a que termine y vuelve a intentarlo.'); return }
 
+    if (figures.length && !choices) {
+      setChoosing({ list, items: figures.map(({ key, how }) => ({ key, brief: how.brief })) })
+      return
+    }
     const patch = (change: (prev: AiFixState) => Partial<AiFixState>) =>
       setFix((prev) => (current() && prev ? { ...prev, ...change(prev) } : prev))
     setError('')
-    setFix({ running: true, done: 0, total: figures.length, note: figures.length ? 'Claude está dibujando las imágenes…' : 'Corrigiendo…', active: [], failed: {} })
+    setFix({ running: true, done: 0, total: figures.length, note: figures.length ? 'Poniendo las imágenes…' : 'Corrigiendo…', active: [], failed: {} })
 
     for (const { how } of jobs) {
       if (how.kind === 'alt' && latest.current) onContentChange(withMedia(kind, latest.current, how.blockId, { alt: how.alt }))
@@ -749,9 +757,9 @@ export function ResourceBuilder() {
         const { key, how } = job
         patch((prev) => ({ active: [...prev.active, key] }))
         try {
-          const { url } = await learningApi.media.generate(resourceId, how.brief)
+          const { url, alt } = await createImage(resourceId, how.brief, choices?.[key] || { source: 'draw' })
           if (!current() || !latest.current) return
-          onContentChange(withMedia(kind, latest.current, how.blockId, { url, alt: altFromBrief(how.brief) }))
+          onContentChange(withMedia(kind, latest.current, how.blockId, { url, alt: alt || altFromBrief(how.brief) }))
         } catch (e: any) {
           patch((prev) => ({ failed: { ...prev.failed, [key]: e?.message || 'No se pudo crear la imagen' } }))
         }
@@ -1364,6 +1372,7 @@ export function ResourceBuilder() {
                 <ReviewView errors={errors} warnings={warnings} directives={directives} workspaceName={workspaceName} servesOriginal={servesOriginal(resource.kind, content, final)}
                   fix={fix} canFix={canFix} onFix={(list) => void fixIssues(list)} />
               )}
+              {choosing && <ImageChooser resourceId={resourceId} items={choosing.items} onClose={() => setChoosing(null)} onDecide={(choices) => void fixIssues(choosing.list, choices)} />}
 
               {tab === 'entrega' && (
                 <DeliveryView

@@ -51,6 +51,7 @@ export const BLANK = '\u200B'
 function withPlaceholders(content: LbContent): LbContent {
   return {
     ...content,
+    cover: { ...content.cover, closing: content.cover?.closing || BLANK },
     lessons: content.lessons.map((lesson) => ({
       ...lesson,
       blocks: lesson.blocks.map((block) =>
@@ -347,7 +348,7 @@ const LIVE_BRIDGE = String.raw`
     var rich = multi || !(/^(H[1-6]|B|STRONG)$/.test(el.tagName) || el.closest('h1,h2,h3,h4,h5,h6'));
     if (rich) el.setAttribute('data-lbe-rich', '1');
     // Vacío, enseña en gris qué va ahí; lo que no se escribe no se publica.
-    var HINTS = { subtitle: 'Subtítulo', summary: 'Presentación', intro: 'Texto de entrada de la escena', body: 'Qué se descubre en este punto', text: 'Escribe aquí', visual: 'Lo que se ve', narration: 'Lo que se dice', onScreen: 'Texto en pantalla', description: 'Descripción', evidence: 'Evidencia', outcome: 'Qué se logra al terminar', caption: 'Pie o autor', assessment: 'Cómo se evalúa el curso', date: 'Fecha', title: 'Título', label: 'Título' };
+    var HINTS = { closing: 'Escribe aquí el cierre de la contraportada', subtitle: 'Subtítulo', summary: 'Presentación', intro: 'Texto de entrada de la escena', body: 'Qué se descubre en este punto', text: 'Escribe aquí', visual: 'Lo que se ve', narration: 'Lo que se dice', onScreen: 'Texto en pantalla', description: 'Descripción', evidence: 'Evidencia', outcome: 'Qué se logra al terminar', caption: 'Pie o autor', assessment: 'Cómo se evalúa el curso', date: 'Fecha', title: 'Título', label: 'Título' };
     el.setAttribute('data-lbe-ph', HINTS[field.split('/').pop()] || 'Escribe aquí');
     function blank(){ if (!el.textContent.replace(/[\u200B\s]/g, '') && !el.querySelector('img')) el.innerHTML = ''; }
     blank();
@@ -435,6 +436,7 @@ const LIVE_BRIDGE = String.raw`
       ['.lb-cover__sub, .lc-sub', 'subtitle', false],
       ['.lb-cover__kicker, .lc-kicker', 'kicker', false],
       ['.lb-cover__summary, .lc-summary', 'summary', true],
+      ['.lc-back__text', 'closing', true],
       ['.lb-lesson__hero h1, .lc-sec__t', 'title', false],
       ['.lb-lesson__lead, .lc-lead', 'text', false]
     ].forEach(function(row){

@@ -11,9 +11,9 @@
  * «Editar». Es la misma caja que se publica, no una imitación: la pinta el
  * motor de render (BlockPreview), de modo que no pueden separarse.
  */
-import { ImageGenerateButton, ImageUploadButton, ResourceIdContext } from './ImageUpload'
+import { createImage, ImageGenerateButton, ImageUploadButton, ResourceIdContext, type ImageChoice } from './ImageUpload'
+import { ImageChooser } from './ImageChooser'
 import { altFromBrief } from '../lib/issue-fix'
-import { learningApi } from '../lib/api'
 import { useContext, useMemo, useRef, useState } from 'react'
 import {
   ChevronDown, ChevronUp, Copy, GripVertical, Plus, Trash2, AlertTriangle, Image as ImageIcon,
@@ -146,16 +146,18 @@ export function GuionEditor({
   )
   const [making, setMaking] = useState<{ done: number; total: number } | null>(null)
   const [makeError, setMakeError] = useState('')
-  const makeMissing = async () => {
+  const [choosing, setChoosing] = useState<Array<{ key: string; brief: string; where?: string }> | null>(null)
+  const makeMissing = async (choices: Record<string, ImageChoice>) => {
+    setChoosing(null)
     if (!resourceId || making) return
-    const queue = missing.map((block) => ({ id: block.id, brief: block.brief || '' }))
+    const queue = missing.filter((block) => choices[block.id]).map((block) => ({ id: block.id, brief: block.brief || '' }))
     setMakeError(''); setMaking({ done: 0, total: queue.length })
     let failed = 0
     for (let i = 0; i < queue.length; i += 1) {
       try {
-        const { url } = await learningApi.media.generate(resourceId, queue[i].brief)
+        const { url, alt } = await createImage(resourceId, queue[i].brief, choices[queue[i].id])
         const now = latest.current
-        const next = { ...now, lessons: now.lessons.map((row) => ({ ...row, blocks: row.blocks.map((block) => (block.id === queue[i].id && !block.media?.url ? { ...block, media: { url, alt: altFromBrief(queue[i].brief) } } : block)) })) }
+        const next = { ...now, lessons: now.lessons.map((row) => ({ ...row, blocks: row.blocks.map((block) => (block.id === queue[i].id && !block.media?.url ? { ...block, media: { url, alt: alt || altFromBrief(queue[i].brief) } } : block)) })) }
         latest.current = next
         onChange(next)
       } catch (e: any) {
@@ -413,18 +415,19 @@ export function GuionEditor({
         {resourceId && (missing.length > 0 || making) && (
           <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-2.5">
             <div className="text-lb-xs font-bold text-amber-900">
-              {making ? `Creando imágenes: ${making.done} de ${making.total}` : `${missing.length === 1 ? 'Falta 1 imagen' : `Faltan ${missing.length} imágenes`} por poner`}
+              {making ? `Poniendo imágenes: ${making.done} de ${making.total}` : `${missing.length === 1 ? 'Falta 1 imagen' : `Faltan ${missing.length} imágenes`} por poner`}
             </div>
-            <p className="mt-0.5 text-lb-2xs leading-snug text-amber-900/80">Las directivas no dejan publicar con huecos de imagen. El asistente puede crearlas a partir de su indicación; cada una tarda cerca de un minuto.</p>
+            <p className="mt-0.5 text-lb-2xs leading-snug text-amber-900/80">Las directivas no dejan publicar con huecos de imagen. Para cada una decides si se dibuja o sale del banco de Magnific.</p>
             <button
               type="button"
-              onClick={() => void makeMissing()}
+              onClick={() => setChoosing(content.lessons.flatMap((row) => row.blocks.filter((block) => missing.includes(block)).map((block) => ({ key: block.id, brief: block.brief || '', where: row.title }))))}
               disabled={!!making}
               className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-violet-700 px-2.5 py-2 text-lb-xs font-bold text-white hover:bg-violet-800 disabled:opacity-60"
             >
               {making ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
-              {making ? 'Creando…' : missing.length === 1 ? 'Crear la imagen con IA' : `Crear las ${missing.length} con IA`}
+              {making ? 'Poniendo…' : missing.length === 1 ? 'Poner la imagen' : `Poner las ${missing.length}`}
             </button>
+            {choosing && <ImageChooser resourceId={resourceId} items={choosing} onClose={() => setChoosing(null)} onDecide={(choices) => void makeMissing(choices)} />}
             {makeError && <p className="mt-1.5 text-lb-2xs font-semibold text-rose-700" role="alert">{makeError}</p>}
           </div>
         )}
@@ -725,6 +728,11 @@ function CoverEditor({
           <ImageUploadButton onUploaded={(url) => patch({ media: { url, alt: cover.media?.alt } })} />
         </span>
       </label>
+      <ImageGenerateButton
+        label="Elegir dibujo o banco"
+        brief={`Imagen de portada de «${cover.title || ''}». ${cover.subtitle || ''} ${(cover.summary || '').slice(0, 300)}`.trim()}
+        onCreated={(url, alt) => patch({ media: { url, alt: alt || `Imagen de portada de ${cover.title || 'el recurso'}` } })}
+      />
       {cover.media?.url && (
         <label className="block text-lb-sm">
           <span className="mb-1 block font-semibold text-slate-600">
@@ -732,6 +740,24 @@ function CoverEditor({
           </span>
           <input value={cover.media?.alt || ''} onChange={(e) => patch({ media: { url: cover.media!.url, alt: e.target.value } })} className={inputCls} />
         </label>
+      )}
+
+      {kind === 'LECTURA' && (
+        <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-3 text-lb-sm">
+          <label className="flex cursor-pointer items-start gap-2.5">
+            <input type="checkbox" checked={content.covers !== false} onChange={(e) => onChange({ ...content, covers: e.target.checked ? undefined : false })} className="mt-0.5 h-4 w-4 accent-lb-accent-600" />
+            <span>
+              <span className="block font-semibold text-slate-700">Portada y contraportada</span>
+              <span className="text-lb-xs text-slate-600">Abren y cierran la lectura en pantalla, en el paquete y en el PDF.</span>
+            </span>
+          </label>
+          {content.covers !== false && (
+            <label className="block">
+              <span className="mb-1 block font-semibold text-slate-600">Texto de la contraportada</span>
+              <textarea value={cover.closing || ''} onChange={(e) => patch({ closing: e.target.value || undefined })} rows={3} className={areaCls} placeholder="Un cierre, un agradecimiento o el siguiente paso. Debajo van los resultados de aprendizaje." />
+            </label>
+          )}
+        </div>
       )}
 
       <div className="text-lb-sm">
@@ -900,7 +926,7 @@ export function BlockCard({
             <div className="text-lb-2xs font-black uppercase tracking-[0.12em] text-amber-700">Imagen por poner</div>
             <div className="text-slate-700">{block.brief || 'Sin indicación. Ábrelo para describir la imagen o sube el archivo.'}</div>
           </div>
-          {block.brief && <ImageGenerateButton brief={block.brief} onCreated={(url) => patch({ media: { url, alt: block.media?.alt || altFromBrief(block.brief || '') } })} />}
+          {block.brief && <ImageGenerateButton brief={block.brief} onCreated={(url, alt) => patch({ media: { url, alt: alt || block.media?.alt || altFromBrief(block.brief || '') } })} />}
           <ImageUploadButton onUploaded={(url) => patch({ media: { url, alt: block.media?.alt || altFromBrief(block.brief || '') } })} />
         </div>
       )}
@@ -933,20 +959,28 @@ export function BlockCard({
 
         {spec.fields.includes('media') && (
           <div className="grid gap-2 sm:grid-cols-2">
-            <span className="flex items-stretch gap-2">
+            <span className="flex flex-wrap items-stretch gap-2 sm:col-span-2">
               <input
                 value={block.media?.url || ''}
                 onChange={(e) => patch({ media: e.target.value ? { url: e.target.value, alt: block.media?.alt } : undefined })}
-                className={inputCls}
+                className={`${inputCls} min-w-48 flex-1`}
                 placeholder={block.type === 'video' ? 'URL de YouTube, Vimeo o MP4' : block.type === 'audio' ? 'URL del audio (MP3)' : block.type === 'embed' ? 'https://… de la página que se incrusta' : 'URL de la imagen, o súbela'}
               />
-              {!['video', 'audio', 'embed'].includes(block.type) && <ImageUploadButton onUploaded={(url) => patch({ media: { url, alt: block.media?.alt } })} />}
+              {!['video', 'audio', 'embed'].includes(block.type) && (
+                <>
+                  <ImageGenerateButton
+                    brief={block.brief || block.media?.alt || block.caption || ''}
+                    onCreated={(url, alt) => patch({ media: { url, alt: alt || block.media?.alt || altFromBrief(block.brief || '') } })}
+                  />
+                  <ImageUploadButton onUploaded={(url) => patch({ media: { url, alt: block.media?.alt } })} />
+                </>
+              )}
             </span>
             {(block.type === 'image' || block.type === 'hotspots') && (
               <input
                 value={block.media?.alt || ''}
                 onChange={(e) => patch({ media: { url: block.media?.url || '', alt: e.target.value } })}
-                className={inputCls}
+                className={`${inputCls} sm:col-span-2`}
                 placeholder="Texto alternativo"
               />
             )}

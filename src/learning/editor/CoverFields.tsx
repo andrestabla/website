@@ -7,7 +7,7 @@
  * reglas del workspace, que aquí se señalan donde se escriben —«obligatoria»
  * junto al campo— y no en la pantalla de revisión, cuando ya es tarde.
  */
-import { ImageUploadButton } from './ImageUpload'
+import { ImageGenerateButton, ImageUploadButton } from './ImageUpload'
 import { Plus, Trash2 } from 'lucide-react'
 import type { LbCover } from '../lib/blocks'
 import type { LbDirectives } from '../lib/directives'
@@ -81,6 +81,11 @@ export function CoverFields({
               <ImageUploadButton onUploaded={(url) => patch({ media: { url, alt: cover.media?.alt } })} />
             </span>
           </label>
+          <ImageGenerateButton
+            label="Elegir dibujo o banco"
+            brief={`Imagen de portada de «${cover.title || ''}». ${cover.subtitle || ''} ${(cover.summary || '').slice(0, 300)}`.trim()}
+            onCreated={(url, alt) => patch({ media: { url, alt: alt || `Imagen de portada de ${cover.title || 'el recurso'}` } })}
+          />
           {cover.media?.url && (
             <label className="block text-lb-sm">
               <span className="mb-1 block font-semibold text-slate-600">
