@@ -59,7 +59,8 @@ import { BuilderHeader, type BuilderLayout } from './builder/BuilderHeader'
 import { StageBar, type StageStatus } from './builder/StageBar'
 import { flowState } from './lib/flow'
 import { AssistantColumn, type AiEntry } from './builder/AssistantColumn'
-import { ReviewView } from './builder/ReviewView'
+import { ReviewView, issueKey, type AiFixState } from './builder/ReviewView'
+import { aiFixFor, altFromBrief, fixInstruction, withMedia } from './lib/issue-fix'
 import { DeliveryView } from './builder/DeliveryView'
 import { PendingKindView } from './builder/PendingKindView'
 import { BuilderSkeleton, Notice, Segmented, Tabs, type TabItem } from './ui'
@@ -332,9 +333,14 @@ export function ResourceBuilder() {
     [resourceId]
   )
 
+  // El contenido de este instante, para lo que termina después de haberlo pedido.
+  const latest = useRef<LbResourceContent | null>(null)
+  latest.current = content
+
   /** El guion se guarda solo: se acumulan las pulsaciones y se envía una vez. */
   const applyContent = useCallback(
     (next: LbResourceContent) => {
+      latest.current = next
       setContent(next)
       dirty.current = true
       if (directives && resource) setIssues(validateResourceContent(resource.kind, next, directives))
@@ -701,13 +707,87 @@ export function ResourceBuilder() {
     setPieceProposal(null)
   }
 
-  const askAi = async (mode: 'draft' | 'revise') => {
-    if (mode === 'draft' && !sources.length && !hasGuion) { setError('Para producir hace falta el Guion, la Escritura o al menos un insumo'); return }
-    if (mode === 'revise' && !instruction.trim()) return
-    await flush()
-    const asked = instruction.trim() || (hasGuion ? 'Produce el recurso completo a partir del guion.' : 'Produce el recurso completo a partir de los insumos.')
-    setAiLog((prev) => [...prev, { role: 'user', text: asked }])
-    setInstruction('')
+  /**
+   * Corregir con IA lo que señalan las directivas. Cada cosa por su camino:
+   * las imágenes que faltan se dibujan y se ponen en su sitio, los textos
+   * alternativos ya están escritos y solo hay que ponerlos, y lo que pide
+   * reescribir vuelve como una propuesta que se acepta o se descarta.
+   */
+  const [fix, setFix] = useState<AiFixState | undefined>(undefined)
+  // Al cambiar de recurso o salir, lo que llegue tarde ya no se aplica.
+  const fixRun = useRef(0)
+  useEffect(() => () => { fixRun.current += 1; setFix(undefined) }, [resourceId])
+  const mayFix = editProduced && !!role && can(role, 'ai.use') && !final
+  const canFix = (issue: LbIssue) => mayFix && !!resource && !!content && !!aiFixFor(resource.kind, content, issue)
+
+  const fixIssues = async (list: LbIssue[]) => {
+    if (!resource || !latest.current || !mayFix || fix?.running) return
+    const kind = resource.kind
+    const run = (fixRun.current += 1)
+    const current = () => fixRun.current === run
+    const jobs = list.flatMap((issue) => {
+      const how = aiFixFor(kind, latest.current as LbResourceContent, issue)
+      return how ? [{ key: issueKey(issue), issue, how }] : []
+    })
+    const figures = jobs.flatMap((job) => (job.how.kind === 'figure' ? [{ key: job.key, how: job.how }] : []))
+    const written = jobs.filter((job) => job.how.kind === 'text')
+    if (written.length && aiBusy) { setError('El asistente ya está trabajando en otra petición. Espera a que termine y vuelve a intentarlo.'); return }
+
+    const patch = (change: (prev: AiFixState) => Partial<AiFixState>) =>
+      setFix((prev) => (current() && prev ? { ...prev, ...change(prev) } : prev))
+    setError('')
+    setFix({ running: true, done: 0, total: figures.length, note: figures.length ? 'Claude está dibujando las imágenes…' : 'Corrigiendo…', active: [], failed: {} })
+
+    for (const { how } of jobs) {
+      if (how.kind === 'alt' && latest.current) onContentChange(withMedia(kind, latest.current, how.blockId, { alt: how.alt }))
+    }
+
+    // De a dos: es lo que Claude atiende a la vez desde la cola.
+    const queue = [...figures]
+    const draw = async () => {
+      for (let job = queue.shift(); job && current(); job = queue.shift()) {
+        const { key, how } = job
+        patch((prev) => ({ active: [...prev.active, key] }))
+        try {
+          const { url } = await learningApi.media.generate(resourceId, how.brief)
+          if (!current() || !latest.current) return
+          onContentChange(withMedia(kind, latest.current, how.blockId, { url, alt: altFromBrief(how.brief) }))
+        } catch (e: any) {
+          patch((prev) => ({ failed: { ...prev.failed, [key]: e?.message || 'No se pudo crear la imagen' } }))
+        }
+        patch((prev) => ({ done: prev.done + 1, active: prev.active.filter((row) => row !== key) }))
+      }
+    }
+    await Promise.all([draw(), draw()])
+    if (!current()) return
+
+    if (written.length && latest.current) {
+      patch(() => ({ note: 'Claude está reescribiendo lo que incumple; te traerá una propuesta…', done: 0, total: 1, active: written.map((job) => job.key) }))
+      const ready = await askAi('revise', {
+        instruction: fixInstruction(kind, latest.current, written.map((job) => job.issue)),
+        label: `Corrige ${written.length === 1 ? 'este hallazgo' : `estos ${written.length} hallazgos`} de las directivas: ${written.map((job) => job.issue.message).join(' ')}`.slice(0, 600),
+      })
+      if (!current()) return
+      if (ready) {
+        // La propuesta se acepta o se descarta en la columna del asistente.
+        setLayout((prev) => (prev === 'panel' ? 'both' : prev))
+        setMobilePane('chat')
+      }
+    }
+    patch(() => ({ running: false, active: [] }))
+  }
+
+  const askAi = async (mode: 'draft' | 'revise', given?: { instruction: string; label: string }): Promise<boolean> => {
+    if (mode === 'draft' && !sources.length && !hasGuion) { setError('Para producir hace falta el Guion, la Escritura o al menos un insumo'); return false }
+    if (mode === 'revise' && !given && !instruction.trim()) return false
+    // Lo que se haya puesto hace un instante también tiene que estar guardado: la IA parte de ahí.
+    if (dirty.current && latest.current) {
+      if (timer.current) window.clearTimeout(timer.current)
+      await save(latest.current)
+    }
+    const asked = given?.instruction || instruction.trim() || (hasGuion ? 'Produce el recurso completo a partir del guion.' : 'Produce el recurso completo a partir de los insumos.')
+    setAiLog((prev) => [...prev, { role: 'user', text: given?.label || asked }])
+    if (!given) setInstruction('')
     setAiBusy(true); setError('')
     try {
       const payload = mode === 'draft'
@@ -723,9 +803,11 @@ export function ResourceBuilder() {
         role: 'assistant',
         text: `Propuesta lista: ${stats.screens} ${first}${second ? ` y ${stats.pieces} ${second}` : ''}. Revísala y decide si la aplicas.`,
       }])
+      return true
     } catch (e: any) {
       setError(e.message)
       setAiLog((prev) => [...prev, { role: 'assistant', text: `No pude completarlo: ${e.message}` }])
+      return false
     } finally { setAiBusy(false); setAiWait('') }
   }
 
@@ -1279,7 +1361,8 @@ export function ResourceBuilder() {
               {tab === 'actividad' && <ActivityView resourceId={resource.id} />}
 
               {tab === 'revision' && (
-                <ReviewView errors={errors} warnings={warnings} directives={directives} workspaceName={workspaceName} servesOriginal={servesOriginal(resource.kind, content, final)} />
+                <ReviewView errors={errors} warnings={warnings} directives={directives} workspaceName={workspaceName} servesOriginal={servesOriginal(resource.kind, content, final)}
+                  fix={fix} canFix={canFix} onFix={(list) => void fixIssues(list)} />
               )}
 
               {tab === 'entrega' && (

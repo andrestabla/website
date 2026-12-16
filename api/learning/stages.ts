@@ -30,7 +30,7 @@ import { LB_DOC_MAX_CHARS, docIsEmpty, docMarkup, docText, isDoc } from '../../s
 import { finishWriting, writingPrompt } from '../_lib/lb-writing.js'
 import { planningContextFor } from '../_lib/lb-planning.js'
 import { enqueueAiJob, localWorkerOnline, readAiJob } from '../_lib/lb-ai-queue.js'
-import { generateJsonWithAI, researchWithAI } from '../_lib/ai.js'
+import { AiOfflineError, aiRoute, ownJson } from '../_lib/lb-ai-route.js'
 import { lbSources } from '../_lib/lb-store.js'
 import { can, canApproveStage, canEditStage } from '../../src/learning/lib/roles.js'
 import { notifyReviewRequested, originOf } from '../_lib/lb-notify.js'
@@ -64,6 +64,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     return await api(req, res)
   } catch (error: any) {
+    if (error instanceof AiOfflineError) return res.status(error.status).json({ ok: false, error: error.message })
     console.error('api/learning/stages error', error)
     if (req.method === 'GET') return shell('Error', 'No se pudo abrir el documento.', 500, res)
     return res.status(500).json({ ok: false, error: error?.message || 'Error interno' })
@@ -321,21 +322,15 @@ async function api(req: VercelRequest, res: VercelResponse) {
       web,
     })
 
-    if (await localWorkerOnline()) {
+    const route = await aiRoute(workspace)
+    // Buscar en la web solo lo hace Claude: si está en línea, lo hace también con clave propia.
+    if (route.via === 'claude' || (web && (await localWorkerOnline()))) {
       const jobId = await enqueueAiJob({
         kind: 'stage.write', workspaceId: resource.workspaceId, resourceId, requestedById: check.session.userId, prompt, options: { json: true, web },
       })
       return res.status(200).json({ ok: true, queued: true, jobId })
     }
-    if (web) {
-      try {
-        const answer = await researchWithAI({ prompt, json: true })
-        return res.status(200).json({ ok: true, providerUsed: 'anthropic', web: true, ...finishWriting(answer.data, answer.sources) })
-      } catch {
-        // Sin Claude configurado no hay búsqueda web: se escribe sin ella y se dice.
-      }
-    }
-    const { providerUsed, data } = await generateJsonWithAI({ prompt, provider: 'claude-first', maxTokens: 16_000 })
+    const { providerUsed, data } = await ownJson(route.key, prompt, 16_000)
     // Sin web, las fuentes tienen que venir de lo que se le dio.
     return res.status(200).json({ ok: true, providerUsed, web: false, ...finishWriting(data, [], prompt) })
   }

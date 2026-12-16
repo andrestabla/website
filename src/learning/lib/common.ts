@@ -132,3 +132,9 @@ export function clock(seconds: number): string {
   const secs = total % 60
   return `${mins}:${String(secs).padStart(2, '0')}`
 }
+
+/** «Lección» → «Lecciones», «Tema» → «Temas». */
+export function plural(label: string, count: number): string {
+  if (count === 1) return label
+  return /[aeiouáéíóú]$/i.test(label) ? `${label}s` : `${label.replace(/ó(n)$/i, 'o$1')}es`
+}

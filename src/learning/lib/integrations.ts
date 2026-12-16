@@ -1,8 +1,8 @@
 /**
  * Learning Builder · claves de API por workspace.
  *
- * La plataforma ya tiene sus integraciones configuradas —OpenAI, R2— y el
- * módulo las usa tal cual: ese es el caso normal y no hay que tocar nada.
+ * El caso normal no exige tocar nada: los archivos van al R2 de la plataforma
+ * y la IA —textos, guiones, figuras— la atiende Claude, sin clave.
  *
  * Lo que este archivo permite es la excepción: un cliente que factura su
  * propio consumo, o que exige que sus voces se generen con su cuenta. Cuando
@@ -28,6 +28,8 @@ export type LbProviderSpec = {
   purpose: string
   /** Si la plataforma ya lo tiene configurado, se hereda sin declarar nada. */
   inheritable: boolean
+  /** Sin clave propia, lo atiende Claude: no falta nada por configurar. */
+  claude?: boolean
   /** Dónde se saca la clave. */
   docsUrl: string
   fields: Array<{ key: string; label: string; hint?: string; secret?: boolean; placeholder?: string }>
@@ -37,12 +39,13 @@ export const LB_PROVIDER_SPECS: Record<LbProvider, LbProviderSpec> = {
   openai: {
     provider: 'openai',
     label: 'OpenAI',
-    purpose: 'Redacta y revisa guiones con el asistente del builder.',
-    inheritable: true,
+    purpose: 'Solo si el cliente quiere que el asistente y las figuras usen su propia cuenta.',
+    inheritable: false,
+    claude: true,
     docsUrl: 'https://platform.openai.com/api-keys',
     fields: [
       { key: 'apiKey', label: 'Clave de API', secret: true, placeholder: 'sk-…' },
-      { key: 'model', label: 'Modelo', hint: 'Por defecto, el de la plataforma.', placeholder: 'gpt-4o' },
+      { key: 'model', label: 'Modelo', hint: 'Por defecto, gpt-4o.', placeholder: 'gpt-4o' },
       { key: 'orgId', label: 'Organización', hint: 'Solo si la cuenta tiene varias.' },
     ],
   },

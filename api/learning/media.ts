@@ -4,8 +4,10 @@
  *   op=image    → guarda la imagen en el almacenamiento del workspace y
  *                 devuelve su URL, lista para colgarla de un retoque.
  *   op=generate → crea la imagen que pide la indicación de un hueco («Falta
- *                 poner la imagen: …») con el modelo de imágenes, con la
- *                 paleta del workspace, y la guarda igual que una subida.
+ *                 poner la imagen: …») con la paleta del workspace, y la
+ *                 guarda igual que una subida. Sin clave propia la dibuja
+ *                 Claude en SVG desde su cola (op=job la recoge); con clave
+ *                 propia, el modelo de imágenes de esa cuenta.
  *
  * Va al bucket del cliente cuando el workspace tiene el suyo, igual que todo
  * lo demás: una imagen que el editor sube pasa a formar parte del material
@@ -19,7 +21,9 @@ import crypto from 'node:crypto'
 import { denied, guard, requireModule } from '../_lib/lb-auth.js'
 import { can, canEditStage } from '../../src/learning/lib/roles.js'
 import { sanitizeDirectives } from '../../src/learning/lib/directives.js'
-import { missingCredential, resolveCredential } from '../_lib/lb-integrations.js'
+import { AiOfflineError, aiRoute } from '../_lib/lb-ai-route.js'
+import { enqueueAiJob, readAiJob } from '../_lib/lb-ai-queue.js'
+import { cleanSvg, figurePrompt } from '../_lib/lb-figure.js'
 import { contentTypeFor } from '../_lib/lb-mirror-html.js'
 import { loadResource } from '../_lib/lb-store.js'
 import { resourceFolder, workspaceBucket } from '../_lib/lb-storage.js'
@@ -45,7 +49,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const gate = await requireModule(req)
     if (!gate.ok) return denied(res, gate)
     const op = String(body.op || '')
-    if (op !== 'image' && op !== 'generate') {
+    if (op !== 'image' && op !== 'generate' && op !== 'job') {
       return res.status(400).json({ ok: false, error: `Operación desconocida: ${body.op}` })
     }
     if (!resourceId) return res.status(400).json({ ok: false, error: 'Falta el recurso' })
@@ -67,24 +71,47 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       })
     }
 
+    // La figura que Claude ya dibujó: se limpia y se guarda como cualquier imagen.
+    if (op === 'job') {
+      if (!can(check.role, 'ai.use')) return res.status(403).json({ ok: false, error: 'Tu rol no usa el asistente' })
+      const job = await readAiJob(String(body.jobId || '').slice(0, 40))
+      if (!job || job.resourceId !== resourceId || !job.options?.context?.image) return res.status(404).json({ ok: false, error: 'Ese trabajo no existe' })
+      if (job.status === 'ERROR') return res.status(200).json({ ok: true, status: 'ERROR', error: job.error })
+      if (job.status !== 'DONE') return res.status(200).json({ ok: true, status: job.status })
+      const svg = cleanSvg(job.result?.text)
+      if (!svg) return res.status(200).json({ ok: true, status: 'ERROR', error: 'Claude no devolvió un dibujo utilizable. Vuelve a intentarlo o detalla más la indicación.' })
+      // El nombre sale del trabajo: consultarlo dos veces no deja dos copias.
+      const key = `${resourceFolder(workspace.code, resource.code)}/media/figura-${job.id.slice(-12)}.svg`
+      const stored = await (await workspaceBucket(workspace)).put(key, Buffer.from(svg, 'utf8'), 'image/svg+xml', MAX_IMAGE_BYTES)
+      return res.status(200).json({ ok: true, status: 'DONE', url: stored.url, bytes: stored.bytes })
+    }
+
     if (op === 'generate') {
       if (!can(check.role, 'ai.use')) return res.status(403).json({ ok: false, error: 'Tu rol no usa el asistente' })
       // El texto alternativo es para el lector de pantalla: si se queda en la
       // indicación, el modelo lo dibuja como pie dentro de la figura.
       const brief = String(body.brief || '').replace(/Texto alternativo:\s*«[^»]*»\.?/gi, '').replace(/\s+/g, ' ').trim().slice(0, 1400)
       if (brief.length < 8) return res.status(400).json({ ok: false, error: 'Describe primero qué debe mostrar la imagen' })
-      const credential = await resolveCredential(workspace, 'openai')
-      if (!credential?.values.apiKey) return res.status(400).json({ ok: false, error: missingCredential('openai') })
       const brand = sanitizeDirectives(workspace.directives).graphic
+      const route = await aiRoute(workspace)
+      if (route.via === 'claude') {
+        // Claude no pinta: dibuja la figura en SVG, desde su cola.
+        const jobId = await enqueueAiJob({
+          kind: 'resource.image', workspaceId: resource.workspaceId, resourceId, requestedById: gate.session.userId,
+          prompt: figurePrompt(brief, brand), options: { context: { image: true } },
+        })
+        return res.status(200).json({ ok: true, queued: true, jobId })
+      }
+      const credential = route.key
       const prompt = `${brief}
 
 Es una figura para un recurso educativo universitario en español. Estilo: ilustración vectorial plana y limpia, de línea clara, con mucho aire y fondo blanco; sin marcas de agua, sin logotipos, sin marcos ni sombras pesadas. Paleta: color principal ${brand.accent}, oscuro ${brand.accentDark}, acento ${brand.highlight || '#f5b301'}, y grises neutros. Si la descripción pide rótulos o textos, escríbelos en español, pocos, grandes y legibles, exactamente con las palabras que da la descripción y con su ortografía; no añadas ningún otro texto. Formato horizontal.`
       const answer = await fetch('https://api.openai.com/v1/images/generations', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${credential.values.apiKey}`,
+          Authorization: `Bearer ${credential.apiKey}`,
           'Content-Type': 'application/json',
-          ...(credential.values.orgId ? { 'OpenAI-Organization': credential.values.orgId } : {}),
+          ...(credential.orgId ? { 'OpenAI-Organization': credential.orgId } : {}),
         },
         body: JSON.stringify({ model: process.env.LB_IMAGE_MODEL || 'gpt-image-2', prompt, size: '1536x1024', quality: 'medium', n: 1 }),
         signal: AbortSignal.timeout(110_000),
@@ -134,6 +161,7 @@ Es una figura para un recurso educativo universitario en español. Estilo: ilust
 
     return res.status(200).json({ ok: true, url: stored.url, bytes: stored.bytes, storage: bucket.source })
   } catch (error: any) {
+    if (error instanceof AiOfflineError) return res.status(error.status).json({ ok: false, error: error.message })
     console.error('api/learning/media error', error)
     return res.status(500).json({ ok: false, error: error?.message || 'Error interno' })
   }

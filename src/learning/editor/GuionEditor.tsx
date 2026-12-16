@@ -11,7 +11,8 @@
  * «Editar». Es la misma caja que se publica, no una imitación: la pinta el
  * motor de render (BlockPreview), de modo que no pueden separarse.
  */
-import { ImageGenerateButton, ImageUploadButton, ResourceIdContext, altFromBrief } from './ImageUpload'
+import { ImageGenerateButton, ImageUploadButton, ResourceIdContext } from './ImageUpload'
+import { altFromBrief } from '../lib/issue-fix'
 import { learningApi } from '../lib/api'
 import { useContext, useMemo, useRef, useState } from 'react'
 import {

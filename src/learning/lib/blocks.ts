@@ -11,7 +11,7 @@
  * directives.ts), que viven en base de datos: aquí no hay nada codificado por
  * cliente.
  */
-import type { LbIssue } from './common.js'
+import { plural, type LbIssue } from './common.js'
 import type { LbDirectives } from './directives.js'
 
 export type { LbIssue }
@@ -525,10 +525,10 @@ export function validateOva(content: LbContent, directives: LbDirectives): LbIss
 
   const label = structure.lessonLabel.toLowerCase()
   if (content.lessons.length < structure.minLessons) {
-    issues.push({ level: 'error', message: `Este workspace exige al menos ${structure.minLessons} ${label}(es); hay ${content.lessons.length}.` })
+    issues.push({ level: 'error', message: `Este workspace exige al menos ${structure.minLessons} ${plural(label, structure.minLessons)}; hay ${content.lessons.length}.` })
   }
   if (content.lessons.length > structure.maxLessons) {
-    issues.push({ level: 'error', message: `Este workspace admite máximo ${structure.maxLessons} ${label}(es); hay ${content.lessons.length}.` })
+    issues.push({ level: 'error', message: `Este workspace admite máximo ${structure.maxLessons} ${plural(label, structure.maxLessons)}; hay ${content.lessons.length}.` })
   }
 
   for (const section of structure.sections) {

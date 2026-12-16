@@ -14,8 +14,8 @@
  * la configuración ni la memoria de esta Mac. Solo los trabajos de
  * investigación pueden buscar en la web, y nada más que buscar.
  *
- * Mientras corre, late cada 15 s en LbAiWorker; si deja de latir, la web vuelve
- * sola al proveedor de respaldo.
+ * Mientras corre, late cada 15 s en LbAiWorker; si deja de latir, la web lo
+ * dice en vez de encolar (api/_lib/lb-ai-route.ts).
  */
 import 'dotenv/config'
 import { spawn } from 'node:child_process'

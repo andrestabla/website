@@ -32,7 +32,8 @@ export async function platformIntegrations() {
 export async function platformReadiness(): Promise<Partial<Record<LbProvider, boolean>>> {
   const platform = await platformIntegrations()
   return {
-    openai: platform.openai.enabled && !!platform.openai.config.apiKey,
+    // Sin clave propia no se usa la cuenta de la plataforma: la atiende Claude.
+    openai: false,
     r2: platform.r2.enabled && platform.r2.status === 'configured',
     // La plataforma no tiene cuenta propia de estos dos: son siempre del cliente.
     elevenlabs: false,
@@ -59,21 +60,13 @@ export async function resolveCredential(
     return { provider, source: 'own', values: own[provider].values }
   }
 
-  const platform = await platformIntegrations()
-  if (provider === 'openai') {
-    const openai = platform.openai
-    if (!openai.enabled || !openai.config.apiKey) return null
-    return {
-      provider,
-      source: 'inherited',
-      values: { apiKey: openai.config.apiKey, model: openai.config.model, orgId: openai.config.orgId },
-    }
-  }
   if (provider === 'r2') {
+    const platform = await platformIntegrations()
     const r2 = platform.r2
     if (!r2.enabled || r2.status !== 'configured') return null
     return { provider, source: 'inherited', values: { ...r2.config } }
   }
+  // OpenAI tampoco se hereda: sin clave propia, la IA la atiende Claude (lb-ai-route.ts).
   // ElevenLabs y Magnific no se heredan: o los declara el workspace o no hay.
   return null
 }

@@ -308,8 +308,8 @@ async function pollAiJob<T>(key: string | undefined, jobId: string, poll: (jobId
 }
 
 /**
- * Las llamadas de IA pueden responder al momento (proveedor de respaldo) o
- * dejar el trabajo en la cola de la Mac ({ queued, jobId }). En ese caso se
+ * Las llamadas de IA pueden responder al momento (clave propia del workspace)
+ * o dejar el trabajo en la cola de Claude ({ queued, jobId }). En ese caso se
  * apunta (si hay `key`) y se consulta cada pocos segundos hasta que termine;
  * quien llama recibe lo mismo en los dos casos.
  */
@@ -413,6 +413,7 @@ export const learningApi = {
       providers: LbProviderStatus[]
       specs: Record<LbProvider, LbProviderSpec>
       platformReady: Partial<Record<LbProvider, boolean>>
+      claudeOnline?: boolean
       role: LbRole
     }> => post('/api/learning/workspaces', { op: 'integrations', workspaceId }),
     /** Las claves secretas se mandan solo cuando cambian; el resto va como KEEP. */
@@ -527,7 +528,8 @@ export const learningApi = {
         (jobId) => post('/api/learning/planning', { op: 'job', folderId, jobId }), onStatus, aiJobKey.planning(folderId)),
     /** El asistente propone qué crear desde la planeación; `have` son los títulos que ya hay o ya se sugieren. */
     suggest: (folderId: string, have: string[]): Promise<{ suggestions: Array<{ kind: LbResourceKind; title: string; why: string }>; providerUsed: string }> =>
-      post('/api/learning/planning', { op: 'suggest', folderId, have }),
+      waitForAi(post('/api/learning/planning', { op: 'suggest', folderId, have }),
+        (jobId) => post('/api/learning/planning', { op: 'job', folderId, jobId })),
     resume: (folderId: string, onStatus?: AiWaitStatus): Promise<AiPlanningAnswer> | null =>
       resumeAi(aiJobKey.planning(folderId), (jobId) => post('/api/learning/planning', { op: 'job', folderId, jobId }), onStatus),
   },
@@ -581,8 +583,9 @@ export const learningApi = {
     image: (resourceId: string, dataUrl: string, fileName: string, stage: 'texto' | 'guion' | 'producido' = 'producido'): Promise<{ url: string; bytes: number }> =>
       post('/api/learning/media', { op: 'image', resourceId, dataUrl, fileName, stage }),
     /** Crea con IA la imagen que pide la indicación de un hueco y devuelve su URL. */
-    generate: (resourceId: string, brief: string): Promise<{ url: string; bytes: number }> =>
-      post('/api/learning/media', { op: 'generate', resourceId, brief }),
+    generate: (resourceId: string, brief: string, onStatus?: AiWaitStatus): Promise<{ url: string; bytes: number }> =>
+      waitForAi(post('/api/learning/media', { op: 'generate', resourceId, brief }),
+        (jobId) => post('/api/learning/media', { op: 'job', resourceId, jobId }), onStatus),
   },
   /** Subida por trozos del paquete original de una pieza importada. */
   /**

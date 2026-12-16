@@ -8,7 +8,7 @@
  *
  * Los permisos se miran antes de encolar, en el endpoint de siempre, así que
  * a la cola solo llega lo que un usuario con permiso pidió. Y si la Mac no
- * late, nadie encola: se usa el proveedor de respaldo, como antes.
+ * late, nadie encola: se avisa a quien pide (lb-ai-route.ts).
  */
 import { prisma } from './prisma.js'
 
@@ -22,7 +22,7 @@ const QUEUE_TIMEOUT_MS = 3 * 60_000
 /** Cuánto puede tardar un trabajo en curso. */
 const RUN_TIMEOUT_MS = 12 * 60_000
 
-export type LbAiJobKind = 'planning.propose' | 'resource.draft' | 'resource.revise' | 'stage.write' | 'research'
+export type LbAiJobKind = 'planning.propose' | 'planning.suggest' | 'resource.image' | 'resource.draft' | 'resource.revise' | 'stage.write' | 'research'
 
 export type LbAiJobOptions = {
   /** Si la respuesta debe ser JSON. */
@@ -102,8 +102,8 @@ export async function readAiJob(id: string): Promise<LbAiJobView | null> {
     (row.status === 'RUNNING' && running > RUN_TIMEOUT_MS)
   if (stuck) {
     const error = row.status === 'QUEUED'
-      ? 'El asistente de la Mac no está en línea. Vuelve a intentarlo: se usará el proveedor de respaldo.'
-      : 'El asistente de la Mac tardó demasiado. Vuelve a intentarlo.'
+      ? 'Claude dejó de estar en línea antes de atender la petición. Vuelve a intentarlo cuando la Mac esté encendida.'
+      : 'Claude tardó demasiado. Vuelve a intentarlo.'
     await lbAiJobs().update({ where: { id }, data: { status: 'ERROR', error, finishedAt: new Date() } })
     return { ...view(row), status: 'ERROR', error }
   }

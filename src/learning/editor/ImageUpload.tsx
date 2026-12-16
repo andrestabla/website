@@ -54,15 +54,6 @@ export async function uploadImage(resourceId: string, file: File, stage: ImageSt
   return payload.url
 }
 
-/**
- * El texto alternativo que el guion dejó escrito en la indicación de la imagen
- * («Texto alternativo: «…»»); si no lo trae, la propia indicación.
- */
-export function altFromBrief(brief: string): string {
-  const match = /Texto alternativo:\s*«([^»]+)»/i.exec(brief)
-  return (match ? match[1] : brief).trim().slice(0, 280)
-}
-
 /** Crea con IA la imagen que describe la indicación del hueco. */
 export function ImageGenerateButton({ brief, onCreated, label = 'Crear con IA', className = '' }: {
   brief: string
@@ -86,7 +77,7 @@ export function ImageGenerateButton({ brief, onCreated, label = 'Crear con IA', 
         type="button"
         onClick={() => void run()}
         disabled={busy || brief.trim().length < 8}
-        title={brief.trim().length < 8 ? 'Describe primero qué debe mostrar la imagen' : 'Crear la imagen a partir de su indicación. Tarda cerca de un minuto.'}
+        title={brief.trim().length < 8 ? 'Describe primero qué debe mostrar la imagen' : 'Crear la imagen a partir de su indicación. Puede tardar unos minutos.'}
         className="inline-flex h-full items-center gap-1.5 rounded-lg border border-violet-300 bg-white px-2.5 py-2 text-lb-xs font-bold text-violet-800 hover:bg-violet-50 disabled:opacity-60"
       >
         {busy ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}

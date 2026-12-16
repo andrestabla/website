@@ -15,6 +15,7 @@ import { resourceFolder, workspaceBucket } from '../_lib/lb-storage.js'
 import crypto from 'node:crypto'
 import { LB_DEFAULT_DIRECTIVES, sanitizeDirectives } from '../../src/learning/lib/directives.js'
 import { workspaceCodeFrom } from '../_lib/lb-codes.js'
+import { localWorkerOnline } from '../_lib/lb-ai-queue.js'
 import { platformReadiness, workspaceIntegrations } from '../_lib/lb-integrations.js'
 import {
   describeIntegrations, mergeIntegrations, LB_PROVIDERS, LB_PROVIDER_SPECS,
@@ -352,6 +353,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           role: check.role,
           specs: LB_PROVIDER_SPECS,
           platformReady: await platformReadiness(),
+          claudeOnline: await localWorkerOnline(),
           providers: describeIntegrations(workspaceIntegrations(workspace), await platformReadiness()),
         })
       }

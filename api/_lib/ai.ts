@@ -64,12 +64,15 @@ async function generateJsonWithOpenAI({
   temperature,
   maxTokens,
   modelOverride,
+  ownAccount = false,
 }: {
   prompt: string
   integrations: AiIntegrations
   temperature: number
   maxTokens: number
   modelOverride?: string
+  /** La clave es de un cliente: no se le añade la organización de la plataforma. */
+  ownAccount?: boolean
 }) {
   const apiKey = integrations.openai.config.apiKey
   const model = modelOverride || integrations.openai.config.model || process.env.OPENAI_MODEL || 'gpt-4o'
@@ -77,7 +80,7 @@ async function generateJsonWithOpenAI({
     Authorization: `Bearer ${apiKey}`,
     'Content-Type': 'application/json',
   }
-  const orgId = integrations.openai.config.orgId || process.env.OPENAI_ORG_ID || ''
+  const orgId = integrations.openai.config.orgId || (ownAccount ? '' : process.env.OPENAI_ORG_ID) || ''
   if (orgId) {
     headers['OpenAI-Organization'] = orgId
   }
@@ -255,6 +258,7 @@ export async function generateJsonWithAI({
   maxTokens = 1200,
   model,
   schema,
+  ownOpenAI,
 }: {
   prompt: string
   provider?: AIProvider
@@ -264,8 +268,15 @@ export async function generateJsonWithAI({
   model?: string
   /** JSON Schema de la respuesta; Claude lo usa como salida estructurada. */
   schema?: Record<string, unknown>
+  /** La cuenta de OpenAI de un cliente: se usa esa y ninguna otra, sin respaldo en las de la plataforma. */
+  ownOpenAI?: { apiKey: string; model?: string; orgId?: string }
 }): Promise<{ providerUsed: ProviderName; data: any }> {
   const integrations = await getServerIntegrations()
+  if (ownOpenAI) {
+    const own = { ...integrations, openai: { ...integrations.openai, enabled: true, config: { ...integrations.openai.config, apiKey: ownOpenAI.apiKey, orgId: ownOpenAI.orgId || '' } } }
+    const data = await generateJsonWithOpenAI({ prompt, integrations: own, temperature, maxTokens, modelOverride: ownOpenAI.model || 'gpt-4o', ownAccount: true })
+    return { providerUsed: 'openai', data }
+  }
   const order = getProviderOrder(provider, integrations)
   if (order.length === 0) {
     throw new Error('No AI provider configured (OpenAI/Gemini/Claude)')

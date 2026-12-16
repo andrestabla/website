@@ -19,12 +19,12 @@
  * el editor muestra para aceptar o descartar. Todo lo que vuelve pasa por el
  * saneador antes de llegar a la UI.
  */
-import { generateJsonWithAI } from '../_lib/ai.js'
+import { AiOfflineError, aiRoute, ownJson } from '../_lib/lb-ai-route.js'
 import { denied, guard, requireModule } from '../_lib/lb-auth.js'
 import { lbDataSources, lbSources, loadResource } from '../_lib/lb-store.js'
 import { planningContextFor, planningPrompt } from '../_lib/lb-planning.js'
 import { canEditStage } from '../../src/learning/lib/roles.js'
-import { enqueueAiJob, localWorkerOnline, readAiJob } from '../_lib/lb-ai-queue.js'
+import { enqueueAiJob, readAiJob } from '../_lib/lb-ai-queue.js'
 import { LB_BLOCK_SPECS, sanitizeBlock, type LbBlock, type LbBlockType } from '../../src/learning/lib/blocks.js'
 import { familyOf, sanitizeResourceContent, validateResourceContent, type LbResourceContent } from '../../src/learning/lib/content.js'
 import { kindSpec } from '../../src/learning/lib/resources.js'
@@ -263,7 +263,8 @@ ${blockGuide(allowed)}
 - No inventes cifras, fuentes ni citas que no estén en la página.
 - Si la petición no se puede cumplir con estos retoques, devuelve "changes": [] y di por qué en "summary".`
 
-      if (await localWorkerOnline()) {
+      const route = await aiRoute(workspace)
+      if (route.via === 'claude') {
         const jobId = await enqueueAiJob({
           kind: 'resource.revise',
           workspaceId: resource.workspaceId,
@@ -274,7 +275,7 @@ ${blockGuide(allowed)}
         })
         return res.status(200).json({ ok: true, queued: true, jobId })
       }
-      const answer = await generateJsonWithAI({ prompt, provider: 'claude-first', temperature: 0.3, maxTokens: 12_000 })
+      const answer = await ownJson(route.key, prompt, 12_000)
       const piece = finishPiece(answer.data, allowed)
       if (!piece) return res.status(502).json({ ok: false, error: 'La IA no devolvió retoques utilizables. Reintenta o di el cambio de otra forma.' })
       return res.status(200).json({ ok: true, providerUsed: answer.providerUsed, ...piece })
@@ -353,7 +354,8 @@ ${corpus ? `INSUMOS DEL EXPERTO DISCIPLINAR${guion || escritura ? ' (para comple
 ${text(body.instruction, 2000) ? `INDICACIÓN ADICIONAL:\n${text(body.instruction, 2000)}\n` : ''}
 Produce el recurso completo. Prefiere prosa completa antes que listas de frases sueltas.`
     } else if (op === 'revise') {
-      const instruction = text(body.instruction, 2000)
+      // Corregir los hallazgos de las directivas manda la lista entera.
+      const instruction = text(body.instruction, 8000)
       if (!instruction) return res.status(400).json({ ok: false, error: 'Dime qué quieres cambiar' })
       prompt = `${header}
 
@@ -368,8 +370,9 @@ Devuelve el contenido completo ya modificado, conservando intacto (con sus ids) 
       return res.status(400).json({ ok: false, error: `Operación desconocida: ${op}` })
     }
 
-    // Con la Mac en línea, el trabajo va a su cola; sin ella, se responde aquí.
-    if (await localWorkerOnline()) {
+    // Sin clave propia lo atiende Claude desde su cola; con ella, se responde aquí.
+    const route = await aiRoute(workspace)
+    if (route.via === 'claude') {
       const jobId = await enqueueAiJob({
         kind: op === 'draft' ? 'resource.draft' : 'resource.revise',
         workspaceId: resource.workspaceId,
@@ -381,13 +384,14 @@ Devuelve el contenido completo ya modificado, conservando intacto (con sus ids) 
       return res.status(200).json({ ok: true, queued: true, jobId })
     }
 
-    const { providerUsed, data } = await generateJsonWithAI({ prompt, provider: 'claude-first', temperature: 0.4, maxTokens: 16_000 })
+    const { providerUsed, data } = await ownJson(route.key, prompt, 16_000, 0.4)
     const finished = finishContent(resource.kind, data, directives, content)
     if (!finished) {
       return res.status(502).json({ ok: false, error: 'La IA no devolvió un recurso utilizable. Reintenta o ajusta la indicación.' })
     }
     return res.status(200).json({ ok: true, providerUsed, ...finished })
   } catch (error: any) {
+    if (error instanceof AiOfflineError) return res.status(error.status).json({ ok: false, error: error.message })
     console.error('api/learning/ai error', error)
     return res.status(500).json({ ok: false, error: error?.message || 'Error interno' })
   }

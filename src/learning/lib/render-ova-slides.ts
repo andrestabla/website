@@ -16,6 +16,7 @@
  * el proyector, el iframe del LMS—; en un teléfono vertical pasa a una columna.
  */
 import { fontLinks } from './fonts.js'
+import { plural } from './common.js'
 import type { LbBlock, LbContent, LbLesson } from './blocks.js'
 import type { LbDirectives } from './directives.js'
 import {
@@ -26,7 +27,6 @@ import {
   escapeHtml,
   inline,
   mediaTag,
-  plural,
   prose,
   renderBlock,
   widgetsScript,

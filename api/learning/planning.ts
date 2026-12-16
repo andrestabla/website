@@ -14,10 +14,11 @@
  * resto del módulo, solo propone: quien edita decide qué campos aplica.
  */
 import { denied, guard, requireModule } from '../_lib/lb-auth.js'
-import { generateJsonWithAI } from '../_lib/ai.js'
-import { enqueueAiJob, localWorkerOnline, readAiJob } from '../_lib/lb-ai-queue.js'
+import { AiOfflineError, aiRoute, ownJson } from '../_lib/lb-ai-route.js'
+import { enqueueAiJob, readAiJob } from '../_lib/lb-ai-queue.js'
 import { lbFolders, lbPlannings, lbPlanningSources, lbWorkspaces, usersByIds } from '../_lib/lb-store.js'
 import { ATTACHMENT_MAX_BYTES, extractMarkdown } from '../_lib/quote-attachments.js'
+import { can } from '../../src/learning/lib/roles.js'
 import { folderPath, folderSpec, type LbFolderNode } from '../../src/learning/lib/folders.js'
 import { sanitizeDirectives } from '../../src/learning/lib/directives.js'
 import { LB_RESOURCE_KINDS, kindSpec } from '../../src/learning/lib/resources.js'
@@ -60,6 +61,15 @@ function finishProposal(data: any, current: LbPlanning) {
   return { proposal, changed, notes: text(data?.notes, 600) }
 }
 
+/** Las piezas que propuso la IA, saneadas y sin repetir lo que ya hay. */
+function finishSuggestions(data: any, have: string[], kinds: readonly string[]) {
+  const seen = new Set<string>(have.map((title) => String(title).toLowerCase()))
+  return (Array.isArray(data?.suggestions) ? data.suggestions : [])
+    .map((row: any) => ({ kind: String(row?.kind || '').toUpperCase(), title: text(row?.title, 110).replace(/\.$/, ''), why: text(row?.why, 260) }))
+    .filter((row: any) => kinds.includes(row.kind) && row.title && !seen.has(row.title.toLowerCase()) && !!seen.add(row.title.toLowerCase()))
+    .slice(0, 8)
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST')
@@ -80,7 +90,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const spec = folderSpec(folder.type)
 
     // Sugerir qué crear no toca la planeación: la pide quien puede crear recursos.
-    const writes = op !== 'get' && op !== 'suggest'
+    const writes = op !== 'get' && op !== 'suggest' && op !== 'job'
     // La planeación es material de trabajo: la lee el equipo, no el invitado.
     const check = await guard(req, folder.workspaceId, writes ? 'planning.manage' : op === 'suggest' ? 'resource.create' : 'comment.view', gate.session)
     if (!check.ok) return denied(res, check)
@@ -213,13 +223,16 @@ REGLAS:
 Devuelve SOLO un objeto JSON, sin Markdown alrededor, con esta forma exacta:
 { "suggestions": [ { "kind": "", "title": "", "why": "" } ] }`
 
-      const { providerUsed, data } = await generateJsonWithAI({ prompt, provider: 'claude-first', temperature: 0.4, maxTokens: 2500 })
-      const seen = new Set<string>(have.map((title: string) => title.toLowerCase()))
-      const suggestions = (Array.isArray((data as any)?.suggestions) ? (data as any).suggestions : [])
-        .map((row: any) => ({ kind: String(row?.kind || '').toUpperCase(), title: text(row?.title, 110).replace(/\.$/, ''), why: text(row?.why, 260) }))
-        .filter((row: any) => (kinds as readonly string[]).includes(row.kind) && row.title && !seen.has(row.title.toLowerCase()) && !!seen.add(row.title.toLowerCase()))
-        .slice(0, 8)
-      return res.status(200).json({ ok: true, providerUsed, suggestions })
+      const route = await aiRoute(workspace)
+      if (route.via === 'claude') {
+        const jobId = await enqueueAiJob({
+          kind: 'planning.suggest', workspaceId: folder.workspaceId, folderId, requestedById: check.session.userId, prompt,
+          options: { json: true, context: { suggest: true, have, kinds: [...kinds] } },
+        })
+        return res.status(200).json({ ok: true, queued: true, jobId })
+      }
+      const { providerUsed, data } = await ownJson(route.key, prompt, 2500, 0.4)
+      return res.status(200).json({ ok: true, providerUsed, suggestions: finishSuggestions(data, have, kinds) })
     }
 
     if (op === 'propose') {
@@ -275,9 +288,10 @@ REGLAS:
 Devuelve SOLO un objeto JSON, sin Markdown alrededor, con esta forma exacta:
 { "outcomes": [""], "methodology": "", "duration": "", "credits": null, "area": "", "activities": [""], "tools": [""], "references": [""], "notes": "" }`
 
-      // Con la Mac en línea, el trabajo va a su cola y la interfaz espera el
-      // resultado; sin ella, se responde aquí con el proveedor de respaldo.
-      if (await localWorkerOnline()) {
+      // Sin clave propia lo atiende Claude desde su cola y la interfaz espera el
+      // resultado; con ella, se responde aquí.
+      const route = await aiRoute(workspace)
+      if (route.via === 'claude') {
         const jobId = await enqueueAiJob({
           kind: 'planning.propose',
           workspaceId: folder.workspaceId,
@@ -288,7 +302,7 @@ Devuelve SOLO un objeto JSON, sin Markdown alrededor, con esta forma exacta:
         })
         return res.status(200).json({ ok: true, queued: true, jobId })
       }
-      const { providerUsed, data } = await generateJsonWithAI({ prompt, provider: 'claude-first', temperature: 0.3, maxTokens: 8000 })
+      const { providerUsed, data } = await ownJson(route.key, prompt, 8000)
       return res.status(200).json({ ok: true, providerUsed, ...finishProposal(data, current) })
     }
 
@@ -297,12 +311,21 @@ Devuelve SOLO un objeto JSON, sin Markdown alrededor, con esta forma exacta:
       if (!job || job.folderId !== folderId) return res.status(404).json({ ok: false, error: 'Ese trabajo no existe' })
       if (job.status === 'ERROR') return res.status(200).json({ ok: true, status: 'ERROR', error: job.error })
       if (job.status !== 'DONE') return res.status(200).json({ ok: true, status: job.status })
-      const current = sanitizePlanning((job.options.context as any)?.current)
+      const context = (job.options.context || {}) as any
+      // Lo recoge quien pudo pedirlo: una sugerencia es de quien crea recursos; una propuesta, de quien planea.
+      if (!can(check.role, context.suggest ? 'resource.create' : 'planning.manage')) {
+        return res.status(403).json({ ok: false, error: 'Tu rol no puede usar esta propuesta' })
+      }
+      if (context.suggest) {
+        return res.status(200).json({ ok: true, status: 'DONE', providerUsed: 'claude-mac', suggestions: finishSuggestions(job.result?.data, context.have || [], context.kinds || []) })
+      }
+      const current = sanitizePlanning(context.current)
       return res.status(200).json({ ok: true, status: 'DONE', providerUsed: 'claude-mac', ...finishProposal(job.result?.data, current) })
     }
 
     return res.status(400).json({ ok: false, error: `Operación desconocida: ${op}` })
   } catch (error: any) {
+    if (error instanceof AiOfflineError) return res.status(error.status).json({ ok: false, error: error.message })
     console.error('api/learning/planning error', error)
     return res.status(500).json({ ok: false, error: error?.message || 'Error interno' })
   }

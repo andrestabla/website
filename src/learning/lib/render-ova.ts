@@ -23,6 +23,7 @@
  * a cada cambio; siendo una sola, no pueden.
  */
 import { fontLinks } from './fonts.js'
+import { plural } from './common.js'
 import type { LbBlock, LbContent, LbItem } from './blocks.js'
 import type { LbDirectives } from './directives.js'
 import { renderOvaSlidesHtml } from './render-ova-slides.js'
@@ -1040,12 +1041,6 @@ export function cleanTitle(title: unknown, label: string): string {
   let stripped = text
   while (rotulo.test(stripped)) stripped = stripped.replace(rotulo, '')
   return stripped || text
-}
-
-/** «Lección» → «Lecciones», «Tema» → «Temas». */
-export function plural(label: string, count: number): string {
-  if (count === 1) return label
-  return /[aeiouáéíóú]$/i.test(label) ? `${label}s` : `${label.replace(/ó(n)$/i, 'o$1')}es`
 }
 
 function renderRiseCover(content: LbContent, meta: LbRenderMeta, label: string): string {

@@ -41,6 +41,7 @@ export function IntegrationsPanel({ workspaceId }: { workspaceId: string }) {
   const [providers, setProviders] = useState<LbProviderStatus[] | null>(null)
   const [specs, setSpecs] = useState<Record<LbProvider, LbProviderSpec> | null>(null)
   const [platformReady, setPlatformReady] = useState<Partial<Record<LbProvider, boolean>>>({})
+  const [claudeOnline, setClaudeOnline] = useState<boolean | undefined>(undefined)
   const [error, setError] = useState('')
 
   // Se pide una vez por workspace. La bandera evita que una respuesta
@@ -54,6 +55,7 @@ export function IntegrationsPanel({ workspaceId }: { workspaceId: string }) {
         setProviders(payload.providers)
         setSpecs(payload.specs)
         setPlatformReady(payload.platformReady)
+        setClaudeOnline(payload.claudeOnline)
       })
       .catch((caught: unknown) => {
         if (cancelled) return
@@ -76,9 +78,9 @@ export function IntegrationsPanel({ workspaceId }: { workspaceId: string }) {
   return (
     <div className="space-y-4">
       <p className="text-lb-sm leading-relaxed text-slate-500">
-        Mientras no se declare nada, este workspace usa las integraciones de la plataforma. Declara
-        una clave aquí solo cuando el cliente ponga la suya: a partir de ese momento, todo lo que se
-        produzca en este workspace se cargará a su cuenta.
+        Mientras no se declare una clave, todas las peticiones de IA de este workspace las atiende
+        Claude. Declara una aquí solo cuando el cliente ponga la suya: a partir de ese momento, lo que
+        se produzca con ella se cargará a su cuenta.
       </p>
 
       {LB_PROVIDERS.map((key) => {
@@ -90,6 +92,7 @@ export function IntegrationsPanel({ workspaceId }: { workspaceId: string }) {
             spec={specs[key]}
             status={status}
             platformReady={!!platformReady[key]}
+            claudeOnline={claudeOnline}
             workspaceId={workspaceId}
             onSaved={(next) => setProviders(next)}
           />
@@ -103,12 +106,14 @@ function ProviderCard({
   spec,
   status,
   platformReady,
+  claudeOnline,
   workspaceId,
   onSaved,
 }: {
   spec: LbProviderSpec
   status: LbProviderStatus
   platformReady: boolean
+  claudeOnline?: boolean
   workspaceId: string
   onSaved: (next: LbProviderStatus[]) => void
 }) {
@@ -158,21 +163,22 @@ function ProviderCard({
     }
   }
 
-  const unavailable = status.source === 'none' && !spec.inheritable
+  const byClaude = status.source === 'none' && !!spec.claude
+  const unavailable = status.source === 'none' && !spec.inheritable && !byClaude
 
   return (
     <section className="rounded-xl border border-slate-200 bg-white">
       <header className="flex flex-wrap items-center gap-3 px-4 py-3">
         <div className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${
-          status.source === 'none' ? 'bg-slate-100 text-slate-500' : 'bg-lb-accent-50 text-lb-accent-600'
+          status.source === 'none' && !byClaude ? 'bg-slate-100 text-slate-500' : 'bg-lb-accent-50 text-lb-accent-600'
         }`}>
           <Plug size={16} />
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <h4 className="text-lb-base font-black tracking-tight">{spec.label}</h4>
-            <span className={`rounded-full border px-2 py-0.5 text-lb-2xs font-bold ${SOURCE_STYLE[status.source]}`}>
-              {SOURCE_LABEL[status.source]}
+            <span className={`rounded-full border px-2 py-0.5 text-lb-2xs font-bold ${byClaude ? SOURCE_STYLE.inherited : SOURCE_STYLE[status.source]}`}>
+              {byClaude ? 'Lo atiende Claude' : SOURCE_LABEL[status.source]}
             </span>
           </div>
           <p className="mt-0.5 text-lb-sm text-slate-500">{spec.purpose}</p>
@@ -185,6 +191,13 @@ function ProviderCard({
         </button>
       </header>
 
+      {byClaude && !open && (
+        <p className={`border-t px-4 py-2 text-lb-xs ${claudeOnline === false ? 'border-amber-100 bg-amber-50 text-amber-800' : 'border-slate-100 text-slate-500'}`}>
+          {claudeOnline === false
+            ? 'Claude no está en línea ahora: la Mac que atiende las peticiones está apagada o sin conexión.'
+            : 'Claude escribe, revisa y dibuja las figuras. No hace falta ninguna clave.'}
+        </p>
+      )}
       {unavailable && !open && (
         <p className="border-t border-amber-100 bg-amber-50 px-4 py-2 text-lb-xs text-amber-800">
           La plataforma no tiene cuenta de {spec.label}: mientras el cliente no ponga la suya, esta
