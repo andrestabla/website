@@ -23,6 +23,7 @@ import { docToDocx } from './lb-doc-docx.js'
 import { guionToPptx, imageSize } from './lb-doc-pptx.js'
 import type { LbDirectives } from '../../src/learning/lib/directives.js'
 import { docIsEmpty, docText, docUnits, isDoc, renderDocHtml, type LbDocNode } from '../../src/learning/lib/doc.js'
+import { readScript, scriptText, type LbScriptState } from '../../src/learning/lib/video-script.js'
 import {
   LB_DOC_STAGES, LB_DOC_STAGE_FORMATS, LB_DOC_STAGE_LABEL, stageAnchor, stageFormatOf,
   type LbDocStage, type LbStageDocRow, type LbStageState,
@@ -266,6 +267,34 @@ export async function stageDocText(
   const loaded = live ? await versionForEditing(workspace, live) : null
   if (loaded?.doc) return docText(loaded.doc, max)
   return (loaded?.html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
+}
+
+/**
+ * La locución del guion aprobado de un video. La versión aprobada es la que
+ * estaba vigente cuando se dio el visto bueno: una subida después todavía no lo tiene.
+ */
+export async function approvedScript(resourceId: string, workspace: { id?: string; integrations?: unknown } | null): Promise<LbScriptState> {
+  const [row, docs] = await Promise.all([
+    lbStages().findUnique({ where: { resourceId_stage: { resourceId, stage: 'GUION' } }, select: { status: true, statusAt: true } }),
+    lbStageDocs().findMany({ where: { resourceId, stage: 'GUION' }, orderBy: { version: 'desc' }, select: { version: true, format: true, htmlUrl: true, createdAt: true } }),
+  ])
+  if (!docs.length) return { gap: 'sin-guion', message: 'Este video todavía no tiene guion. Escríbelo o súbelo en la etapa Guion y apruébalo: de ahí sale la locución.' }
+  const doc = row?.status !== 'APROBADA' ? null
+    : row.statusAt ? docs.find((item: any) => new Date(item.createdAt).getTime() <= new Date(row.statusAt).getTime()) : docs[0]
+  if (!doc) return { gap: 'sin-aprobar', message: 'El guion no está aprobado. Al aprobarlo, su locución pasa sola a los planos.' }
+  const loaded = await versionForEditing(workspace, doc)
+  const html = loaded?.doc ? renderDocHtml(loaded.doc) : loaded?.html
+  if (!html) throw new Error('No se pudo abrir el guion aprobado. Inténtalo de nuevo.')
+  const script = readScript(html)
+  if (!script || script === 'varios') {
+    return {
+      gap: script || 'ilegible', text: scriptText(html).slice(0, 200_000),
+      message: script
+        ? 'El guion aprobado trae varios videos en un mismo documento. Copia en los planos la locución del que corresponde: se comprueba contra el documento.'
+        : 'No se reconoce la locución en el guion aprobado. Cópiala en los planos —se comprueba contra el documento— o usa en el guion una tabla con la columna «Lo que se dice».',
+    }
+  }
+  return { version: doc.version, ...script, ...(docs[0].version > doc.version ? { newer: docs[0].version } : {}) }
 }
 
 /** Borra del almacenamiento lo que subieron estas versiones. */

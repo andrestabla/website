@@ -3,7 +3,9 @@
  *
  *   op=status  → en qué van las producciones de este recurso, qué voces ya
  *                están grabadas y si la Mac está en línea
- *   op=produce → encola una producción con el guion tal como está ahora
+ *   op=script  → la locución del guion aprobado, ya separada por escenas
+ *   op=produce → encola una producción con los planos tal como están ahora; la
+ *                definitiva exige que digan lo que dice el guion aprobado
  *   op=cancel  → detiene la que esté en curso
  *   op=file    → junta una subida por trozos (begin y part de import.ts) en un
  *                archivo del recurso: un video propio, una pista de música o
@@ -16,9 +18,11 @@
 import { denied, guard, requireModule } from '../_lib/lb-auth.js'
 import { can, canEditStage } from '../../src/learning/lib/roles.js'
 import { sanitizeVideo, voiceCredits, MUSIC_CREDITS } from '../../src/learning/lib/video.js'
+import { scriptBlock } from '../../src/learning/lib/video-script.js'
 import { familyOf } from '../../src/learning/lib/content.js'
 import { AiOfflineError } from '../_lib/lb-ai-route.js'
 import { cancelVideoJobs, countRecentJobs, enqueueAiJob, localWorkerOnline, videoBeds, videoJobs } from '../_lib/lb-ai-queue.js'
+import { approvedScript } from '../_lib/lb-stages.js'
 import { loadResource } from '../_lib/lb-store.js'
 import { resourceFolder, uploadPartKey, workspaceBucket } from '../_lib/lb-storage.js'
 
@@ -72,6 +76,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       })
     }
 
+    if (op === 'script') return res.status(200).json({ ok: true, script: await approvedScript(resourceId, workspace) })
+
     if (op === 'cancel') {
       return res.status(200).json({ ok: true, stopped: await cancelVideoJobs(resourceId) })
     }
@@ -80,6 +86,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!can(check.role, 'ai.use')) return res.status(403).json({ ok: false, error: 'Tu rol no usa el asistente' })
       const content = sanitizeVideo(body.content)
       if (!content.shots.length) return res.status(400).json({ ok: false, error: 'El guion no tiene planos.' })
+      // La prueba de ritmo es libre; lo que se va a publicar dice el guion aprobado.
+      if (content.production?.voice !== 'prueba') {
+        const block = scriptBlock(content, await approvedScript(resourceId, workspace))
+        if (block) return res.status(409).json({ ok: false, error: block })
+      }
       if (!(await localWorkerOnline())) throw new AiOfflineError()
       const jobs = await videoJobs(resourceId, 3)
       if (jobs.some((job) => job.status === 'QUEUED' || job.status === 'RUNNING')) {

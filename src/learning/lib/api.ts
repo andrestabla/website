@@ -8,6 +8,7 @@ import type { LbFinal } from './final.js'
 import type { LbMirrorContent } from './mirror.js'
 import type { LbPodcastContent } from './podcast.js'
 import type { LbVideoContent, LbVideoProduction } from './video.js'
+import type { LbScriptState } from './video-script.js'
 import type { LbCapability, LbRole } from './roles.js'
 import type { LbResourceKind, LbShareMode, LbStatus } from './resources.js'
 import type { LbReviewTarget } from './review.js'
@@ -626,6 +627,8 @@ export const learningApi = {
     produce: (resourceId: string, content: LbVideoContent): Promise<{ jobId: string }> =>
       post('/api/learning/video', { op: 'produce', resourceId, content }),
     cancel: (resourceId: string): Promise<{ stopped: number }> => post('/api/learning/video', { op: 'cancel', resourceId }),
+    /** La locución del guion aprobado, o por qué no la hay. */
+    script: (resourceId: string): Promise<{ script: LbScriptState }> => post('/api/learning/video', { op: 'script', resourceId }),
     /** Un video, una música o unos subtítulos: sube por trozos y devuelve su dirección. */
     file: async (resourceId: string, file: File, onStep?: (share: number) => void): Promise<VideoFile> => {
       const bytes = new Uint8Array(await file.arrayBuffer())

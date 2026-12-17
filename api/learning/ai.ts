@@ -28,7 +28,9 @@ import { enqueueAiJob, readAiJob } from '../_lib/lb-ai-queue.js'
 import { LB_BLOCK_SPECS, sanitizeBlock, type LbBlock, type LbBlockType } from '../../src/learning/lib/blocks.js'
 import { familyOf, sanitizeResourceContent, validateResourceContent, type LbResourceContent } from '../../src/learning/lib/content.js'
 import { kindSpec } from '../../src/learning/lib/resources.js'
-import { stageDocText } from '../_lib/lb-stages.js'
+import { approvedScript, stageDocText } from '../_lib/lb-stages.js'
+import { applyScript, hasScript } from '../../src/learning/lib/video-script.js'
+import type { LbVideoContent } from '../../src/learning/lib/video.js'
 import { hasSubstance, keepMedia, produceShape } from '../_lib/lb-produce.js'
 import type { LbDirectives } from '../../src/learning/lib/directives.js'
 
@@ -130,6 +132,13 @@ function finishContent(kind: string, data: any, directives: LbDirectives, previo
   return { content: proposal, issues: validateResourceContent(kind, proposal, directives) }
 }
 
+/** En un video, la IA propone imágenes, rótulos y ritmo; lo que se dice es lo aprobado, palabra por palabra. */
+async function withApprovedScript(resource: any, workspace: any, data: any, directives: LbDirectives) {
+  if (familyOf(resource.kind) !== 'video' || !Array.isArray(data?.shots)) return data
+  const script = await approvedScript(resource.id, workspace).catch(() => null)
+  return hasScript(script) ? applyScript(sanitizeResourceContent(resource.kind, data, directives) as LbVideoContent, script) : data
+}
+
 /** Un retoque que la IA propone sobre la pieza producida. */
 type PieceChange =
   | { op: 'text'; at: number; value: string }
@@ -201,7 +210,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (!piece) return res.status(200).json({ ok: true, status: 'ERROR', error: 'La IA no devolvió retoques utilizables. Reintenta o di el cambio de otra forma.' })
         return res.status(200).json({ ok: true, status: 'DONE', providerUsed: 'claude-mac', ...piece })
       }
-      const finished = finishContent(resource.kind, job.result?.data, directives, content)
+      const finished = finishContent(resource.kind, await withApprovedScript(resource, workspace, job.result?.data, directives), directives, content)
       if (!finished) return res.status(200).json({ ok: true, status: 'ERROR', error: 'La IA no devolvió un recurso utilizable. Reintenta o ajusta la indicación.' })
       return res.status(200).json({ ok: true, status: 'DONE', providerUsed: 'claude-mac', ...finished })
     }
@@ -385,7 +394,7 @@ Devuelve el contenido completo ya modificado, conservando intacto (con sus ids) 
     }
 
     const { providerUsed, data } = await ownJson(route.key, prompt, 16_000, 0.4)
-    const finished = finishContent(resource.kind, data, directives, content)
+    const finished = finishContent(resource.kind, await withApprovedScript(resource, workspace, data, directives), directives, content)
     if (!finished) {
       return res.status(502).json({ ok: false, error: 'La IA no devolvió un recurso utilizable. Reintenta o ajusta la indicación.' })
     }

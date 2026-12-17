@@ -1314,6 +1314,7 @@ export function ResourceBuilder() {
                         key={editorNonce} resourceId={resource.id} title={resource.title} workspaceName={workspaceName} content={content as LbVideoContent} directives={directives} onChange={onContentChange}
                         update={updateVideo}
                         mayProduce={can(role, 'ai.use')}
+                        guion={`${stages?.progress?.guion?.status || ''}:${stageState('GUION')?.docs[0]?.version || 0}`} openGuion={() => openStage('guion')}
                         publishing={{
                           may: can(role, 'resource.publish'), published, pending: pendingPublish, busy: busy === 'publish' || busy === 'republish',
                           publish: togglePublish, update: updatePublication,

@@ -75,6 +75,8 @@ export type LbVideoContent = {
   }
   /** Cómo se produce: la voz, la música y los formatos elegidos. */
   production?: LbVideoProduction
+  /** La versión aprobada del guion de la que salió la locución (video-script.ts). */
+  script?: { version: number }
   shots: LbShot[]
 }
 
@@ -138,6 +140,8 @@ export function sanitizeVideo(value: unknown): LbVideoContent {
     }
   }
   if (raw.production && typeof raw.production === 'object') content.production = sanitizeProduction(raw.production)
+  const version = Number((raw.script as { version?: unknown } | undefined)?.version)
+  if (Number.isInteger(version) && version > 0) content.script = { version }
   return content
 }
 
