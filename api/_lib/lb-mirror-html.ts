@@ -2213,7 +2213,7 @@ const EDITOR_BRIDGE = `
         it.appendChild(rest); marcar();
       }
       apuntar(it, rotulo + ' ' + e.value);
-      if (e.tipo === 'text') textoCampos.push({ e: e, it: it, area: c });
+      if (e.tipo === 'text') textoCampos.push({ e: e, it: it, area: c, alAbrir: String(e.value).trim() });
       return it;
     }
     function rotuloDe(e){ return esNum(e.clave) ? (e.tipo === 'text' ? 'Texto' : 'Valor') : humano(e.clave); }
@@ -2651,7 +2651,8 @@ const EDITOR_BRIDGE = `
     // Un texto del documento que el programa repite: se cambia en los dos sitios.
     window.__lbGuionCambiar = function(antes, ahora){
       textoCampos.forEach(function(c){
-        if (c.e.original !== antes || c.area.value === ahora) return;
+        // Se reconoce por lo que decía de origen o, si ya se había retocado, por lo que decía al abrir.
+        if ((c.e.original !== antes && c.alAbrir !== antes) || c.area.value === ahora) return;
         c.area.value = ahora; c.it.classList.add('c');
         avisar({ type: 'script', at: c.e.at, value: ahora });
       });
