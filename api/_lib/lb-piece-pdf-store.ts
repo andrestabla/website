@@ -11,7 +11,7 @@ import type { LbBucket } from './lb-storage.js'
 import type { LbPackage, LbPatch } from '../../src/learning/lib/final.js'
 
 /** Al cambiar la forma de componerlos, los guardados dejan de valer. */
-const ENGINE = '1'
+const ENGINE = '2'
 
 export const folderOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '')
 const isPdf = (path: string) => /\.pdf$/i.test(path)

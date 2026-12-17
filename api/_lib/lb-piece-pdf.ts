@@ -7,8 +7,8 @@
  * corregida y el PDF viejo. Aquí se imprime otra vez desde la página corregida.
  *
  * Solo se toca un PDF cuando se comprueba que es la impresión de esa página:
- * se imprime también el original y tienen que coincidir en páginas, en texto y
- * en el sitio que ocupa. Cualquier otro —una guía anexa, una
+ * se imprime también el original y tienen que coincidir en páginas, en texto, en
+ * el sitio que ocupa y en la tipografía. Cualquier otro —una guía anexa, una
  * infografía, una transcripción— se entrega como llegó.
  *
  * Componerlo tarda unos segundos, así que el resultado se guarda junto al
@@ -17,6 +17,7 @@
  */
 import { allowed, launch } from './lb-pdf.js'
 import { contentTypeFor, patchedSpots, printEdits } from './lb-mirror-html.js'
+import { familyOf, missingFonts } from './lb-piece-fonts.js'
 import { copyStamps, findStamps, type PdfText } from './lb-pdf-stamp.js'
 import { ensurePdfRuntime } from './quote-attachments.js'
 import { folderOf, storePdf, storedPdfs, type Job, type PieceAt, type PiecePdf } from './lb-piece-pdf-store.js'
@@ -25,13 +26,14 @@ import type { LbPatch } from '../../src/learning/lib/final.js'
 /** Un servidor que no existe: lo que la página pida ahí sale del paquete. */
 const HERE = 'https://pieza.invalid/'
 
-async function readPdf(data: Buffer): Promise<{ texts: PdfText[][]; heights: number[]; width: number; letters: string }> {
+async function readPdf(data: Buffer): Promise<{ texts: PdfText[][]; heights: number[]; width: number; letters: string; families: Map<string, number> }> {
   await ensurePdfRuntime()
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
   const task = getDocument({ data: new Uint8Array(data), verbosity: 0 })
   try {
     const doc = await task.promise
     const texts: PdfText[][] = [], heights: number[] = []
+    const families = new Map<string, number>()
     let width = 0
     for (let i = 1; i <= doc.numPages; i += 1) {
       const page = await doc.getPage(i)
@@ -39,9 +41,17 @@ async function readPdf(data: Buffer): Promise<{ texts: PdfText[][]; heights: num
       heights.push(size.height)
       width ||= size.width
       const content = await page.getTextContent()
+      // Las tipografías solo quedan a mano después de leer las órdenes de la página.
+      await page.getOperatorList()
+      for (const item of content.items) {
+        if (!('str' in item) || !page.commonObjs.has(item.fontName)) continue
+        const letters = item.str.replace(/[^\p{L}]/gu, '').length
+        const family = familyOf(String(page.commonObjs.get(item.fontName)?.name || ''))
+        if (letters) families.set(family, (families.get(family) || 0) + letters)
+      }
       texts.push(content.items.flatMap((item) => ('str' in item ? [{ text: item.str, x: item.transform[4], y: item.transform[5], width: item.width, size: Math.hypot(item.transform[2], item.transform[3]) }] : [])))
     }
-    return { texts, heights, width, letters: texts.flat().map((row) => row.text).join('').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') }
+    return { texts, heights, width, families, letters: texts.flat().map((row) => row.text).join('').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') }
   } finally {
     await task.destroy().catch(() => undefined)
   }
@@ -68,8 +78,15 @@ function aligned(printed: PdfText[][], delivered: PdfText[][]): number {
   return total ? hits / total : 0
 }
 
+/** Qué parte de las letras impresas usa una tipografía del PDF entregado. */
+function sameType(printed: Map<string, number>, delivered: Map<string, number>): number {
+  let hits = 0, total = 0
+  for (const [family, letters] of printed) { total += letters; if (delivered.has(family)) hits += letters }
+  return total ? hits / total : 0
+}
+
 /** Imprime una página del paquete sin ejecutar sus scripts, con sus propios archivos a mano. */
-async function print(browser: any, html: string, path: string, read: (path: string) => Promise<Buffer | null>, paper: { width: string; height: string }, program = ''): Promise<Buffer> {
+async function print(browser: any, html: string, path: string, read: (path: string) => Promise<Buffer | null>, paper: { width: string; height: string }, fonts: string, program = ''): Promise<Buffer> {
   const page = await browser.newPage()
   try {
     await page.setJavaScriptEnabled(false)
@@ -86,7 +103,7 @@ async function print(browser: any, html: string, path: string, read: (path: stri
       act.catch(() => request.abort().catch(() => undefined))
     })
     await page.emulateMediaType('print')
-    const base = `<base href="${HERE}${folderOf(path)}">`
+    const base = `<base href="${HERE}${folderOf(path)}"><style>${fonts}</style>`
     const ready = html.replace(/ loading="lazy"/g, '')
     await page.setContent(/<head[^>]*>/i.test(ready) ? ready.replace(/<head[^>]*>/i, (match) => `${match}${base}`) : `${base}${ready}`, { waitUntil: 'load', timeout: 25_000 })
     if (program) await page.evaluate(program)
@@ -94,6 +111,8 @@ async function print(browser: any, html: string, path: string, read: (path: stri
       Promise.all([document.fonts.ready].concat(Array.from(document.images).map(function(img){ return img.decode().catch(function(){}) }))),
       new Promise(function(done){ setTimeout(done, 12000) })
     ]).then(function(){})`)
+    // Con una tipografía a medias el texto se correría: mejor intentarlo en otro momento.
+    if (await page.evaluate(`Array.from(document.fonts).some(function(face){ return face.status === 'error' || face.status === 'loading' })`)) throw new Error('No cargaron las tipografías de la pieza')
     return Buffer.from(await page.pdf({ ...paper, printBackground: true, preferCSSPageSize: true, tagged: true, outline: true, timeout: 45_000 }))
   } finally {
     await page.close().catch(() => undefined)
@@ -138,11 +157,12 @@ export async function reprint(browser: any, job: Pick<Job, 'html' | 'pdf' | 'pag
   const delivered = await readPdf(job.pdf)
   // El papel del entregado, por si la hoja de estilo de la pieza no dice el suyo.
   const paper = { width: `${delivered.width / 72}in`, height: `${delivered.heights[0] / 72}in` }
-  const before = await readPdf(await print(browser, job.html, job.page, read, paper))
-  if (before.heights.length !== delivered.heights.length || shared(before.letters, delivered.letters) < 0.95 || aligned(before.texts, delivered.texts) < 0.5) return null
+  const fonts = await missingFonts(job.html)
+  const before = await readPdf(await print(browser, job.html, job.page, read, paper, fonts))
+  if (before.heights.length !== delivered.heights.length || shared(before.letters, delivered.letters) < 0.95 || aligned(before.texts, delivered.texts) < 0.5 || sameType(before.families, delivered.families) < 0.97) return null
   if (!(await sameSpots(browser, job.html, job.page, job.patches, read))) return null
   const edits = printEdits(job.html, job.patches)
-  const fresh = await print(browser, edits.html, job.page, read, paper, edits.program)
+  const fresh = await print(browser, edits.html, job.page, read, paper, fonts, edits.program)
   const data = await copyStamps(fresh, job.pdf, findStamps(delivered.texts, before.texts, delivered.heights))
   const after = await readPdf(data)
   return { data, repaged: after.heights.length !== delivered.heights.length }
