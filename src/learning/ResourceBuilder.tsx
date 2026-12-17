@@ -49,6 +49,7 @@ import { StagePanel } from './editor/StagePanel'
 import type { TeamMember } from './CommentBits'
 import { StageWriter } from './editor/StageWriter'
 import { createImage, ResourceIdContext, type ImageChoice } from './editor/ImageUpload'
+import { AssistContext } from './editor/LiveAssist'
 import { UnsavedDialog } from './builder/UnsavedDialog'
 import { useTrail } from './builder/useTrail'
 import type { WriterGuard } from './editor/StageWriter'
@@ -1066,6 +1067,7 @@ export function ResourceBuilder() {
 
   return (
     <ResourceIdContext.Provider value={resource.id}>
+    <AssistContext.Provider value={mayFix}>
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
       {dialogs}
       {leaving && (
@@ -1427,6 +1429,7 @@ export function ResourceBuilder() {
         )}
       </div>
     </div>
+    </AssistContext.Provider>
     </ResourceIdContext.Provider>
   )
 }

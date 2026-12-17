@@ -31,7 +31,7 @@ import { kindSpec } from '../../src/learning/lib/resources.js'
 import { approvedScript, stageDocText } from '../_lib/lb-stages.js'
 import { applyScript, hasScript } from '../../src/learning/lib/video-script.js'
 import { withBumpers, type LbVideoContent } from '../../src/learning/lib/video.js'
-import { hasSubstance, keepMedia, produceShape } from '../_lib/lb-produce.js'
+import { finishPart, hasSubstance, keepMedia, partPrompt, produceShape } from '../_lib/lb-produce.js'
 import type { LbDirectives } from '../../src/learning/lib/directives.js'
 
 type VercelRequest = any
@@ -174,6 +174,8 @@ function finishPiece(data: any, allowed: LbBlockType[]): { changes: PieceChange[
   return changes.length || summary ? { changes, summary } : null
 }
 
+const NO_PART = 'La IA no devolvió una propuesta utilizable. Reintenta o di el cambio de otra forma.'
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST')
@@ -206,6 +208,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!job || job.resourceId !== resourceId) return res.status(404).json({ ok: false, error: 'Ese trabajo no existe' })
       if (job.status === 'ERROR') return res.status(200).json({ ok: true, status: 'ERROR', error: job.error })
       if (job.status !== 'DONE') return res.status(200).json({ ok: true, status: job.status })
+      if (job.options?.context?.part) {
+        const part = finishPart(job.result?.data)
+        return res.status(200).json(part ? { ok: true, status: 'DONE', providerUsed: 'claude-mac', ...part } : { ok: true, status: 'ERROR', error: NO_PART })
+      }
       if (job.options?.context?.piece) {
         const piece = finishPiece(job.result?.data, directives.instructional.blocks.filter((type) => type !== 'continue'))
         if (!piece) return res.status(200).json({ ok: true, status: 'ERROR', error: 'La IA no devolvió retoques utilizables. Reintenta o di el cambio de otra forma.' })
@@ -289,6 +295,33 @@ ${blockGuide(allowed)}
       const piece = finishPiece(answer.data, allowed)
       if (!piece) return res.status(502).json({ ok: false, error: 'La IA no devolvió retoques utilizables. Reintenta o di el cambio de otra forma.' })
       return res.status(200).json({ ok: true, providerUsed: answer.providerUsed, ...piece })
+    }
+
+    // Un ajuste sobre una sola parte del recurso. Los textos los manda el editor,
+    // numerados, porque pueden llevar cambios que todavía no se han guardado.
+    if (op === 'part') {
+      const instruction = text(body.instruction, 2000)
+      if (!instruction) return res.status(400).json({ ok: false, error: 'Dime qué quieres cambiar' })
+      const rows = (Array.isArray(body.rows) ? body.rows.slice(0, 120) : []).flatMap((row: any) => {
+        const n = natural(row?.n)
+        return n !== null && typeof row.text === 'string' && row.text.trim() ? [{ n, label: text(row.label, 40), text: row.text.slice(0, 6000) }] : []
+      })
+      if (!rows.length) return res.status(400).json({ ok: false, error: 'Esta parte no tiene textos que ajustar' })
+      if (rows.reduce((sum: number, row: { text: string }) => sum + row.text.length, 0) > 40_000) return res.status(400).json({ ok: false, error: 'Esta parte es demasiado larga para ajustarla de una vez' })
+      const prompt = partPrompt({ workspace: workspace.name, title: resource.title, kind: kindSpec(resource.kind).label, course: resource.course || '', directives, rows, around: text(body.around, 4000), instruction })
+
+      const route = await aiRoute(workspace)
+      if (route.via === 'claude') {
+        const jobId = await enqueueAiJob({
+          kind: 'resource.revise', workspaceId: resource.workspaceId, resourceId, requestedById: check.session.userId,
+          prompt, options: { json: true, context: { part: true } },
+        })
+        return res.status(200).json({ ok: true, queued: true, jobId })
+      }
+      const answer = await ownJson(route.key, prompt, 12_000)
+      const part = finishPart(answer.data)
+      if (!part) return res.status(502).json({ ok: false, error: NO_PART })
+      return res.status(200).json({ ok: true, providerUsed: answer.providerUsed, ...part })
     }
 
     // Las fuentes de datos abiertas del workspace se le nombran a la IA para

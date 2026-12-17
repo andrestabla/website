@@ -12,6 +12,7 @@
  * fotogramas, los fondos— no se pierde al aplicar su propuesta: se conserva
  * del contenido anterior para cada pieza que mantenga su id.
  */
+import type { LbDirectives } from '../../src/learning/lib/directives.js'
 import { familyOf, type LbFamily, type LbResourceContent } from '../../src/learning/lib/content.js'
 
 const SHAPES: Record<Exclude<LbFamily, 'blocks' | 'mirror'>, string> = {
@@ -224,4 +225,50 @@ export function keepMedia(kind: string, previous: LbResourceContent, next: LbRes
   const art = (before.cover as { art?: string } | undefined)?.art
   if (art && after.cover) (after.cover as { art?: string }).art = art
   return after as LbResourceContent
+}
+
+// ── Ajustar una sola parte del recurso ───────────────────────────────────────
+
+/** Lo que se le pide a la IA para ajustar los textos de una parte, y solo esos. */
+export function partPrompt(at: {
+  workspace: string; title: string; kind: string; course: string; directives: LbDirectives
+  rows: Array<{ n: number; label: string; text: string }>; around: string; instruction: string
+}): string {
+  const style = at.directives.instructional.ai
+  return `Eres editor de recursos educativos digitales de ${at.workspace}. Ajustas UNA parte del recurso «${at.title}» (${at.kind}${at.course ? `, curso «${at.course}»` : ''}). Lo demás del recurso no se toca.
+
+ESTILO DEL WORKSPACE:
+Tono: ${style.tone}
+Nivel de lectura: ${style.readingLevel}
+${style.instructions ? `Manual de estilo del cliente:\n${style.instructions}` : ''}
+${at.around ? `\nLO QUE VA ALREDEDOR (solo para que no desentone ni se repita; no lo cambies):\n${at.around}\n` : ''}
+LOS TEXTOS DE ESTA PARTE, cada uno con su número y su función:
+${JSON.stringify(at.rows)}
+
+PETICIÓN:
+${at.instruction}
+
+Devuelve SOLO este JSON, sin Markdown alrededor:
+{ "summary": "qué cambiaste, en una frase corta", "changes": [ { "n": 0, "value": "el texto nuevo, completo" } ] }
+
+REGLAS
+- En "changes" van solo los textos que cambian, cada uno entero y con su número. No se pueden crear ni eliminar textos.
+- Conserva la función de cada texto: un título sigue siendo un título corto, un rótulo sigue siendo un rótulo.
+- Conserva los enlaces [texto](dirección), las fórmulas, las citas y los marcadores del texto original; los saltos de párrafo son una línea en blanco. Puedes usar **negrita** y *cursiva*, nada de HTML.
+- Si es una pregunta con opciones, no cambies cuál es verdadera ni lo que afirma cada una, y cuida que sigan teniendo una extensión parecida.
+- No inventes cifras, fuentes, citas ni nombres. Un ejemplo que se pida puede ser ilustrativo, sin datos que parezcan reales.
+- Escribe en español formal y natural, con la ortografía de la RAE, salvo que el texto esté en otro idioma.
+- Si la petición no se puede cumplir así, devuelve "changes": [] y di por qué en "summary".`
+}
+
+/** Los textos que la IA propone para una parte del recurso, saneados; null si no dijo nada que sirva. */
+export function finishPart(data: any): { changes: Array<{ n: number; value: string }>; summary: string } | null {
+  const rows: any[] = Array.isArray(data?.changes) ? data.changes.slice(0, 120) : []
+  const changes = rows.flatMap((row) => {
+    const n = Number.isInteger(row?.n) && row.n >= 0 ? (row.n as number) : null
+    const value = typeof row?.value === 'string' ? row.value.replace(/<\/?[a-z][^>]*>/gi, '').trim().slice(0, 6000) : ''
+    return n !== null && value ? [{ n, value }] : []
+  })
+  const summary = typeof data?.summary === 'string' ? data.summary.trim().slice(0, 700) : ''
+  return changes.length || summary ? { changes, summary } : null
 }

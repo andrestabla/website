@@ -594,6 +594,10 @@ export const learningApi = {
     piece: (resourceId: string, instruction: string, rows: AiPieceRow[], onStatus?: AiWaitStatus): Promise<AiPieceAnswer> =>
       waitForAi(post('/api/learning/ai', { op: 'piece', resourceId, instruction, rows }),
         (jobId) => post('/api/learning/ai', { op: 'job', resourceId, jobId }), onStatus),
+    /** Un ajuste sobre los textos de una sola parte del recurso: vuelve como propuesta, texto por texto. */
+    part: (resourceId: string, instruction: string, rows: Array<{ n: number; label: string; text: string }>, around: string, onStatus?: AiWaitStatus): Promise<{ changes: Array<{ n: number; value: string }>; summary: string }> =>
+      waitForAi(post('/api/learning/ai', { op: 'part', resourceId, instruction, rows, around }),
+        (jobId) => post('/api/learning/ai', { op: 'job', resourceId, jobId }), onStatus),
     /** El trabajo que quedó en curso al recargar, si lo hay. */
     resume: (resourceId: string, onStatus?: AiWaitStatus): Promise<AiResourceAnswer> | null =>
       resumeAi(aiJobKey.resource(resourceId), (jobId) => post('/api/learning/ai', { op: 'job', resourceId, jobId }), onStatus),

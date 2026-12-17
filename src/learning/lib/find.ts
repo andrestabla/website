@@ -95,3 +95,73 @@ export function replaceInContent<T>(content: T, query: string, put: string, opti
   })
   return { content: next as T, count }
 }
+
+// ── Los textos de una sola parte, para ajustarlos con el asistente ───────────
+
+/** Cómo se llama cada campo para quien lo lee; lo que no está aquí no se le pide a la IA. */
+const FIELD_LABEL: Record<string, string> = {
+  kicker: 'Antetítulo', title: 'Título', subtitle: 'Subtítulo', summary: 'Presentación', closing: 'Cierre', outcomes: 'Resultado', text: 'Texto', caption: 'Pie',
+  description: 'Descripción', back: 'Reverso', feedback: 'Retroalimentación', match: 'Pareja', label: 'Rótulo', intro: 'Entrada', body: 'Explicación',
+  visual: 'Qué se ve', narration: 'Qué se dice', onScreen: 'En pantalla', outcome: 'Resultado', evidence: 'Evidencia', assessment: 'Evaluación',
+  competencies: 'Competencia', audience: 'A quién va dirigido', prerequisites: 'Requisitos',
+}
+
+export type PartText = { path: string; label: string; text: string }
+
+/** Los textos de la parte señalada y lo que la rodea, para que el ajuste no desentone. */
+export function partTexts(content: unknown, anchor: string): { texts: PartText[]; around: string; approved: boolean } {
+  const all: Array<PartText & { anchor: string }> = []
+  // La locución que viene del guion aprobado se cambia en el guion, no aquí.
+  const locked = !!(content as { script?: unknown } | null)?.script
+  let approved = false
+  walk(content, [], '', (text, path, at) => {
+    const key = [...path].reverse().find((part) => part in FIELD_LABEL) || ''
+    const named = key && (path[path.length - 1] === key || path[path.length - 2] === key)
+    if (named && text.trim()) {
+      if (locked && key === 'narration' && at === anchor) approved = true
+      else all.push({ path: path.join('/'), label: FIELD_LABEL[key], text, anchor: at })
+    }
+    return text
+  })
+  const mine = all.map((row, i) => (row.anchor === anchor ? i : -1)).filter((i) => i >= 0)
+  const near = mine.length ? [...all.slice(Math.max(0, mine[0] - 4), mine[0]), ...all.slice(mine[mine.length - 1] + 1, mine[mine.length - 1] + 4)] : []
+  return {
+    texts: mine.map((i) => ({ path: all[i].path, label: all[i].label, text: all[i].text })),
+    around: near.filter((row) => row.anchor !== anchor).map((row) => row.text.replace(/\s+/g, ' ').slice(0, 400)).join('\n'),
+    approved,
+  }
+}
+
+/** Pone los textos aceptados, salvo los que alguien cambió mientras tanto. No muta lo que recibe. */
+export function putTexts<T>(content: T, changes: Array<{ path: string; from: string; to: string }>): { content: T; put: number } {
+  const byPath = new Map(changes.map((row) => [row.path, row]))
+  let put = 0
+  const next = walk(content, [], '', (text, path) => {
+    const row = byPath.get(path.join('/'))
+    if (!row || row.from !== text) return text
+    put += 1
+    return row.to
+  })
+  return { content: next as T, put }
+}
+
+export type DiffBit = { kind: 'same' | 'new' | 'old'; text: string }
+/** Qué palabras entran y cuáles salen entre dos versiones de un texto. */
+export function wordDiff(from: string, to: string): DiffBit[] {
+  const a = from.match(/\s+|[^\s]+/g) || [], b = to.match(/\s+|[^\s]+/g) || []
+  if (a.length * b.length > 4_000_000) return [{ kind: 'old', text: from }, { kind: 'new', text: to }]
+  const width = b.length + 1
+  const best = new Uint16Array((a.length + 1) * width)
+  for (let i = a.length - 1; i >= 0; i -= 1) for (let j = b.length - 1; j >= 0; j -= 1) {
+    best[i * width + j] = a[i] === b[j] ? best[(i + 1) * width + j + 1] + 1 : Math.max(best[(i + 1) * width + j], best[i * width + j + 1])
+  }
+  const out: DiffBit[] = []
+  const add = (kind: DiffBit['kind'], text: string) => { const last = out[out.length - 1]; if (last?.kind === kind) last.text += text; else out.push({ kind, text }) }
+  let i = 0, j = 0
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) { add('same', a[i]); i += 1; j += 1 }
+    else if (i < a.length && (j >= b.length || best[(i + 1) * width + j] >= best[i * width + j + 1])) { add('old', a[i]); i += 1 }
+    else { add('new', b[j]); j += 1 }
+  }
+  return out
+}

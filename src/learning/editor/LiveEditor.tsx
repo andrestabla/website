@@ -12,9 +12,10 @@
  * se estaba, y solo entonces se cambia por el anterior. Mientras se escribe
  * dentro del recurso no se repinta: el texto ya está en pantalla.
  */
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { forwardRef, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import type { LbContent, LbIssue } from '../lib/blocks'
 import type { LbDirectives } from '../lib/directives'
+import { AssistContext } from './LiveAssist'
 import type { ImageMessage } from './LiveImages'
 import { renderLecturaHtml } from '../lib/render-lectura'
 import { renderOvaHtml, type LbRenderMeta } from '../lib/render-ova'
@@ -32,7 +33,7 @@ export type LiveMessage =
   /** Una parte que se llevó arrastrando junto a otra. */
   | { type: 'place'; anchor: string; target: string; before: boolean }
   | ImageMessage
-  | { type: 'copy' | 'paste' | 'convert'; anchor: string }
+  | { type: 'copy' | 'paste' | 'convert' | 'assist'; anchor: string }
   | { type: 'find' }
   /** Algo de dentro de una unidad (un punto activo, una actividad), por su ruta: se añade a su lista, se quita o se mueve. */
   | { type: 'item'; op: 'add' | 'remove' | 'move'; path: string; x?: number; y?: number; /** En un recurso de bloques: el componente al que pertenece, y el texto que se estaba escribiendo al pedirlo. */ anchor?: string; value?: string }
@@ -325,6 +326,7 @@ const LIVE_BRIDGE = String.raw`
     if (!sel) { bar.classList.remove('is-on'); return; }
     var anchor = selAnchor, kind = kindOf(anchor);
     button(kind === 'unit' ? 'Abrir sus opciones' : kind === 'cover' ? 'Editar la portada' : kind === 'lesson' ? 'Editar el encabezado' : 'Editar', 'Abrir sus opciones', 'lbe-main', function(){ post({ type: 'edit', anchor: anchor }); });
+    if (S.assist) button('Mejorar con IA', 'Ajustar con IA solo los textos de esta parte', '', function(){ post({ type: 'assist', anchor: anchor }); });
     if (S.images && kind === 'cover') {
       button('Imagen del banco', 'Elegir la imagen de la portada en el banco de Magnific', '', function(){ post({ type: 'image', op: 'choose', anchor: anchor }); });
       button('Subir imagen', 'Elegir una imagen de tu equipo. También puedes soltarla encima o pegarla.', '', function(){ chooser.value = ''; chooser.click(); });
@@ -854,6 +856,7 @@ export const LiveFrame = forwardRef<LiveHandle, {
   converts?: string[]
   onMessage: (message: LiveMessage) => void
 }>(function LiveFrame({ html, issues = NO_ISSUES, images = NO_IMAGES, insertImages = false, converts, onMessage }, handle) {
+  const assist = useContext(AssistContext)
   const frames = [useRef<HTMLIFrameElement>(null), useRef<HTMLIFrameElement>(null)]
   const [docs, setDocs] = useState<[string, string]>(['', ''])
   const [active, setActive] = useState(0)
@@ -873,7 +876,7 @@ export const LiveFrame = forwardRef<LiveHandle, {
   }, [issues])
 
   // Lo que identifica una pintura: el recurso y lo que se le señala encima.
-  const extras = useMemo(() => JSON.stringify({ issues: issueMap, images, insert: insertImages, converts }), [issueMap, images, insertImages, converts])
+  const extras = useMemo(() => JSON.stringify({ issues: issueMap, images, insert: insertImages, converts, assist }), [issueMap, images, insertImages, converts, assist])
   const signature = html + extras
 
   useEffect(() => {

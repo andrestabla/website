@@ -27,6 +27,7 @@ import { coverMedia } from '../lib/common'
 import { FindButton, FindPanel, useFind } from './FindPanel'
 import { conversionsFor, convertBlock } from '../lib/convert'
 import { freshBlock, putClip, readClip } from '../lib/clip'
+import { useAssist } from './LiveAssist'
 import { useLiveImages } from './LiveImages'
 import { setAtPath } from './ProducedEditor'
 import {
@@ -311,12 +312,15 @@ export function GuionEditor({
   }
   // Las formas son de la lectura y del OVA; una lectura sin portada no las lleva.
   const undecided = pictures.enabled && !content.cover?.art && !content.cover?.media?.url && content.covers !== false
+  const assist = useAssist<LbContent>({ latest, onChange: commit, onGo: (anchor) => live.current?.go(anchor, true) })
   /** Lo que se hace sobre el recurso llega aquí y cambia el contenido. */
   const onLive = (message: LiveMessage) => {
+    if (message.type === 'assist') { setPanel(null); finder.hide(); assist.open(message.anchor); return }
     if (message.type === 'field') return
+    if (message.type === 'edit' || message.type === 'add' || message.type === 'convert') assist.close()
     if (message.type === 'image' && message.op === 'shapes') { dressCover('shapes'); return }
     if (message.type === 'image') { pictures.onImage(message); return }
-    if (message.type === 'find') { finder.show(); return }
+    if (message.type === 'find') { assist.close(); finder.show(); return }
     if (message.type === 'copy') {
       const at = locate(message.anchor)
       if (at) pictures.say(putClip('blocks', at.block) ? 'Copiado. Elige un componente y pégalo debajo, aquí o en otro recurso.' : 'El navegador no dejó copiar.')
@@ -491,6 +495,7 @@ export function GuionEditor({
   return (
     <div className="relative grid h-full grid-cols-1 md:grid-cols-[240px_minmax(0,1fr)]">
       <div className="pointer-events-none absolute inset-0 z-20 md:left-[240px]">{pictures.dock}</div>
+      {assist.panel}
       {finder.open && <FindPanel content={content} nonce={finder.nonce} onChange={onChange} onGo={goTo} onClose={finder.hide} />}
       {/* Índice */}
       <aside className="border-b border-slate-200 bg-slate-50 p-3 md:border-b-0 md:border-r">

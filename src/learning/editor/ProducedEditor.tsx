@@ -26,6 +26,7 @@ import { renderVideoHtml } from '../lib/render-video'
 import { BLANK, LiveFrame, type LiveHandle, type LiveMessage } from './LiveEditor'
 import { FindButton, FindPanel, useFind } from './FindPanel'
 import { putClip, readClip } from '../lib/clip'
+import { useAssist } from './LiveAssist'
 import { useLiveImages } from './LiveImages'
 import { briefOf, type LbShot } from '../lib/video'
 import type { LbMedia } from '../lib/blocks'
@@ -243,8 +244,11 @@ export function ProducedEditor<T extends object>({
     setFocus((prev) => ({ unit: anchor, n: prev.n + 1 })); setMode('form')
   }
 
+  const assist = useAssist<T>({ latest, onChange: (next) => { latest.current = next; onChange(next) }, onGo: (anchor) => live.current?.go(anchor, true) })
+
   const onLive = async (message: LiveMessage) => {
-    if (message.type === 'find') { finder.show(); return }
+    if (message.type === 'assist') { finder.hide(); assist.open(message.anchor); return }
+    if (message.type === 'find') { assist.close(); finder.show(); return }
     if (message.type === 'copy') {
       const row = rowsOf(content).find((candidate) => `${units.mark}:${candidate.id}` === message.anchor)
       if (row) pictures.say(putClip(family, row) ? 'Copiado. Elige dónde y pégalo debajo, aquí o en otro recurso del mismo tipo.' : 'El navegador no dejó copiar.')
@@ -374,7 +378,7 @@ export function ProducedEditor<T extends object>({
       {banner?.(mode, () => switchMode('studio'))}
       <div className="min-h-0 flex-1">
         {mode === 'live'
-          ? <div className="relative h-full"><LiveFrame ref={live} html={html} images={pictures.enabled ? images : undefined} onMessage={onLive} />{pictures.dock}</div>
+          ? <div className="relative h-full"><LiveFrame ref={live} html={html} images={pictures.enabled ? images : undefined} onMessage={onLive} />{pictures.dock}{assist.panel}</div>
           : mode === 'studio' && studio
             ? studio.render((unit) => { setFocus((prev) => ({ unit, n: prev.n + 1 })); switchMode('form') })
             : children(focus.unit || undefined, focus.n)}
