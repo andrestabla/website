@@ -1403,6 +1403,7 @@ export function ResourceBuilder() {
                   assist={pieceAssist}
                   published={published}
                   confirm={confirm}
+                  blockErrors={directives ? validateResourceContent(resource.kind, content, directives).filter((issue) => issue.level === 'error').length : 0}
                   final={final}
                   kindLabel={spec.label}
                   onChange={saveFinal}

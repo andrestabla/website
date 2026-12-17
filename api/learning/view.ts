@@ -64,7 +64,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // ?v=N abre una versión entregada anterior, solo para leerla.
       // El invitado ve la versión vigente; las anteriores son historia del taller.
       const askedVersion = check.role === 'GUEST' ? null : Number(req.query?.v) || null
-      const previewAt = await packageAt(loaded, askedVersion)
+      // En el editor se abre la pieza guardada aunque hoy no sea lo que se entrega: es la que se retoca.
+      const toEdit = !!req.query?.edit && loaded.final?.kind === 'PACKAGE' && !loaded.final.deliver
+      const previewAt = await packageAt(toEdit ? { ...loaded, final: { ...loaded.final!, deliver: true } } : loaded, askedVersion)
       // Un medio entregado no es un paquete ni es el guion: se reproduce.
       const previewMedia = previewAt ? null : await mediaAt(loaded, askedVersion)
       if (askedVersion && !previewAt && !previewMedia) {
@@ -198,7 +200,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
     // Un recurso protegido por código nunca se cachea en intermediarios.
-    res.setHeader('Cache-Control', resource.shareMode === 'CODE' ? 'private, no-store' : 'public, max-age=60, s-maxage=300')
+    res.setHeader('Cache-Control', resource.shareMode === 'CODE' ? 'private, no-store' : 'public, max-age=0, s-maxage=15')
 
     return res.status(200).send(
       renderResourceHtml({

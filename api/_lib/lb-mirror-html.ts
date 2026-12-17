@@ -156,6 +156,18 @@ function lbApply(patches){
     // —«Hola <b>mundo</b>»— ese espacio es lo único que separa las palabras.
     var lead = (raw.match(/^\\s*/) || [''])[0];
     var trail = (raw.match(/\\s*$/) || [''])[0];
+    // Un salto de línea escrito en el editor se ve: en HTML, sin esto, sería un espacio.
+    var padre = node.parentNode;
+    if (/\\n/.test(p.value) && padre && padre.namespaceURI === 'http://www.w3.org/1999/xhtml' && !/^(PRE|TEXTAREA|OPTION)$/.test(padre.nodeName)) {
+      var renglones = document.createElement('span');
+      renglones.style.whiteSpace = 'pre-line';
+      padre.insertBefore(renglones, node);
+      if (lead) padre.insertBefore(document.createTextNode(lead), renglones);
+      if (trail) padre.insertBefore(document.createTextNode(trail), renglones.nextSibling);
+      renglones.appendChild(node);
+      node.nodeValue = p.value;
+      return;
+    }
     node.nodeValue = lead + p.value + trail;
   });
 
@@ -497,11 +509,18 @@ const EDITOR_BRIDGE = `
     copiaPendiente[id] = setTimeout(function(){ lbGuardar(el); }, 350);
   });
 
+  // Lo escrito en un hueco, con sus saltos de línea: el navegador puede ponerlos como <br>.
+  function lbDicho(span){
+    if (!span.querySelector('br')) return span.textContent || '';
+    var c = span.cloneNode(true);
+    Array.prototype.slice.call(c.querySelectorAll('br')).forEach(function(br){ br.parentNode.replaceChild(document.createTextNode('\\n'), br); });
+    return c.textContent || '';
+  }
   document.addEventListener('input', function(event){
     var span = event.target && event.target.closest ? event.target.closest('[data-lb-t]') : null;
     if (!span) return;
     span.classList.add('lb-changed');
-    var dicho = (span.textContent || '').trim();
+    var dicho = lbDicho(span).trim();
     avisar({ type: 'text', at: Number(span.getAttribute('data-lb-t')), value: dicho });
     // Si ese mismo texto está también en el programa —el enunciado que la
     // retroalimentación repite—, se cambia allí a la vez: son la misma frase.
