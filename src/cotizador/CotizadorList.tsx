@@ -4,12 +4,14 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BRAND_MARK } from '../lib/seo'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft, Plus, FileText, Eye, Copy, BookOpen, Trash2, UploadCloud, X, Loader2, CheckCircle2, CopyPlus,
-  Search, SlidersHorizontal, ChevronDown,
+  Search, SlidersHorizontal, ChevronDown, Folder, FolderInput, FolderOpen, Pencil, ArrowUpDown,
 } from 'lucide-react'
-import { quotesApi, money, timeAgo, type QuoteListItem } from './api'
+import { quotesApi, money, timeAgo, type QuoteFolderRow, type QuoteListItem } from './api'
+import { FolderBar, FolderTag, MoveDialog, FOLDER_NONE } from './Folders'
+import { DEFAULT_SORT, SORT_GROUPS, readSorts, saveSorts, sortQuotes, type SortKey, type SortMap } from './sort'
 import { useDialogs } from './ui/dialogs'
 import {
   LINES, LINE_LABEL, LINE_STYLE, STAGES, STAGE_EMPTY_LABEL, stageStyle,
@@ -255,10 +257,12 @@ function ChipGroup<T extends string>({ options, value, onChange, counts }: { opt
   )
 }
 
+const sortFolders = (list: QuoteFolderRow[]) => [...list].sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base', numeric: true }))
+
 export function CotizadorList() {
   const navigate = useNavigate()
   const [quotes, setQuotes] = useState<QuoteListItem[]>([])
-  const { confirm, dialogs } = useDialogs()
+  const { confirm, prompt, dialogs } = useDialogs()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [showKnowledge, setShowKnowledge] = useState(false)
@@ -274,24 +278,56 @@ export function CotizadorList() {
   useEffect(() => { quotesApi.templates.list().then((p) => setOwnTemplates(p.templates || [])).catch(() => undefined) }, [])
   const [copied, setCopied] = useState('')
   const [savingStage, setSavingStage] = useState('')
+  // carpetas: la elegida vive en la URL; el orden de cada una, en el navegador
+  const [folders, setFolders] = useState<QuoteFolderRow[]>([])
+  const [sorts, setSorts] = useState<SortMap>(readSorts)
+  const [picked, setPicked] = useState<Set<string>>(new Set()) // casillas marcadas para mover en grupo
+  const [moving, setMoving] = useState<QuoteListItem[] | null>(null)
+  const [notice, setNotice] = useState('')
 
   const baseTemplate = fromTemplateId ? (ownTemplates.find((t) => t.id === fromTemplateId)?.template || template) : template
   const line: QuoteLine = pickedLine || defaultLineFor(baseTemplate)
 
   // filtros: viven en la URL para sobrevivir al entrar y volver de una cotización
   const [searchParams, setSearchParams] = useSearchParams()
+  // el texto va en el estado y la URL lo copia: leerlo de la URL en cada tecla perdía letras al escribir rápido
+  const urlText = searchParams.get(FILTER_KEYS.q) || ''
+  const [searchText, setSearchText] = useState(urlText)
+  const navigationType = useNavigationType()
+  useEffect(() => { if (navigationType === 'POP') setSearchText(urlText) }, [navigationType, urlText]) // atrás / adelante
   const filters: Filters = {
     line: searchParams.get(FILTER_KEYS.line) || '',
     stage: searchParams.get(FILTER_KEYS.stage) || '',
     status: searchParams.get(FILTER_KEYS.status) || '',
-    q: searchParams.get(FILTER_KEYS.q) || '',
+    q: searchText,
   }
   const setFilter = (key: keyof Filters, value: string) => {
+    if (key === 'q') setSearchText(value)
     const next = new URLSearchParams(searchParams)
     if (value) next.set(FILTER_KEYS[key], value); else next.delete(FILTER_KEYS[key])
     setSearchParams(next, { replace: true })
   }
-  const clearFilters = () => setSearchParams(new URLSearchParams(), { replace: true })
+  const clearFilters = () => {
+    setSearchText('')
+    const next = new URLSearchParams(searchParams)
+    for (const key of Object.values(FILTER_KEYS)) next.delete(key)
+    setSearchParams(next, { replace: true })
+  }
+  const folderParam = searchParams.get('carpeta') || ''
+  const activeFolder = folders.find((f) => f.id === folderParam) || null
+  // una carpeta que ya no existe equivale a «Todas»
+  const folder = activeFolder ? activeFolder.id : folderParam === FOLDER_NONE && folders.length ? FOLDER_NONE : ''
+  const pickFolder = (id: string) => {
+    const next = new URLSearchParams(searchParams)
+    if (id) next.set('carpeta', id); else next.delete('carpeta')
+    setSearchParams(next)
+    setPicked(new Set()); setNotice('')
+  }
+  const sort = sorts[folder] || DEFAULT_SORT
+  const setSort = (key: SortKey) => {
+    const next = { ...sorts, [folder]: key }
+    setSorts(next); saveSorts(next)
+  }
   const activeFilters = Number(!!filters.line) + Number(!!filters.stage) + Number(!!filters.status) + Number(!!filters.q)
   const [filtersOpen, setFiltersOpen] = useState(false)
 
@@ -299,6 +335,7 @@ export function CotizadorList() {
     try {
       const payload = await quotesApi.list()
       setQuotes(payload.quotes || [])
+      setFolders(sortFolders(payload.folders || []))
     } catch (e: any) { setError(e.message) } finally { setLoading(false) }
   }, [])
   useEffect(() => { void load() }, [load])
@@ -310,11 +347,18 @@ export function CotizadorList() {
   const matchesStage = (q: QuoteListItem) => !filters.stage || (filters.stage === STAGE_NONE ? !q.stage : q.stage === filters.stage)
   const matchesStatus = (q: QuoteListItem) => !filters.status || q.status === filters.status
 
-  const filtered = useMemo(
-    () => quotes.filter((q) => matchesText(q) && matchesLine(q) && matchesStage(q) && matchesStatus(q)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [quotes, filters.line, filters.stage, filters.status, needle],
+  /** Cotizaciones de la carpeta abierta; sobre ellas trabajan los filtros, los conteos y el total. */
+  const scoped = useMemo(
+    () => quotes.filter((q) => !folder || (folder === FOLDER_NONE ? !q.folderId : q.folderId === folder)),
+    [quotes, folder],
   )
+  const filtered = useMemo(
+    () => sortQuotes(scoped.filter((q) => matchesText(q) && matchesLine(q) && matchesStage(q) && matchesStatus(q)), sort),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [scoped, sort, filters.line, filters.stage, filters.status, needle],
+  )
+  // solo cuentan las marcadas que siguen a la vista
+  const selection = filtered.filter((q) => picked.has(q.id))
   // totalizador: suma de lo que queda tras los filtros, separada por moneda (COP y USD no se mezclan)
   const totals = useMemo(() => {
     const by = new Map<string, { amount: number; count: number }>()
@@ -333,23 +377,76 @@ export function CotizadorList() {
     for (const q of list) { const k = key(q); out[k] = (out[k] || 0) + 1 }
     return out
   }
-  const lineCounts = countBy(quotes.filter((q) => matchesText(q) && matchesStage(q) && matchesStatus(q)), (q) => q.line || 'SIN')
-  const stageCounts = countBy(quotes.filter((q) => matchesText(q) && matchesLine(q) && matchesStatus(q)), (q) => q.stage || STAGE_NONE)
-  const statusCounts = countBy(quotes.filter((q) => matchesText(q) && matchesLine(q) && matchesStage(q)), (q) => q.status)
+  const lineCounts = countBy(scoped.filter((q) => matchesText(q) && matchesStage(q) && matchesStatus(q)), (q) => q.line || 'SIN')
+  const stageCounts = countBy(scoped.filter((q) => matchesText(q) && matchesLine(q) && matchesStatus(q)), (q) => q.stage || STAGE_NONE)
+  const statusCounts = countBy(scoped.filter((q) => matchesText(q) && matchesLine(q) && matchesStage(q)), (q) => q.status)
+
+  const folderCounts: Record<string, number> = { ALL: quotes.length, [FOLDER_NONE]: 0 }
+  for (const q of quotes) { const key = q.folderId || FOLDER_NONE; folderCounts[key] = (folderCounts[key] || 0) + 1 }
+  const folderName = (id: string | null | undefined) => folders.find((f) => f.id === id)?.name || ''
+
+  const createFolder = async (name: string): Promise<QuoteFolderRow> => {
+    const payload = await quotesApi.folders.create(name)
+    setFolders((prev) => sortFolders([...prev, payload.folder]))
+    return payload.folder
+  }
+  const newFolder = async () => {
+    const name = (await prompt('Nombre de la carpeta', '', { title: 'Nueva carpeta', okLabel: 'Crear', placeholder: 'Propuestas 2027, Unicafam…' }))?.trim()
+    if (!name) return
+    setError('')
+    try { pickFolder((await createFolder(name)).id) } catch (e) { setError((e as Error).message) }
+  }
+  const renameFolder = async (target: QuoteFolderRow) => {
+    const name = (await prompt('Nombre de la carpeta', target.name, { title: 'Renombrar carpeta', okLabel: 'Guardar' }))?.trim()
+    if (!name || name === target.name) return
+    setError('')
+    try {
+      const payload = await quotesApi.folders.rename(target.id, name)
+      setFolders((prev) => sortFolders(prev.map((f) => (f.id === target.id ? { ...f, name: payload.folder.name } : f))))
+    } catch (e) { setError((e as Error).message) }
+  }
+  const removeFolder = async (target: QuoteFolderRow) => {
+    const count = folderCounts[target.id] || 0
+    const ok = await confirm(
+      `¿Eliminar la carpeta «${target.name}»?\n\n${count ? `${count === 1 ? 'Su cotización no se borra: queda' : `Sus ${count} cotizaciones no se borran: quedan`} en «Sin carpeta».` : 'Está vacía.'}`,
+      { title: 'Eliminar carpeta', okLabel: 'Eliminar carpeta', danger: true },
+    )
+    if (!ok) return
+    setError('')
+    try {
+      await quotesApi.folders.remove(target.id)
+      setQuotes((prev) => prev.map((q) => (q.folderId === target.id ? { ...q, folderId: null } : q)))
+      setFolders((prev) => prev.filter((f) => f.id !== target.id))
+      pickFolder('')
+    } catch (e) { setError((e as Error).message) }
+  }
+  const moveTo = async (list: QuoteListItem[], folderId: string, name: string) => {
+    const ids = list.map((q) => q.id)
+    await quotesApi.folders.move(ids, folderId)
+    setQuotes((prev) => prev.map((q) => (ids.includes(q.id) ? { ...q, folderId: folderId || null } : q)))
+    setPicked(new Set()); setMoving(null)
+    const what = list.length === 1 ? `«${list[0].clientName}» ahora está` : `${list.length} cotizaciones ahora están`
+    setNotice(folderId ? `${what} en la carpeta «${name}».` : `${what} sin carpeta.`)
+  }
+  const togglePicked = (id: string) => setPicked((prev) => { const next = new Set(prev); if (!next.delete(id)) next.add(id); return next })
+  const allPicked = filtered.length > 0 && selection.length === filtered.length
 
   const create = async () => {
     if (!clientName.trim()) return
     setCreating(true); setError('')
     try {
-      const base = { clientName: clientName.trim(), sector: sector.trim() || undefined, line }
+      const base = { clientName: clientName.trim(), sector: sector.trim() || undefined, line, folderId: activeFolder?.id }
       const payload = fromTemplateId
         ? await quotesApi.create({ ...base, fromTemplateId })
         : template === 'DOCUMENTO'
         ? await quotesApi.create({ ...base, documentUrl: '' })
         : await quotesApi.create({ ...base, template })
-      navigate(`/ecosistema/cotizador/${payload.quote.id}`)
+      openQuote(payload.quote.id)
     } catch (e: any) { setError(e.message); setCreating(false) }
   }
+
+  /** Abre el editor; su enlace «Cotizaciones» vuelve a esta misma carpeta y filtros. */
+  const openQuote = (id: string) => navigate(`/ecosistema/cotizador/${id}`, { state: { list: searchParams.toString() } })
 
   const copyLink = (quote: QuoteListItem) => {
     void navigator.clipboard.writeText(`${window.location.origin}/c/${quote.publicId}`)
@@ -360,7 +457,7 @@ export function CotizadorList() {
   const duplicateQuote = async (quote: QuoteListItem) => {
     try {
       const payload = await quotesApi.duplicate(quote.id)
-      navigate(`/ecosistema/cotizador/${payload.quote.id}`)
+      openQuote(payload.quote.id)
     } catch (e: any) { setError(e.message) }
   }
 
@@ -394,6 +491,14 @@ export function CotizadorList() {
         {copied === quote.id ? <CheckCircle2 size={15} className="text-emerald-600" /> : <Copy size={15} />}
       </button>
       <button
+        onClick={() => setMoving([quote])}
+        title="Mover a una carpeta"
+        aria-label="Mover a una carpeta"
+        className="grid h-9 w-9 place-items-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-indigo-600 md:h-8 md:w-8"
+      >
+        <FolderInput size={15} />
+      </button>
+      <button
         onClick={() => duplicateQuote(quote)}
         title="Duplicar cotización"
         aria-label="Duplicar cotización"
@@ -411,6 +516,21 @@ export function CotizadorList() {
       </button>
     </div>
   )
+
+  const pickBox = (quote: QuoteListItem) => (
+    <input
+      type="checkbox"
+      checked={picked.has(quote.id)}
+      onChange={() => togglePicked(quote.id)}
+      onClick={(e) => e.stopPropagation()}
+      aria-label={`Seleccionar la cotización de ${quote.clientName}`}
+      className="h-4 w-4 shrink-0 cursor-pointer accent-indigo-600"
+    />
+  )
+  /** En «Todas» se ve en qué carpeta está cada una; dentro de una carpeta sobra. */
+  const folderTag = (quote: QuoteListItem) => (!folder && quote.folderId && folderName(quote.folderId)
+    ? <FolderTag name={folderName(quote.folderId)} onClick={() => pickFolder(quote.folderId!)} />
+    : null)
 
   const templateBadge = (quote: QuoteListItem) => quote.template && quote.template !== 'SOLUCIONES' ? (
     <span className="rounded bg-cyan-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-cyan-700">
@@ -437,7 +557,7 @@ export function CotizadorList() {
         </button>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
         <h1 className="text-2xl font-black tracking-tight">Cotizaciones</h1>
         <p className="mt-1 text-sm text-slate-500">
           Cada cotización se construye conversando con la IA y genera una URL propia con métricas de lectura.
@@ -520,12 +640,20 @@ export function CotizadorList() {
               {creating ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Nueva cotización
             </button>
           </div>
+          {activeFolder && <p className="mt-2 text-[11.5px] text-slate-500">Se guardará en la carpeta «{activeFolder.name}».</p>}
         </div>
         {error && <p className="mt-3 text-sm text-rose-600">{error}</p>}
 
+        {/* Carpetas */}
+        {!loading && (quotes.length > 0 || folders.length > 0) && (
+          <div className="mt-5 sm:mt-6">
+            <FolderBar folders={folders} active={folder} counts={folderCounts} onPick={pickFolder} onCreate={() => void newFolder()} />
+          </div>
+        )}
+
         {/* Filtros */}
-        {!loading && quotes.length > 0 && (
-          <div className="mt-5 rounded-2xl border border-slate-200 bg-white shadow-sm sm:mt-6">
+        {!loading && scoped.length > 0 && (
+          <div className="mt-3 rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="flex items-center gap-2 p-3">
               <label className="relative min-w-0 flex-1">
                 <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -578,7 +706,7 @@ export function CotizadorList() {
             )}
             {(activeFilters > 0 || filtersOpen) && (
               <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-3 py-2 text-[12px] text-slate-500">
-                <span>{filtered.length === quotes.length ? `${quotes.length} cotizaciones` : `${filtered.length} de ${quotes.length} cotizaciones`}</span>
+                <span>{filtered.length === scoped.length ? `${scoped.length} ${scoped.length === 1 ? 'cotización' : 'cotizaciones'}` : `${filtered.length} de ${scoped.length} cotizaciones`}</span>
                 {activeFilters > 0 && (
                   <button type="button" onClick={clearFilters} className="inline-flex items-center gap-1 font-semibold text-indigo-600 hover:underline">
                     <X size={12} /> Limpiar filtros
@@ -586,6 +714,54 @@ export function CotizadorList() {
                 )}
               </div>
             )}
+          </div>
+        )}
+
+        {/* Carpeta abierta, orden y selección */}
+        {!loading && (quotes.length > 0 || activeFolder) && (
+          <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-2">
+            <h2 className="flex min-w-0 items-center gap-2 text-sm font-black tracking-tight text-slate-800">
+              {activeFolder && <FolderOpen size={16} className="shrink-0 text-indigo-600" />}
+              <span className="truncate">{activeFolder ? activeFolder.name : folder === FOLDER_NONE ? 'Sin carpeta' : 'Todas las cotizaciones'}</span>
+            </h2>
+            {activeFolder?.canEdit && (
+              <span className="flex items-center">
+                <button type="button" onClick={() => void renameFolder(activeFolder)} title="Renombrar carpeta" aria-label="Renombrar carpeta" className="grid h-8 w-8 place-items-center rounded-full text-slate-400 hover:bg-slate-200/60 hover:text-indigo-600"><Pencil size={14} /></button>
+                <button type="button" onClick={() => void removeFolder(activeFolder)} title="Eliminar carpeta" aria-label="Eliminar carpeta" className="grid h-8 w-8 place-items-center rounded-full text-slate-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 size={14} /></button>
+              </span>
+            )}
+            {scoped.length > 0 && (
+              <label className="relative ml-auto inline-flex max-w-full items-center">
+                <ArrowUpDown size={13} className="pointer-events-none absolute left-3 text-slate-400" />
+                <select
+                  value={sort}
+                  onChange={(e) => setSort(e.target.value as SortKey)}
+                  aria-label="Ordenar las cotizaciones"
+                  className="min-w-0 cursor-pointer appearance-none rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-8 text-[13px] font-semibold text-slate-600 outline-none focus:border-indigo-500"
+                >
+                  {SORT_GROUPS.map(([group, options]) => (
+                    <optgroup key={group} label={group}>
+                      {options.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                    </optgroup>
+                  ))}
+                </select>
+                <ChevronDown size={13} className="pointer-events-none absolute right-2.5 text-slate-400" />
+              </label>
+            )}
+          </div>
+        )}
+        {selection.length > 0 && (
+          <div className="sticky top-2 z-20 mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-[13px] text-indigo-900 shadow-sm">
+            <b>{selection.length === 1 ? '1 seleccionada' : `${selection.length} seleccionadas`}</b>
+            <button type="button" onClick={() => setMoving(selection)} className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white hover:bg-indigo-500"><FolderInput size={14} /> Mover a…</button>
+            {!allPicked && <button type="button" onClick={() => setPicked(new Set(filtered.map((q) => q.id)))} className="rounded-lg px-2 py-1.5 font-semibold text-indigo-700 hover:underline">Marcar todas</button>}
+            <button type="button" onClick={() => setPicked(new Set())} className="rounded-lg px-2 py-1.5 font-semibold text-indigo-700 hover:underline">Quitar selección</button>
+          </div>
+        )}
+        {notice && (
+          <div className="mt-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[13px] text-emerald-800" role="status">
+            <CheckCircle2 size={15} className="shrink-0" /> <span className="min-w-0 flex-1">{notice}</span>
+            <button type="button" onClick={() => setNotice('')} aria-label="Cerrar aviso" className="text-emerald-600 hover:text-emerald-900"><X size={14} /></button>
           </div>
         )}
 
@@ -600,25 +776,36 @@ export function CotizadorList() {
               <div className="text-[13px] text-slate-400">Crea la primera con el nombre del cliente.</div>
             </div>
           </div>
+        ) : scoped.length === 0 ? (
+          <div className="mt-4 grid place-items-center rounded-2xl border border-dashed border-slate-300 px-4 py-12 text-center">
+            <div>
+              <Folder size={28} className="mx-auto text-slate-300" />
+              <div className="mt-2 text-sm font-semibold text-slate-500">{activeFolder ? 'Esta carpeta está vacía' : 'Todas las cotizaciones están en una carpeta'}</div>
+              {activeFolder && <div className="text-[13px] text-slate-400">En «Todas», marca las cotizaciones que quieras traer y elige «Mover a…».</div>}
+              <button type="button" onClick={() => pickFolder('')} className="mt-1 text-[13px] font-semibold text-indigo-600 hover:underline">Ver todas</button>
+            </div>
+          </div>
         ) : filtered.length === 0 ? (
           <div className="mt-4 grid place-items-center rounded-2xl border border-dashed border-slate-300 py-12 text-center">
             <div>
               <Search size={26} className="mx-auto text-slate-300" />
-              <div className="mt-2 text-sm font-semibold text-slate-500">Ninguna cotización coincide con los filtros</div>
+              <div className="mt-2 text-sm font-semibold text-slate-500">Ninguna cotización {folder ? 'de esta carpeta ' : ''}coincide con los filtros</div>
               <button type="button" onClick={clearFilters} className="mt-1 text-[13px] font-semibold text-indigo-600 hover:underline">Limpiar filtros</button>
+              {folder && <button type="button" onClick={() => pickFolder('')} className="ml-3 mt-1 text-[13px] font-semibold text-indigo-600 hover:underline">Buscar en todas</button>}
             </div>
           </div>
         ) : (
           <>
-            {/* Móvil: tarjetas */}
-            <ul className="mt-4 space-y-2.5 md:hidden">
+            {/* Móvil y tableta: tarjetas */}
+            <ul className="mt-4 space-y-2.5 lg:hidden">
               {filtered.map((quote) => (
                 <li
                   key={quote.id}
-                  onClick={() => navigate(`/ecosistema/cotizador/${quote.id}`)}
+                  onClick={() => openQuote(quote.id)}
                   className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition active:bg-indigo-50/40"
                 >
                   <div className="flex items-start gap-3">
+                    <label className="-m-2 p-2" onClick={(e) => e.stopPropagation()}>{pickBox(quote)}</label>
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-bold text-slate-800">{quote.clientName}</div>
                       <div className="truncate text-[12px] text-slate-400">{quote.title}{quote.ownerName ? ` · por ${quote.ownerName}` : ''}</div>
@@ -633,6 +820,7 @@ export function CotizadorList() {
                     <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${STATUS_STYLE[quote.status]}`}>{STATUS_LABEL[quote.status]}</span>
                     <LineBadge line={quote.line} />
                     {templateBadge(quote)}
+                    {folderTag(quote)}
                   </div>
                   <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[11.5px] text-slate-400">
                     <span>Actualizada {timeAgo(quote.updatedAt)}</span>
@@ -643,16 +831,25 @@ export function CotizadorList() {
             </ul>
 
             {/* Escritorio: tabla */}
-            <div className="mt-4 hidden overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm md:block">
+            <div className="mt-4 hidden overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm lg:block">
               <table className="w-full text-sm">
                 <thead className="bg-slate-50 text-left text-[12px] uppercase tracking-wide text-slate-400">
                   <tr>
+                    <th className="w-10 py-3 pl-4">
+                      <input
+                        type="checkbox" checked={allPicked}
+                        ref={(el) => { if (el) el.indeterminate = selection.length > 0 && !allPicked }}
+                        onChange={() => setPicked(allPicked ? new Set() : new Set(filtered.map((q) => q.id)))}
+                        aria-label="Seleccionar todas las de la lista"
+                        className="h-4 w-4 cursor-pointer align-middle accent-indigo-600"
+                      />
+                    </th>
                     <th className="px-4 py-3 font-semibold">Cliente</th>
                     <th className="px-4 py-3 font-semibold">Seguimiento</th>
                     <th className="px-4 py-3 font-semibold">Publicación</th>
                     <th className="px-4 py-3 text-right font-semibold">Inversión</th>
                     <th className="px-4 py-3 text-center font-semibold"><Eye size={13} className="inline" aria-label="Vistas" /></th>
-                    <th className="hidden px-4 py-3 font-semibold lg:table-cell">Actualizada</th>
+                    <th className="hidden px-4 py-3 font-semibold xl:table-cell">Actualizada</th>
                     <th className="px-4 py-3" />
                   </tr>
                 </thead>
@@ -661,13 +858,15 @@ export function CotizadorList() {
                     <tr
                       key={quote.id}
                       className="cursor-pointer transition hover:bg-indigo-50/40"
-                      onClick={() => navigate(`/ecosistema/cotizador/${quote.id}`)}
+                      onClick={() => openQuote(quote.id)}
                     >
+                      <td className="py-3 pl-4" onClick={(e) => e.stopPropagation()}>{pickBox(quote)}</td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-1.5 font-semibold text-slate-800">
                           {quote.clientName}
                           <LineBadge line={quote.line} />
                           {templateBadge(quote)}
+                          {folderTag(quote)}
                         </div>
                         <div className="max-w-[320px] truncate text-[12px] text-slate-400">
                           {quote.title}
@@ -683,11 +882,11 @@ export function CotizadorList() {
                           {STATUS_LABEL[quote.status]}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-right font-mono text-[13px] font-semibold text-slate-800">
+                      <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-[13px] font-semibold text-slate-800">
                         {money(quote.totalFinal, quote.currency)}
                       </td>
                       <td className="px-4 py-3 text-center font-semibold text-slate-600">{quote.views}</td>
-                      <td className="hidden px-4 py-3 text-[12px] text-slate-400 lg:table-cell">{timeAgo(quote.updatedAt)}</td>
+                      <td className="hidden whitespace-nowrap px-4 py-3 text-[12px] text-slate-400 xl:table-cell">{timeAgo(quote.updatedAt)}</td>
                       <td className="px-4 py-3">{rowActions(quote)}</td>
                     </tr>
                   ))}
@@ -699,11 +898,12 @@ export function CotizadorList() {
             <div className="mt-3 rounded-2xl bg-slate-900 px-4 py-3 text-white shadow-sm sm:flex sm:items-center sm:justify-between sm:gap-6" aria-live="polite">
               <div>
                 <div className="text-[10.5px] font-bold uppercase tracking-[0.18em] text-amber-400">
-                  {activeFilters ? 'Total de las cotizaciones filtradas' : 'Total de todas las cotizaciones'}
+                  {activeFilters ? 'Total de las cotizaciones filtradas' : activeFolder ? 'Total de la carpeta' : folder ? 'Total sin carpeta' : 'Total de todas las cotizaciones'}
                 </div>
                 <div className="text-[12px] text-slate-400">
                   {filtered.length === 1 ? '1 cotización' : `${filtered.length} cotizaciones`}
-                  {activeFilters ? ` de ${quotes.length}` : ''}
+                  {activeFilters ? ` de ${scoped.length}` : ''}
+                  {activeFolder ? ` · ${activeFolder.name}` : ''}
                   {totals.length > 1 ? ' · monedas distintas, se suman por separado' : ''}
                 </div>
               </div>
@@ -722,6 +922,16 @@ export function CotizadorList() {
         )}
       </main>
 
+      {moving && (
+        <MoveDialog
+          what={moving.length === 1 ? moving[0].clientName : `${moving.length} cotizaciones`}
+          current={moving.every((q) => (q.folderId || '') === (moving[0].folderId || '')) ? moving[0].folderId || '' : null}
+          folders={folders}
+          onMove={(id) => moveTo(moving, id, folderName(id))}
+          onCreateAndMove={async (name) => { const f = await createFolder(name); await moveTo(moving, f.id, f.name) }}
+          onClose={() => setMoving(null)}
+        />
+      )}
       {showKnowledge && <KnowledgePanel onClose={() => setShowKnowledge(false)} />}
     </div>
   )

@@ -661,6 +661,7 @@ model Quote {
   id            String    @id @default(cuid())
   publicId      String    @unique // id no adivinable de la URL /c/:publicId
   ownerId       String // AdminUser.id
+  folderId      String? // carpeta del listado (null = sin carpeta)
   status        String    @default("DRAFT") // DRAFT | PUBLISHED | ARCHIVED (publicación)
   template      String    @default("PRODUCTO") // PRODUCTO | SERVICIO
   line          String? // EDUCATIVA | EMPRESARIAL (línea de negocio)
@@ -693,11 +694,25 @@ model Quote {
   messages    QuoteMessage[]
   attachments QuoteAttachment[]
   versions    QuoteVersion[]
+  folder      QuoteFolder?      @relation(fields: [folderId], references: [id], onDelete: SetNull)
 
   @@index([ownerId, updatedAt(sort: Desc)])
   @@index([status, updatedAt(sort: Desc)])
   @@index([line, updatedAt(sort: Desc)])
   @@index([stage, updatedAt(sort: Desc)])
+  @@index([folderId, updatedAt(sort: Desc)])
+}
+
+/// Carpeta del listado del Cotizador. Borrarla deja sus cotizaciones sin carpeta.
+model QuoteFolder {
+  id        String   @id @default(cuid())
+  name      String
+  ownerId   String // AdminUser.id de quien la creó
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+  quotes    Quote[]
+
+  @@index([ownerId, name])
 }
 
 model QuoteRecipient {
