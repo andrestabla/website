@@ -3,6 +3,7 @@
  *
  * op: list | get | create | update | publish | unpublish | archive | duplicate
  *     | recipients | add-recipient | remove-recipient
+ *     | create-folder | rename-folder | delete-folder | move-to-folder
  */
 import { prisma } from '../_lib/prisma.js'
 import {
@@ -40,6 +41,7 @@ const recipientDb = () => (prisma as any).quoteRecipient
 const eventDb = () => (prisma as any).quoteEvent
 const versionDb = () => (prisma as any).quoteVersion
 const templateDb = () => (prisma as any).quoteTemplate
+const folderDb = () => (prisma as any).quoteFolder
 
 /** Versiones que se conservan por cotización; las más antiguas se van borrando. */
 const MAX_VERSIONS = 60
@@ -129,6 +131,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return quote
     }
 
+    // Carpetas a la vista: los administradores, todas; los demás, las que crearon
+    // y las que contienen alguna cotización suya (se la pudo archivar un administrador).
+    const visibleFolders = isAdmin ? {} : { OR: [{ ownerId: userId }, { quotes: { some: { ownerId: userId } } }] }
+    /** Carpeta de destino que llega del cliente: '' = sin carpeta; un id que no está a la vista no se acepta. */
+    const targetFolder = async (value: unknown): Promise<string | null> => {
+      const id = str(value, 40)
+      if (!id) return null
+      const folder = await folderDb().findFirst({ where: { AND: [{ id }, visibleFolders] }, select: { id: true } })
+      if (!folder) throw Object.assign(new Error('Carpeta no encontrada'), { status: 404 })
+      return folder.id
+    }
+
+    /** Renombrar o eliminar una carpeta: quien la creó o un administrador. */
+    const ownFolder = async (id: string) => {
+      const folder = id ? await folderDb().findUnique({ where: { id } }) : null
+      if (!folder) throw Object.assign(new Error('Carpeta no encontrada'), { status: 404 })
+      if (folder.ownerId !== userId && !isAdmin) throw Object.assign(new Error('Esta carpeta es de otro usuario'), { status: 403 })
+      return folder
+    }
+
     if (op === 'list') {
       // Los administradores ven las cotizaciones de todo el equipo; los demás, las suyas.
       const where = isAdmin ? {} : { ownerId: userId }
@@ -140,19 +162,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           id: true, publicId: true, status: true, template: true, line: true, stage: true, stageAt: true,
           clientName: true, sector: true, title: true,
           currency: true, totalFinal: true, weeks: true, moduleCount: true,
-          publishedAt: true, createdAt: true, updatedAt: true, ownerId: true,
+          publishedAt: true, createdAt: true, updatedAt: true, ownerId: true, folderId: true,
         },
       })
       // Una sola pasada por métricas y dueños para no hacer N+1.
       const ids = quotes.map((q: any) => q.id)
       const ownerIds = [...new Set(quotes.map((q: any) => q.ownerId))]
-      const [views, owners] = await Promise.all([
+      const [views, owners, folders] = await Promise.all([
         ids.length
           ? eventDb().groupBy({ by: ['quoteId'], where: { quoteId: { in: ids }, type: 'view' }, _count: { _all: true } })
           : [],
         ownerIds.length
           ? (prisma as any).adminUser.findMany({ where: { id: { in: ownerIds } }, select: { id: true, displayName: true, username: true } })
           : [],
+        folderDb().findMany({ where: visibleFolders, select: { id: true, name: true, ownerId: true, createdAt: true } }),
       ])
       const viewsBy = new Map(views.map((v: any) => [v.quoteId, v._count._all]))
       const ownerBy = new Map(owners.map((o: any) => [o.id, o.displayName || o.username]))
@@ -163,7 +186,45 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           views: viewsBy.get(q.id) ?? 0,
           ownerName: ownerBy.get(q.ownerId) ?? null,
         })),
+        folders: folders.map(({ ownerId, ...f }: any) => ({ ...f, canEdit: isAdmin || ownerId === userId })),
       })
+    }
+
+    // ── Carpetas del listado ──
+    if (op === 'create-folder' || op === 'rename-folder') {
+      const name = str(body.name, 80)
+      if (!name) return res.status(400).json({ ok: false, error: 'Falta el nombre de la carpeta' })
+      const id = op === 'rename-folder' ? str(body.folderId, 40) : ''
+      if (op === 'rename-folder') await ownFolder(id)
+      const same = await folderDb().findFirst({
+        where: { AND: [visibleFolders, { name: { equals: name, mode: 'insensitive' } }, id ? { id: { not: id } } : {}] },
+        select: { id: true },
+      })
+      if (same) return res.status(409).json({ ok: false, error: `Ya existe una carpeta llamada «${name}»` })
+      const folder = id
+        ? await folderDb().update({ where: { id }, data: { name } })
+        : await folderDb().create({ data: { name, ownerId: userId } })
+      return res.status(200).json({ ok: true, folder: { id: folder.id, name: folder.name, createdAt: folder.createdAt, canEdit: true } })
+    }
+
+    if (op === 'delete-folder') {
+      const folder = await ownFolder(str(body.folderId, 40))
+      // las cotizaciones quedan sin carpeta (ON DELETE SET NULL)
+      await folderDb().delete({ where: { id: folder.id } })
+      return res.status(200).json({ ok: true })
+    }
+
+    if (op === 'move-to-folder') {
+      const ids: string[] = Array.isArray(body.quoteIds) ? [...new Set<string>(body.quoteIds.map((v: unknown) => str(v, 40)).filter(Boolean))].slice(0, 200) : []
+      if (!ids.length) return res.status(400).json({ ok: false, error: 'Elige al menos una cotización' })
+      const folderId = await targetFolder(body.folderId)
+      const rows = await db().findMany({ where: { id: { in: ids } }, select: { id: true, ownerId: true } })
+      if (rows.length !== ids.length) return res.status(404).json({ ok: false, error: 'Alguna cotización ya no existe. Recarga la lista.' })
+      if (!isAdmin && rows.some((q: any) => q.ownerId !== userId)) return res.status(403).json({ ok: false, error: 'Alguna cotización es de otro usuario' })
+      // SQL directo: ordenar en carpetas no es editar, y con updateMany Prisma
+      // cambiaría updatedAt (orden por fecha y vencimiento de los borradores)
+      await (prisma as any).$executeRaw`UPDATE "Quote" SET "folderId" = ${folderId} WHERE "id" = ANY(${ids})`
+      return res.status(200).json({ ok: true, folderId, moved: ids.length })
     }
 
     if (op === 'get') {
@@ -189,7 +250,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // se sugiere por plantilla cuando no viene explícita
       const lineOf = (template: unknown) => normalizeLine(body.line) ?? defaultLineFor(template)
       const stage = normalizeStage(body.stage)
-      const tracking = (template: unknown) => ({ line: lineOf(template), stage, stageAt: stage ? new Date() : null })
+      const folderId = await targetFolder(body.folderId)
+      const tracking = (template: unknown) => ({ line: lineOf(template), stage, stageAt: stage ? new Date() : null, folderId })
 
       // Cotización-documento: una pieza diagramada aparte (HTML propio) que
       // igual vive en el sistema — URL pública con métricas, destinatarios,
@@ -482,6 +544,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           status: 'DRAFT',
           template: quote.template,
           line: quote.line ?? null,
+          folderId: quote.folderId ?? null,
           stage: null,
           stageAt: null,
           clientName: str(body.clientName, 160) || `${quote.clientName} (copia)`,

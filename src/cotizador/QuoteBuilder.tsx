@@ -4,7 +4,7 @@
  * métricas) a la derecha.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft, Send, Loader2, ExternalLink, Copy, CheckCircle2, Globe, EyeOff, Sparkles,
   Users, BarChart2, FileText, Plus, Trash2, Mail, RefreshCw, PenSquare, MoreVertical, CopyPlus, Archive,
@@ -74,6 +74,9 @@ const SECTION_LABEL: Record<string, string> = {
 export function QuoteBuilder() {
   const { quoteId = '' } = useParams<{ quoteId: string }>()
   const navigate = useNavigate()
+  // la lista deja aquí su carpeta y filtros para que «Cotizaciones» vuelva al mismo sitio
+  const listSearch = (useLocation().state as { list?: string } | null)?.list
+  const backToList = `/ecosistema/cotizador${listSearch ? `?${listSearch}` : ''}`
   const [menuOpen, setMenuOpen] = useState(false)
   const { confirm, prompt, dialogs } = useDialogs()
   const [quote, setQuote] = useState<any>(null)
@@ -475,7 +478,7 @@ export function QuoteBuilder() {
     if (!ok) return
     try {
       await quotesApi.remove(quoteId)
-      navigate('/ecosistema/cotizador')
+      navigate(backToList)
     } catch (e: any) { setError(e.message) }
   }
 
@@ -628,7 +631,7 @@ export function QuoteBuilder() {
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
       {/* Header */}
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3 sm:gap-3 sm:px-6">
-        <Link to="/ecosistema/cotizador" className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-indigo-600" aria-label="Volver a cotizaciones">
+        <Link to={backToList} className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-indigo-600" aria-label="Volver a cotizaciones">
           <ArrowLeft size={16} /> <span className="hidden sm:inline">Cotizaciones</span>
         </Link>
         <div className="h-5 w-px shrink-0 bg-slate-200" />

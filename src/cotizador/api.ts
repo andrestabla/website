@@ -29,8 +29,13 @@ export type QuoteListItem = {
   views: number
   ownerName?: string | null
   publishedAt: string | null
+  createdAt: string
   updatedAt: string
+  /** Carpeta del listado; null = sin carpeta. */
+  folderId?: string | null
 }
+
+export type QuoteFolderRow = { id: string; name: string; createdAt: string; /** Quien la creó o un administrador puede renombrarla y eliminarla. */ canEdit: boolean }
 
 export type QuoteRecipient = {
   id: string
@@ -94,7 +99,7 @@ async function post(path: string, body: Record<string, unknown>) {
 export const quotesApi = {
   list: () => post('/api/quotes/manage', { op: 'list' }),
   get: (quoteId: string) => post('/api/quotes/manage', { op: 'get', quoteId }),
-  create: (data: { clientName: string; sector?: string; template?: string; line?: string; stage?: string | null; clientContact?: string; clientEmail?: string; documentUrl?: string; title?: string; total?: number; fromTemplateId?: string }) =>
+  create: (data: { clientName: string; sector?: string; template?: string; line?: string; folderId?: string; stage?: string | null; clientContact?: string; clientEmail?: string; documentUrl?: string; title?: string; total?: number; fromTemplateId?: string }) =>
     post('/api/quotes/manage', { op: 'create', ...data }),
   versions: (quoteId: string) => post('/api/quotes/manage', { op: 'versions', quoteId }),
   restore: (quoteId: string, versionId: string) => post('/api/quotes/manage', { op: 'restore', quoteId, versionId }),
@@ -102,6 +107,13 @@ export const quotesApi = {
     list: () => post('/api/quotes/manage', { op: 'list-templates' }),
     save: (quoteId: string, name: string, description?: string) => post('/api/quotes/manage', { op: 'save-template', quoteId, name, description }),
     remove: (templateId: string) => post('/api/quotes/manage', { op: 'delete-template', templateId }),
+  },
+  folders: {
+    create: (name: string) => post('/api/quotes/manage', { op: 'create-folder', name }),
+    rename: (folderId: string, name: string) => post('/api/quotes/manage', { op: 'rename-folder', folderId, name }),
+    remove: (folderId: string) => post('/api/quotes/manage', { op: 'delete-folder', folderId }),
+    /** Mueve cotizaciones a una carpeta; '' = sin carpeta. */
+    move: (quoteIds: string[], folderId: string) => post('/api/quotes/manage', { op: 'move-to-folder', quoteIds, folderId }),
   },
   pdfUrl: (publicId: string, recipientToken?: string) => `/api/quotes/pdf?id=${encodeURIComponent(publicId)}${recipientToken ? `&d=${encodeURIComponent(recipientToken)}` : ''}`,
   update: (quoteId: string, data: Record<string, unknown>) =>
