@@ -421,8 +421,8 @@ export function ResourceBuilder() {
       const stale = (await learningApi.piecePdfs(resourceId)).filter((row) => !row.updated)
       if (!stale.length) return true
       return await confirm(
-        `${stale.map((row) => `«${row.path}»`).join(', ')} no se imprimió desde esta página, así que sigue como se entregó y no lleva tus cambios. La página sí los lleva.\n\nPara entregar el PDF corregido, sube el paquete con el PDF nuevo.`,
-        { title: 'El PDF no lleva los cambios', okLabel: 'Descargar de todos modos' }
+        `${stale.map((row) => `«${row.path}»`).join(', ')} no dice lo mismo que la página: trae otro contenido, así que no se puede generar desde aquí y va como se entregó. La página sí lleva tus cambios.\n\nSi ese PDF también hay que corregirlo, sube el paquete con el PDF nuevo.`,
+        { title: 'Hay un PDF que no sale de esta página', okLabel: 'Descargar de todos modos' }
       )
     } catch {
       return confirm(

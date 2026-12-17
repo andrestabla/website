@@ -11,7 +11,7 @@ import type { LbBucket } from './lb-storage.js'
 import type { LbPackage, LbPatch } from '../../src/learning/lib/final.js'
 
 /** Al cambiar la forma de componerlos, los guardados dejan de valer. */
-const ENGINE = '2'
+const ENGINE = '3'
 
 export const folderOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '')
 const isPdf = (path: string) => /\.pdf$/i.test(path)
@@ -27,7 +27,7 @@ export function pdfSources(pkg: LbPackage, files: Array<{ path: string }>): Arra
 }
 
 export type Job = { key: string; mark: string; page: string; path: string; html: string; pdf: Buffer; patches: LbPatch[] }
-/** `updated` trae el PDF al día; `original`, que no es la impresión de la página y va como llegó. */
+/** `updated` trae el PDF al día; `original`, que trae otro contenido que la página y va como llegó. */
 export type PiecePdf = { path: string } & ({ state: 'updated'; data: Buffer; url: string; repaged: boolean } | { state: 'original' })
 
 /** Dónde se guarda el PDF recompuesto y, al lado, su ficha: de qué salió y cómo quedó. */
@@ -37,11 +37,11 @@ export const storedKeys = (prefix: string, path: string) => {
 }
 const sumOf = (data: Buffer) => createHash('sha256').update(data).digest('hex').slice(0, 32)
 
-/** Guarda lo compuesto; sin `done`, deja dicho que ese PDF no es la impresión de su página. */
-export async function storePdf(bucket: LbBucket, job: Job, done: { data: Buffer; repaged: boolean } | null): Promise<string> {
+/** Guarda lo compuesto; sin `done`, deja dicho que ese PDF trae otro contenido que su página. `why` son las medidas de las que salió la decisión. */
+export async function storePdf(bucket: LbBucket, job: Job, done: { data: Buffer; repaged: boolean } | null, why: Record<string, unknown>): Promise<string> {
   // La dirección lleva la marca para que nadie reciba de su caché el anterior.
   const url = done ? `${(await bucket.put(job.key, done.data, 'application/pdf')).url}?m=${job.mark}` : ''
-  const note = { mark: job.mark, sum: done ? sumOf(done.data) : '', repaged: !!done?.repaged, url }
+  const note = { mark: job.mark, sum: done ? sumOf(done.data) : '', repaged: !!done?.repaged, url, why }
   await bucket.put(`${job.key}.json`, Buffer.from(JSON.stringify(note)), 'application/json')
   return url
 }

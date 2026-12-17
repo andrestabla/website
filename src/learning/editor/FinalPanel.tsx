@@ -27,7 +27,7 @@ const PDF_NOTE = {
   working: 'Actualizando el PDF que acompaña a la pieza…',
   updated: 'El PDF que acompaña a la pieza también quedó actualizado.',
   repaged: 'El PDF también quedó actualizado, pero cambió su número de páginas: revisa los números de su tabla de contenido.',
-  original: 'El PDF que acompaña a la pieza no se imprimió desde esta página, así que sigue sin estos cambios. Sube el paquete con el PDF corregido.',
+  original: 'El PDF que acompaña a la pieza trae otro contenido que esta página, así que va como se entregó. Si también hay que corregirlo, sube el paquete con el PDF nuevo.',
   failed: 'No se pudo actualizar ahora el PDF que acompaña a la pieza. Se intentará de nuevo al descargarlo.',
 }
 

@@ -6,10 +6,11 @@
  * un archivo aparte que nadie volvía a imprimir: la descarga llevaba la página
  * corregida y el PDF viejo. Aquí se imprime otra vez desde la página corregida.
  *
- * Solo se toca un PDF cuando se comprueba que es la impresión de esa página:
- * se imprime también el original y tienen que coincidir en páginas, en texto, en
- * el sitio que ocupa y en la tipografía. Cualquier otro —una guía anexa, una
- * infografía, una transcripción— se entrega como llegó.
+ * Se genera siempre que el PDF diga lo mismo que la página, aunque se hubiera
+ * hecho de otra forma. Para saberlo se imprime también el original. Si además
+ * coincide en páginas y en el sitio del texto, es su impresión, y la nueva
+ * conserva el encabezado y el pie que se le estamparon. Solo se entrega como
+ * llegó el que trae otro contenido: una guía anexa, un certificado.
  *
  * Componerlo tarda unos segundos, así que el resultado se guarda junto al
  * recurso con la marca de la página, el PDF y los retoques de los que salió:
@@ -80,16 +81,42 @@ function aligned(printed: PdfText[][], delivered: PdfText[][]): number {
 
 /** Qué parte de las letras impresas usa una tipografía del PDF entregado. */
 function sameType(printed: Map<string, number>, delivered: Map<string, number>): number {
+  if (!printed.size || !delivered.size) return 1
   let hits = 0, total = 0
   for (const [family, letters] of printed) { total += letters; if (delivered.has(family)) hits += letters }
   return total ? hits / total : 0
 }
 
-/** Imprime una página del paquete sin ejecutar sus scripts, con sus propios archivos a mano. */
-async function print(browser: any, html: string, path: string, read: (path: string) => Promise<Buffer | null>, paper: { width: string; height: string }, fonts: string, program = ''): Promise<Buffer> {
+type Paper = { width: string; height: string; margin?: { top: string; right: string; bottom: string; left: string } }
+
+/**
+ * El papel del PDF entregado. Si la página no dice sus márgenes se toman de
+ * dónde empieza y acaba el texto, o saldría impresa de borde a borde.
+ */
+function paperOf(html: string, pdf: { texts: PdfText[][]; heights: number[]; width: number }): Paper {
+  const height = pdf.heights[0]
+  const paper = { width: `${pdf.width / 72}in`, height: `${height / 72}in` }
+  const rows = pdf.texts.flat().filter((row) => row.text.trim())
+  if (/@page/.test(html)) return paper
+  // Un PDF hecho de capturas tiene el tamaño de la pantalla, no el de la hoja para la que se diseñó la página.
+  if (!rows.length) return { width: '210mm', height: '297mm' }
+  const inches = (points: number) => `${Math.max(18, Math.min(90, points)) / 72}in`
+  const edge = (pick: (row: PdfText) => number) => rows.reduce((least, row) => Math.min(least, pick(row)), 90)
+  return { ...paper, margin: { left: inches(edge((row) => row.x)), right: inches(edge((row) => pdf.width - row.x - row.width)), top: inches(edge((row) => height - row.y - row.size)), bottom: inches(edge((row) => row.y)) } }
+}
+
+const PLAIN_PAPER = `@media print{html,body{background:#fff!important}body>*{max-width:none!important;margin:0!important;padding:0!important;box-shadow:none!important;border-radius:0!important}
+button,a[download],a[href$=".pdf"]{display:none!important}h1,h2,h3,h4{break-after:avoid}p,li,figure,tr,blockquote{break-inside:avoid}}`
+
+/**
+ * Imprime una página del paquete con sus propios archivos a mano. Sin ejecutar
+ * sus scripts, salvo que sean ellos los que dibujan el contenido (`scripts`):
+ * entonces corren sin poder conectarse a ningún sitio.
+ */
+async function print(browser: any, html: string, path: string, read: (path: string) => Promise<Buffer | null>, paper: Paper, fonts: string, program = '', scripts = false): Promise<Buffer> {
   const page = await browser.newPage()
   try {
-    await page.setJavaScriptEnabled(false)
+    await page.setJavaScriptEnabled(scripts)
     await page.setRequestInterception(true)
     page.on('request', (request: any) => {
       const address: string = request.url()
@@ -103,10 +130,14 @@ async function print(browser: any, html: string, path: string, read: (path: stri
       act.catch(() => request.abort().catch(() => undefined))
     })
     await page.emulateMediaType('print')
-    const base = `<base href="${HERE}${folderOf(path)}"><style>${fonts}</style>`
-    const ready = html.replace(/ loading="lazy"/g, '')
+    // Con scripts, los retoques se aplican en el mismo momento en que los numera el editor.
+    const live = scripts ? `<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; frame-src 'none'; worker-src 'none'">${program ? `<script>document.addEventListener('DOMContentLoaded',function(){${program.replace(/<\/script/gi, '<\\/script')}})</script>` : ''}` : ''
+    const base = `<base href="${HERE}${folderOf(path)}">${live}<style>${fonts}</style>`
+    // Una página que no previó imprimirse saldría con su fondo de pantalla, su sombra y sus botones.
+    const plain = /@media\s+print|@page/.test(html) ? '' : `<style>${PLAIN_PAPER}</style>`
+    const ready = `${html.replace(/ loading="lazy"/g, '')}${plain}`
     await page.setContent(/<head[^>]*>/i.test(ready) ? ready.replace(/<head[^>]*>/i, (match) => `${match}${base}`) : `${base}${ready}`, { waitUntil: 'load', timeout: 25_000 })
-    if (program) await page.evaluate(program)
+    if (program && !scripts) await page.evaluate(program)
     await page.evaluate(`Promise.race([
       Promise.all([document.fonts.ready].concat(Array.from(document.images).map(function(img){ return img.decode().catch(function(){}) }))),
       new Promise(function(done){ setTimeout(done, 12000) })
@@ -152,20 +183,32 @@ async function sameSpots(browser: any, html: string, path: string, patches: LbPa
   return (await count(true)) === (await count(false))
 }
 
-/** Compone el PDF al día, o null si el entregado no es la impresión de esa página. */
-export async function reprint(browser: any, job: Pick<Job, 'html' | 'pdf' | 'page' | 'patches'>, read: (path: string) => Promise<Buffer | null>): Promise<{ data: Buffer; repaged: boolean } | null> {
+export type Reprint = { done: { data: Buffer; repaged: boolean } | null; why: Record<string, unknown> }
+
+/** Compone el PDF al día; sin `done`, el entregado trae otro contenido que la página. `why` guarda las medidas. */
+export async function reprint(browser: any, job: Pick<Job, 'html' | 'pdf' | 'page' | 'path' | 'patches'>, read: (path: string) => Promise<Buffer | null>): Promise<Reprint> {
   const delivered = await readPdf(job.pdf)
-  // El papel del entregado, por si la hoja de estilo de la pieza no dice el suyo.
-  const paper = { width: `${delivered.width / 72}in`, height: `${delivered.heights[0] / 72}in` }
+  const paper = paperOf(job.html, delivered)
   const fonts = await missingFonts(job.html)
-  const before = await readPdf(await print(browser, job.html, job.page, read, paper, fonts))
-  if (before.heights.length !== delivered.heights.length || shared(before.letters, delivered.letters) < 0.95 || aligned(before.texts, delivered.texts) < 0.5 || sameType(before.families, delivered.families) < 0.97) return null
-  if (!(await sameSpots(browser, job.html, job.page, job.patches, read))) return null
+  // Si el programa de la página dibuja contenido, los retoques se cuentan con él encendido.
+  const scripts = !(await sameSpots(browser, job.html, job.page, job.patches, read))
+  const before = await readPdf(await print(browser, job.html, job.page, read, paper, fonts, '', scripts))
+  const pages = [before.heights.length, delivered.heights.length]
+  const said = shared(before.letters, delivered.letters), kept = shared(delivered.letters, before.letters)
+  const place = aligned(before.texts, delivered.texts)
+  const type = sameType(before.families, delivered.families)
+  const why = { pages, said, kept, place, type, scripts, fonts: [[...before.families], [...delivered.families]] }
+  // Un PDF con las letras convertidas en dibujo no se puede leer: es el suyo si la propia página lo ofrece para descargar.
+  const own = job.html.includes(job.path.slice(job.path.lastIndexOf('/') + 1))
+  const same = delivered.letters.length < 200 ? own : said >= 0.6 && kept >= 0.9
+  if (!same) return { done: null, why }
   const edits = printEdits(job.html, job.patches)
-  const fresh = await print(browser, edits.html, job.page, read, paper, fonts, edits.program)
-  const data = await copyStamps(fresh, job.pdf, findStamps(delivered.texts, before.texts, delivered.heights))
+  const fresh = await print(browser, edits.html, job.page, read, paper, fonts, edits.program, scripts)
+  // El sello solo se pasa a la impresión que calca a la entregada: en otra caería sobre el texto.
+  const exact = pages[0] === pages[1] && said >= 0.95 && place >= 0.5
+  const data = exact ? await copyStamps(fresh, job.pdf, findStamps(delivered.texts, before.texts, delivered.heights)) : fresh
   const after = await readPdf(data)
-  return { data, repaged: after.heights.length !== delivered.heights.length }
+  return { done: { data, repaged: after.heights.length !== pages[1] }, why }
 }
 
 /** Los PDF de una versión al día, componiendo los que falten. */
@@ -175,8 +218,8 @@ export async function piecePdfs(at: PieceAt): Promise<PiecePdf[]> {
   const browser = await launch()
   try {
     for (const job of jobs) {
-      const done = await reprint(browser, job, load)
-      const url = await storePdf(at.bucket, job, done)
+      const { done, why } = await reprint(browser, job, load)
+      const url = await storePdf(at.bucket, job, done, why)
       pdfs.push(done ? { path: job.path, state: 'updated', ...done, url } : { path: job.path, state: 'original' })
     }
   } finally {
