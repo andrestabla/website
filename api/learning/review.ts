@@ -31,6 +31,7 @@ import { riseLessonPath } from '../_lib/lb-rise.js'
 import { lbComments, lbResources, loadResource, usersByIds } from '../_lib/lb-store.js'
 import { parseAnchor } from '../../src/learning/lib/comments.js'
 import { anchorTargetsFor, familyOf } from '../../src/learning/lib/content.js'
+import { LB_RISE_COVER } from '../../src/learning/lib/final.js'
 import { LB_VERDICT_LABEL, commentMeta, describeTarget, isVerdict, sanitizeTarget } from '../../src/learning/lib/review.js'
 import { lbStageDocs, lbStages, stageDiffPage, stageDocAt, stagePage } from '../_lib/lb-stages.js'
 import { notifyComment, notifyVerdict, originOf } from '../_lib/lb-notify.js'
@@ -458,8 +459,9 @@ async function api(req: VercelRequest, res: VercelResponse) {
     if (anchor === 'resource' && target?.page && familyOf(resource.kind) === 'mirror') {
       // En un Rise todas las lecciones comparten página; la lección la dice su ruta interna.
       const riseLesson = /^#\/lessons\/([A-Za-z0-9_-]+)/.exec(target.hash || '')?.[1]
-      const path = riseLesson ? riseLessonPath(riseLesson) : target.page
       const pages: any[] = Array.isArray((content as any)?.pages) ? (content as any).pages : []
+      // Sin lección en la ruta, lo que se está viendo es la portada.
+      const path = riseLesson ? riseLessonPath(riseLesson) : target.page === (content as any)?.entry && pages.some((row) => row?.path === LB_RISE_COVER) ? LB_RISE_COVER : target.page
       const page = pages.find((row) => row?.path === path) || pages.find((row) => row?.path === target.page)
       if (page?.id && targets.some((row) => row.anchor === `lesson:${page.id}`)) anchor = `lesson:${page.id}`
     }

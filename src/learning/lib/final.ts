@@ -187,6 +187,12 @@ export type LbFinal = LbPackage & {
   }
 }
 
+/**
+ * La portada de un Rise. No es un archivo ni una lección, pero se edita como
+ * una página más (api/_lib/lb-rise-cover.ts), la primera.
+ */
+export const LB_RISE_COVER = '~leccion/portada.html'
+
 // ── Saneamiento ──────────────────────────────────────────────────────────────
 
 const MAX_PAGES = 300
@@ -328,6 +334,11 @@ export function sanitizePackage(value: unknown): LbPackage {
   for (const candidate of Array.isArray(raw.pages) ? (raw.pages as unknown[]).slice(0, MAX_PAGES) : []) {
     const page = sanitizePage(candidate)
     if (page) pages.push(page)
+  }
+  // Todo paquete con lecciones de Rise tiene su portada, también los que se
+  // importaron antes de que se pudiera editar.
+  if (pages.some((page) => page.path.startsWith('~leccion/')) && !pages.some((page) => page.path === LB_RISE_COVER)) {
+    pages.unshift({ id: 'pg-portada', path: LB_RISE_COVER, title: 'Portada' })
   }
 
   const known = new Set(pages.map((page) => page.path))

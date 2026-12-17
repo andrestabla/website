@@ -28,7 +28,7 @@ import {
   Redo2,
   Undo2,
 } from 'lucide-react'
-import { packageEditCount, type LbListItem, type LbPackage, type LbPatch } from '../lib/final'
+import { LB_RISE_COVER, packageEditCount, type LbListItem, type LbPackage, type LbPatch } from '../lib/final'
 import { LB_BLOCK_SPECS, newId, type LbBlock, type LbBlockType } from '../lib/blocks'
 import { colorVars } from '../lib/contrast'
 import type { LbDirectives } from '../lib/directives'
@@ -275,6 +275,9 @@ export function PackagePanel({
         redoStack.current = []
         setHistory((value) => value + 1)
       }
+      // Dos cambios seguidos llegan antes de que la pantalla se repinte: el segundo
+      // parte del primero, o lo borraría.
+      latest.current = next
       emit(next)
     },
     [emit]
@@ -594,7 +597,7 @@ export function PackagePanel({
             rows = [...rows.filter((row) => !(row.op === 'text' && row.at === change.at)), { op: 'text', at: change.at, value: change.value.trim() }]
           } else if (change.op === 'remove') {
             if (!rows.some((row) => row.op === 'remove' && row.at === change.at)) rows.push({ op: 'remove', at: change.at })
-          } else if (directives) {
+          } else if (directives && path !== LB_RISE_COVER) {
             rows.push({ op: 'insert', at: change.at, where: change.where, html: kitHtml({ ...change.block, id: newId('b') }, directives, newId('k')) })
           } else continue
           done += 1
@@ -892,7 +895,7 @@ export function PackagePanel({
             <Code2 size={12} /> Código
           </button>
           <a
-            href={`${previewBase}&path=${encodeURIComponent(page)}`}
+            href={page === LB_RISE_COVER ? previewBase : `${previewBase}&path=${encodeURIComponent(page)}`}
             target="_blank"
             rel="noreferrer"
             className="inline-flex items-center gap-1 font-semibold text-lb-accent-600 hover:underline"
@@ -903,7 +906,13 @@ export function PackagePanel({
 
         {/* La lección de Rise nativo ya trae su propio aviso dentro del lienzo
             (lb-rise-native); repetirlo aquí lo mostraba dos veces seguidas. */}
-        {!counts?.propiedades && (
+        {page === LB_RISE_COVER ? (
+          <p className="border-b border-slate-100 bg-amber-50/60 px-3 py-1.5 text-lb-xs text-amber-800">
+            Esta es la portada con la que abre el curso. Pulsa el título, el botón, la presentación o el nombre de una
+            lección para reescribirlos, y la imagen para cambiarla. En la presentación puedes dar formato, duplicar,
+            mover y quitar párrafos.
+          </p>
+        ) : !counts?.propiedades && (
           <p className="border-b border-slate-100 bg-amber-50/60 px-3 py-1.5 text-lb-xs text-amber-800">
             Pulsa un texto para reescribirlo o una imagen para cambiarla; en cada bloque, la barra de la esquina añade
             encima, añade debajo o lo quita. La diagramación y los estilos son los del original y no se tocan.

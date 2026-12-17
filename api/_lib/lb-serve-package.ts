@@ -6,10 +6,11 @@
  */
 import { injectMirrorLayer } from './lb-mirror-html.js'
 import { RISE_DATA_PATH, RISE_SANDBOX_DIR, isRiseLessonPath, parseRise, riseLessonDocument, riseLessonId } from './lb-rise.js'
+import { coverPage } from './lb-rise-cover.js'
 import { inlineContentScripts, needsContentScripts } from './lb-inline-scripts.js'
 import { lbFiles } from './lb-store.js'
 import { readStored } from './lb-storage.js'
-import { safePath, type LbPackage } from '../../src/learning/lib/final.js'
+import { LB_RISE_COVER, safePath, type LbPackage } from '../../src/learning/lib/final.js'
 
 type VercelResponse = any
 
@@ -120,7 +121,10 @@ export async function servePackage(options: {
     // la pinta, o se quedaría sin tipografías.
     const raw = await fetchFile(RISE_DATA_PATH)
     const data = raw ? parseRise(raw) : null
-    const lessonDocument = data ? riseLessonDocument(data, riseLessonId(wanted), pkg.patches[wanted] || []) : null
+    const styles = data && wanted === LB_RISE_COVER
+      ? (await lbFiles().findMany({ where: { resourceId, version, path: { startsWith: 'scormcontent/lib/rise/', endsWith: '.css' } }, select: { path: true }, orderBy: { path: 'desc' } })).map((file: { path: string }) => file.path)
+      : []
+    const lessonDocument = !data ? null : wanted === LB_RISE_COVER ? coverPage(data.raw, styles, pkg.patches[wanted] || [], editable) : riseLessonDocument(data, riseLessonId(wanted), pkg.patches[wanted] || [])
     if (!lessonDocument) {
       return shell('Lección no encontrada', 'Esa lección ya no está en el paquete.', 404, res)
     }

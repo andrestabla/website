@@ -146,8 +146,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     res.setHeader('Content-Type', file.contentType || 'application/octet-stream')
     res.setHeader('Content-Length', String(body.length))
-    // Las rutas incluyen el recurso y su paquete no cambia sin reimportarse.
-    res.setHeader('Cache-Control', open ? `public, max-age=60, s-maxage=${EDGE_SECONDS}` : 'private, no-store')
+    // Las rutas incluyen el recurso y su paquete no cambia sin reimportarse. Los
+    // datos de un Rise sí: llevan los retoques, y al confirmarlos se espera
+    // verlos publicados en el momento, no cuando caduque la caché.
+    const [near, edge] = wanted === RISE_DATA_PATH ? [0, 10] : [60, EDGE_SECONDS]
+    res.setHeader('Cache-Control', open ? `public, max-age=${near}, s-maxage=${edge}` : 'private, no-store')
     if (req.method === 'HEAD') return res.status(200).end()
     return res.status(200).send(body)
   } catch (error: any) {

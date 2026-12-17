@@ -64,12 +64,12 @@ type Walk = { html: string; leaves: Leaf[]; images: Leaf[]; props: Prop[] }
 
 const HEX = /^#[0-9a-f]{6}$/i
 
-function attr(value: string): string {
+export function attr(value: string): string {
   return esc(value).replace(/"/g, '&quot;')
 }
 
 /** «#abc» y «#AABBCC» son el mismo color; lo demás (variables del tema, rgba) no se toca. */
-function hexOf(value: unknown): string {
+export function hexOf(value: unknown): string {
   if (typeof value !== 'string') return ''
   const raw = value.trim().toLowerCase()
   if (HEX.test(raw)) return raw
@@ -146,11 +146,11 @@ function numberControl(out: Walk, label: string, holder: any, key: string, min: 
   }, ` min="${min}" max="${max}"`)
 }
 
-function esc(value: string): string {
+export function esc(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
-function decode(value: string): string {
+export function decode(value: string): string {
   return value
     .replace(/&nbsp;/g, ' ')
     .replace(/&lt;/g, '<')
@@ -163,7 +163,7 @@ function decode(value: string): string {
 }
 
 /** El texto nuevo, entre los espacios que rodeaban al anterior. */
-function keepEdges(previous: string, value: string): string {
+export function keepEdges(previous: string, value: string): string {
   const lead = /^\s*/.exec(previous)?.[0] || ''
   const trail = /\s*$/.exec(previous)?.[0] || ''
   return lead + value + trail

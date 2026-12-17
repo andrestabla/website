@@ -298,6 +298,9 @@ const EDITOR_BRIDGE = `
   // Las lecciones hechas con bloques de Rise traen sus propios mandos para
   // mover y quitar bloques: ahí no se ofrece la barra de insertar HTML.
   if (window.__lbRiseNativo) bloques = [];
+  // En la portada de un Rise, el título, la imagen y el índice no cambian de
+  // sitio: los pone el reproductor. Los bloques son los de la presentación.
+  if (window.__lbRisePortada) bloques = bloques.filter(function(el){ return !el.closest('[data-lb-fijo]'); });
   // Lo que no trae número de origen llegó con un retoque —la copia de un
   // bloque—: no entra en la numeración y se edita por su cuenta, más abajo.
   var totales = window.__lbTotales || null;
@@ -737,7 +740,8 @@ const EDITOR_BRIDGE = `
       // se puede anclar un componente: se añade junto a un bloque de origen.
       [bArriba, bAbajo].forEach(function(x){ x.hidden = true; });
       sep1.hidden = si;
-      conMas = !si && !libre;
+      // La biblioteca de componentes no existe dentro del reproductor de Rise.
+      conMas = !si && !libre && !window.__lbRisePortada;
       bAsa.hidden = si || libre;
       bImagen.hidden = si || libre || !imagenDe(el);
       bSube.hidden = si || libre || !vecino(el, -1); bBaja.hidden = si || libre || !vecino(el, 1);

@@ -18,7 +18,8 @@
  *     __jsonp("runtime-data.js","eyJjb3Vyc2UiOn...")
  */
 
-import type { LbPatch } from '../../src/learning/lib/final.js'
+import { LB_RISE_COVER, type LbPatch } from '../../src/learning/lib/final.js'
+import { applyCoverEdits } from './lb-rise-cover.js'
 import { applyNativeEdits, isNativeLesson, nativeLessonPage } from './lb-rise-native.js'
 
 /** Dónde vive el contenido de un Rise dentro del paquete. */
@@ -178,6 +179,14 @@ export function riseWithEdits(
   // un script: sus correcciones se escriben en los propios datos. Como parte de
   // ese texto vive fuera de la lección (las tarjetas, en course.mondrian), se
   // trabaja sobre una copia del curso entero y el original no se toca.
+  const cover = patches[LB_RISE_COVER]
+  if (cover?.length) {
+    // La portada sale del curso y de las etiquetas del idioma: se copian los dos.
+    const raw = { ...data.raw, course: structuredClone(data.course), labelSet: structuredClone(data.raw.labelSet) }
+    applyCoverEdits(raw, cover)
+    data = { ...data, raw, course: raw.course }
+  }
+
   const natives = (data.course?.lessons || []).filter(
     (lesson: any) => patches[riseLessonPath(String(lesson?.id || ''))]?.length && isNativeLesson(lesson)
   )
