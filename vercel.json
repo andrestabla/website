@@ -76,11 +76,11 @@
     },
     "api/learning/export.ts": {
       "memory": 3008,
-      "maxDuration": 60
+      "maxDuration": 300
     },
     "api/learning/pdf.ts": {
       "memory": 3008,
-      "maxDuration": 60
+      "maxDuration": 300
     },
     "api/learning/planning.ts": {
       "maxDuration": 300

@@ -8,7 +8,7 @@
  *
  * Se genera siempre que el PDF diga lo mismo que la página, aunque se hubiera
  * hecho de otra forma. Para saberlo se imprime también el original. Si además
- * coincide en páginas y en el sitio del texto, es su impresión, y la nueva
+ * coincide en el sitio del texto, es su impresión, y la nueva
  * conserva el encabezado y el pie que se le estamparon. Solo se entrega como
  * llegó el que trae otro contenido: una guía anexa, un certificado.
  *
@@ -18,6 +18,7 @@
  */
 import { allowed, launch } from './lb-pdf.js'
 import { contentTypeFor, patchedSpots, printEdits } from './lb-mirror-html.js'
+import { hyphenBreaks, hyphenProgram, trimProgram } from './lb-hyphens.js'
 import { familyOf, missingFonts } from './lb-piece-fonts.js'
 import { copyStamps, findStamps, type PdfText } from './lb-pdf-stamp.js'
 import { ensurePdfRuntime } from './quote-attachments.js'
@@ -27,14 +28,14 @@ import type { LbPatch } from '../../src/learning/lib/final.js'
 /** Un servidor que no existe: lo que la página pida ahí sale del paquete. */
 const HERE = 'https://pieza.invalid/'
 
-async function readPdf(data: Buffer): Promise<{ texts: PdfText[][]; heights: number[]; width: number; letters: string; families: Map<string, number> }> {
+async function readPdf(data: Buffer): Promise<{ texts: PdfText[][]; heights: number[]; width: number; letters: string; families: Map<string, number>; breaks: string[] }> {
   await ensurePdfRuntime()
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
   const task = getDocument({ data: new Uint8Array(data), verbosity: 0 })
   try {
     const doc = await task.promise
     const texts: PdfText[][] = [], heights: number[] = []
-    const families = new Map<string, number>()
+    const families = new Map<string, number>(), flow: string[] = []
     let width = 0
     for (let i = 1; i <= doc.numPages; i += 1) {
       const page = await doc.getPage(i)
@@ -50,9 +51,10 @@ async function readPdf(data: Buffer): Promise<{ texts: PdfText[][]; heights: num
         const family = familyOf(String(page.commonObjs.get(item.fontName)?.name || ''))
         if (letters) families.set(family, (families.get(family) || 0) + letters)
       }
+      for (const item of content.items) if ('str' in item) flow.push(item.hasEOL ? `${item.str}\n` : item.str)
       texts.push(content.items.flatMap((item) => ('str' in item ? [{ text: item.str, x: item.transform[4], y: item.transform[5], width: item.width, size: Math.hypot(item.transform[2], item.transform[3]) }] : [])))
     }
-    return { texts, heights, width, families, letters: texts.flat().map((row) => row.text).join('').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') }
+    return { texts, heights, width, families, breaks: hyphenBreaks(flow.join('')), letters: texts.flat().map((row) => row.text).join('').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') }
   } finally {
     await task.destroy().catch(() => undefined)
   }
@@ -138,13 +140,18 @@ async function print(browser: any, html: string, path: string, read: (path: stri
     const ready = `${html.replace(/ loading="lazy"/g, '')}${plain}`
     await page.setContent(/<head[^>]*>/i.test(ready) ? ready.replace(/<head[^>]*>/i, (match) => `${match}${base}`) : `${base}${ready}`, { waitUntil: 'load', timeout: 25_000 })
     if (program && !scripts) await page.evaluate(program)
+    const marked = Number(await page.evaluate(hyphenProgram())) || 0
     await page.evaluate(`Promise.race([
       Promise.all([document.fonts.ready].concat(Array.from(document.images).map(function(img){ return img.decode().catch(function(){}) }))),
       new Promise(function(done){ setTimeout(done, 12000) })
     ]).then(function(){})`)
     // Con una tipografía a medias el texto se correría: mejor intentarlo en otro momento.
     if (await page.evaluate(`Array.from(document.fonts).some(function(face){ return face.status === 'error' || face.status === 'loading' })`)) throw new Error('No cargaron las tipografías de la pieza')
-    return Buffer.from(await page.pdf({ ...paper, printBackground: true, preferCSSPageSize: true, tagged: true, outline: true, timeout: 45_000 }))
+    const toPdf = async () => Buffer.from(await page.pdf({ ...paper, printBackground: true, preferCSSPageSize: true, tagged: true, outline: true, timeout: 45_000 }))
+    if (!marked) return await toPdf()
+    // Cada corte marcado trocea la palabra en el PDF y ya no se encuentra al buscarla: se dejan solo los que se usaron.
+    await page.evaluate(trimProgram((await readPdf(await toPdf())).breaks))
+    return await toPdf()
   } finally {
     await page.close().catch(() => undefined)
   }
@@ -205,7 +212,7 @@ export async function reprint(browser: any, job: Pick<Job, 'html' | 'pdf' | 'pag
   const edits = printEdits(job.html, job.patches)
   const fresh = await print(browser, edits.html, job.page, read, paper, fonts, edits.program, scripts)
   // El sello solo se pasa a la impresión que calca a la entregada: en otra caería sobre el texto.
-  const exact = pages[0] === pages[1] && said >= 0.95 && place >= 0.5
+  const exact = Math.abs(pages[0] - pages[1]) <= 1 && said >= 0.95 && place >= 0.5
   const data = exact ? await copyStamps(fresh, job.pdf, findStamps(delivered.texts, before.texts, delivered.heights)) : fresh
   const after = await readPdf(data)
   return { done: { data, repaged: after.heights.length !== pages[1] }, why }
