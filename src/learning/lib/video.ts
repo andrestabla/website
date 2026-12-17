@@ -306,6 +306,92 @@ export function retimeShots(shots: LbShot[]): LbShot[] {
   })
 }
 
+// ── Dividir y unir ───────────────────────────────────────────────────────────
+
+/** Un plano con más locución que esto cansa con una sola imagen. */
+export const LONG_SHOT = 35
+
+/** Dónde partir lo que se dice: entre dos frases, lo más cerca de la mitad; si es una sola, tras una coma. */
+function middleOf(text: string): number {
+  const half = text.length / 2
+  const nearest = (rule: RegExp) => [...text.matchAll(rule)].map((m) => m.index + m[0].length).filter((at) => at > 0 && at < text.length)
+    .sort((a, b) => Math.abs(a - half) - Math.abs(b - half))[0]
+  const sentence = nearest(/[.!?…][»”")]*\s+|\n+/g)
+  return sentence ?? nearest(/[,;:]\s+/g) ?? nearest(/\s+/g) ?? 0
+}
+
+/** ¿Se puede partir? Hace falta más de una palabra, y que la voz no venga dentro de un video. */
+export const canSplit = (shot: LbShot) => !shot.clip?.sound && (shot.narration || '').trim().split(/\s+/).length > 1
+
+/**
+ * Parte un plano en dos sin cambiar una palabra de lo que se dice. `at` es el
+ * cursor de quien escribe; sin él, se parte entre frases. Las imágenes de más
+ * pasan al segundo, y la duración total sigue igual.
+ */
+export function splitShot(shots: LbShot[], id: string, at?: number): LbShot[] {
+  if (shots.length >= MAX_SHOTS) return shots
+  return shots.flatMap((shot) => {
+    if (shot.id !== id || !canSplit(shot)) return [shot]
+    const text = shot.narration!.trim()
+    const lead = shot.narration!.length - shot.narration!.trimStart().length
+    let cut = at === undefined ? 0 : at - lead
+    // El cursor en mitad de una palabra la deja entera en el primero.
+    if (cut > 0) while (cut < text.length && !/\s/.test(text[cut]) && !/\s/.test(text[cut - 1])) cut += 1
+    if (cut <= 0 || !text.slice(0, cut).trim() || !text.slice(cut).trim()) cut = middleOf(text)
+    const says = [text.slice(0, cut).trim(), text.slice(cut).trim()]
+    if (!says[0] || !says[1]) return [shot]
+    const share = spokenSeconds(says[0]) / Math.max(1, spokenSeconds(says[0]) + spokenSeconds(says[1]))
+    const first = Math.min(shot.seconds - 0.5, Math.max(0.5, Math.round(shot.seconds * share * 10) / 10))
+    const labels = (shot.onScreen || '').split('\n').filter((line) => line.trim())
+    const keep = Math.ceil(labels.length / 2)
+    const [still, ...rest] = shot.stills || []
+    const { stills: _stills, baked: _baked, clip: _clip, ...base } = shot
+    return [
+      { ...shot, narration: says[0], seconds: first, onScreen: labels.slice(0, keep).join('\n') || undefined, stills: undefined },
+      {
+        ...base, id: newLbId('p'), title: `${shot.title} (2)`.slice(0, 200), narration: says[1], seconds: Math.round((shot.seconds - first) * 10) / 10,
+        onScreen: labels.slice(keep).join('\n') || undefined, still, stills: rest.length ? rest : undefined, ...(still && shot.baked ? { baked: true } : {}),
+      },
+    ]
+  })
+}
+
+/** Parte los planos largos las veces que haga falta. */
+export function splitLong(shots: LbShot[]): LbShot[] {
+  let out = shots
+  for (let turn = 0; turn < MAX_SHOTS; turn += 1) {
+    const long = out.find((shot) => canSplit(shot) && spokenSeconds(shot.narration || '') > LONG_SHOT)
+    const next = long ? splitShot(out, long.id) : out
+    if (next.length === out.length) return out
+    out = next
+  }
+  return out
+}
+
+/** ¿Se puede unir con el que sigue? Ni las placas ni los videos se mezclan. */
+export function canJoin(shots: LbShot[], index: number): boolean {
+  const pair = [shots[index], shots[index + 1]]
+  return pair.every((shot) => shot && !shot.clip && shot.kind !== 'title' && shot.kind !== 'outro')
+    && pair.reduce((sum, shot) => sum + (shot.narration?.length || 0), 0) < 3900
+    && pair.reduce((sum, shot) => sum + (shot.still?.url ? 1 : 0) + (shot.stills?.length || 0), 0) <= MAX_STILLS + 1
+}
+
+/** Une un plano con el que sigue: lo que se dice, seguido; las imágenes, una tras otra. */
+export function joinShots(shots: LbShot[], index: number): LbShot[] {
+  if (!canJoin(shots, index)) return shots
+  const [a, b] = [shots[index], shots[index + 1]]
+  const both = (key: 'narration' | 'visual' | 'onScreen' | 'notes', max: number) => [...new Set([a[key]?.trim(), b[key]?.trim()].filter(Boolean))].join('\n').slice(0, max) || undefined
+  const [still, ...stills] = [a, b].flatMap((shot) => [...(shot.still?.url ? [shot.still] : []), ...(shot.stills || [])])
+  const joined: LbShot = {
+    ...a,
+    narration: [a.narration?.trim(), b.narration?.trim()].filter(Boolean).join(/[.!?…»”"]$/.test(a.narration?.trim() || '') ? '\n' : ' ') || undefined,
+    visual: both('visual', 2000), onScreen: both('onScreen', 400), notes: both('notes', 2000),
+    seconds: Math.round((a.seconds + b.seconds) * 10) / 10,
+    still, stills: stills.length ? stills : undefined, baked: (a.baked && b.baked) || undefined,
+  }
+  return [...shots.slice(0, index), joined, ...shots.slice(index + 2)]
+}
+
 // ── Utilidades ───────────────────────────────────────────────────────────────
 
 export function videoSeconds(content: LbVideoContent): number {

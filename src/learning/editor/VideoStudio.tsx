@@ -13,15 +13,15 @@
  * después, la franja de arriba lo dice y «Actualizar» vuelve a locutar solo
  * los planos cuyo texto cambió.
  */
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  AlertTriangle, CheckCircle2, Clapperboard, Download, FileText, FileVideo, ImageIcon, Loader2, Mic, Music, RefreshCw, Send, Timer, Upload, XCircle,
+  CheckCircle2, Clapperboard, Download, FileText, FileVideo, ImageIcon, Loader2, Mic, Music, RefreshCw, Scissors, Send, Timer, Upload, XCircle,
 } from 'lucide-react'
 import { Badge, Button, Notice } from '../ui'
 import { clock, newLbId } from '../lib/common'
 import type { LbDirectives } from '../lib/directives'
 import {
-  LB_VIDEO_MUSIC, LB_VIDEO_VOICES, MUSIC_CREDITS, briefOf, filmDrift, lacksImage, retimeShots, sanitizeProduction, spokenSeconds, videoSeconds, voiceCredits,
+  LB_VIDEO_MUSIC, LB_VIDEO_VOICES, LONG_SHOT, MUSIC_CREDITS, briefOf, filmDrift, lacksImage, retimeShots, sanitizeProduction, splitLong, spokenSeconds, videoSeconds, voiceCredits,
   type LbVideoContent, type LbVideoProduction,
 } from '../lib/video'
 import { applyScript, hasScript, scriptBlock, scriptDrift, type LbScript, type LbScriptState } from '../lib/video-script'
@@ -68,6 +68,9 @@ export type UpdateVideo = (change: (now: LbVideoContent) => LbVideoContent) => v
 
 export type VideoPublishing = { may: boolean; published: boolean; pending: boolean; busy: boolean; publish: () => Promise<void>; update: () => Promise<void> }
 
+/** El guion aprobado, para que cada plano diga si se aparta de él. */
+export const ApprovedScript = createContext<LbScript | null>(null)
+
 type Narration = {
   state: LbScriptState | null
   error: string
@@ -113,7 +116,7 @@ function useNarration(resourceId: string, guion: string, content: LbVideoContent
   }
 }
 
-export function VideoWorkspace({ resourceId, title, workspaceName, content, directives, onChange, update, mayProduce, publishing, guion, openGuion, children }: {
+export function VideoWorkspace({ resourceId, title, workspaceName, content, directives, onChange, update, mayProduce, publishing, guion, openGuion, writeGuion, children }: {
   resourceId: string
   title: string
   workspaceName: string
@@ -126,6 +129,8 @@ export function VideoWorkspace({ resourceId, title, workspaceName, content, dire
   /** Cambia cuando el guion se aprueba o recibe otra versión. */
   guion: string
   openGuion: () => void
+  /** Crea el guion con lo que dicen los planos; sin él, quien edita no escribe en esa etapa. */
+  writeGuion?: () => Promise<void>
   children: (focusUnit: string | undefined, nonce: number) => ReactNode
 }) {
   const productions = useProductions(resourceId)
@@ -135,6 +140,7 @@ export function VideoWorkspace({ resourceId, title, workspaceName, content, dire
   const ready = latest?.status === 'DONE' && latest.id !== content.film?.made?.job
 
   return (
+    <ApprovedScript.Provider value={hasScript(narration.state) ? narration.state : null}>
     <ProducedEditor
       family="video" title={title} workspaceName={workspaceName} content={content} directives={directives} onChange={onChange}
       studio={{
@@ -143,7 +149,7 @@ export function VideoWorkspace({ resourceId, title, workspaceName, content, dire
         render: (goTo) => (
           <Studio
             resourceId={resourceId} content={content} directives={directives} update={update} mayProduce={mayProduce} publishing={publishing}
-            productions={productions} narration={narration} openGuion={openGuion} goToShot={(id) => goTo(`shot:${id}`)}
+            productions={productions} narration={narration} openGuion={openGuion} writeGuion={writeGuion} goToShot={(id) => goTo(`shot:${id}`)}
           />
         ),
       }}
@@ -166,6 +172,7 @@ export function VideoWorkspace({ resourceId, title, workspaceName, content, dire
     >
       {children}
     </ProducedEditor>
+    </ApprovedScript.Provider>
   )
 }
 
@@ -177,7 +184,7 @@ const passedText = (script: LbScript, published: boolean) => {
 const card = 'rounded-2xl border border-slate-200 bg-white p-4 sm:p-5'
 const heading = 'text-lb-base font-black tracking-tight text-slate-900'
 
-function Studio({ resourceId, content, directives, update, mayProduce, publishing, productions, narration, openGuion, goToShot }: {
+function Studio({ resourceId, content, directives, update, mayProduce, publishing, productions, narration, openGuion, writeGuion, goToShot }: {
   resourceId: string
   content: LbVideoContent
   directives: LbDirectives
@@ -187,6 +194,7 @@ function Studio({ resourceId, content, directives, update, mayProduce, publishin
   productions: ReturnType<typeof useProductions>
   narration: Narration
   openGuion: () => void
+  writeGuion?: () => Promise<void>
   goToShot: (id: string) => void
 }) {
   const { state, reload } = productions
@@ -219,7 +227,7 @@ function Studio({ resourceId, content, directives, update, mayProduce, publishin
         {active(latest) && <Running job={latest} stopping={busy === 'cancel'} onCancel={() => void act('cancel', async () => { await learningApi.video.cancel(resourceId); await reload() })} />}
         {latest?.status === 'ERROR' && !candidate && <Notice tone="danger" title="La última producción no terminó">{latest.error}</Notice>}
 
-        <Spoken narration={narration} content={content} published={publishing.published} openGuion={openGuion} />
+        <Spoken narration={narration} content={content} published={publishing.published} openGuion={openGuion} writeGuion={writeGuion} />
 
         {candidate && (
           <Review
@@ -260,7 +268,9 @@ function Studio({ resourceId, content, directives, update, mayProduce, publishin
 }
 
 /** De dónde sale lo que se dice en el video y si los planos lo respetan. */
-function Spoken({ narration, content, published, openGuion }: { narration: Narration; content: LbVideoContent; published: boolean; openGuion: () => void }) {
+function Spoken({ narration, content, published, openGuion, writeGuion }: { narration: Narration; content: LbVideoContent; published: boolean; openGuion: () => void; writeGuion?: () => Promise<void> }) {
+  const [writing, setWriting] = useState(false)
+  const [failure, setFailure] = useState('')
   const { state, block, passed, error } = narration
   if (!state) return error ? <Notice tone="danger" title="No se pudo comprobar la locución">{error} <button type="button" className="font-bold underline" onClick={() => void narration.reload()}>Reintentar</button></Notice> : null
   const read = hasScript(state) ? state : null
@@ -268,6 +278,16 @@ function Spoken({ narration, content, published, openGuion }: { narration: Narra
   const newer = read?.newer ? `Hay una versión más nueva del guion (V${read.newer}) sin aprobar: se usa la V${read.version} hasta que la apruebes.` : ''
   const cast = read && read.voices.length > 1 ? `En el guion hablan ${read.voices.join(', ')}. El video se locuta con una sola voz; en las notas de cada plano queda quién habla.` : ''
   const go = <Button size="xs" icon={FileText} onClick={openGuion}>Abrir el guion</Button>
+  if ('gap' in state && state.gap === 'sin-guion' && said && writeGuion) return (
+    <Notice tone="warning" title="Falta aprobar el guion de este video">
+      Los planos ya tienen su locución, pero no hay un guion aprobado que la respalde. Créalo con lo que dicen los planos, revísalo y apruébalo; después podrás producir con voz definitiva.
+      <span className="mt-2 flex flex-wrap items-center gap-2">
+        <Button size="xs" variant="primary" icon={FileText} loading={writing} onClick={() => { setWriting(true); setFailure(''); writeGuion().catch((e) => setFailure(e?.message || 'No se pudo crear el guion')).finally(() => setWriting(false)) }}>Crear el guion desde los planos</Button>
+        {go}
+      </span>
+      {failure && <span role="alert" className="mt-2 block font-semibold text-rose-700">{failure}</span>}
+    </Notice>
+  )
   if (block) return (
     <Notice tone="warning" title={read ? 'Los planos no dicen lo que se aprobó' : 'La locución sale del guion aprobado'}>
       {block} {read ? 'Para cambiar lo que se dice, cámbialo en el guion y apruébalo de nuevo.' : 'Mientras tanto puedes producir una prueba con la voz de prueba.'}
@@ -431,7 +451,7 @@ function Setup({ resourceId, content, directives, update, status, producing, hel
     const says = spokenSeconds(shot.narration || '')
     return says > 0 && !shot.clip?.sound && Math.abs(shot.seconds - says - 1) > Math.max(3, says * 0.35)
   })
-  const long = content.shots.filter((shot) => !shot.clip?.sound && spokenSeconds(shot.narration || '') > 35)
+  const long = content.shots.filter((shot) => !shot.clip?.sound && spokenSeconds(shot.narration || '') > LONG_SHOT)
   const labelled = content.shots.filter((shot) => shot.still?.url && shot.onScreen)
   const hasTitle = content.shots[0]?.kind === 'title'
   const hasEnd = content.shots[content.shots.length - 1]?.kind === 'outro'
@@ -486,8 +506,9 @@ function Setup({ resourceId, content, directives, update, status, producing, hel
       action={<Button size="xs" onClick={() => update((now) => ({ ...now, shots: retimeShots(now.shots) }))}>Ajustar tiempos</Button>} />)
   if (!hasTitle || !hasEnd) todo.push(
     <Todo key="ends" icon={Clapperboard} text={`Falta ${!hasTitle && !hasEnd ? 'la cabecera y el cierre' : !hasTitle ? 'la cabecera' : 'el cierre'} con la marca.`} action={<Button size="xs" onClick={addEnds}>Agregar</Button>} />)
-  for (const shot of long.slice(0, 3)) todo.push(
-    <Todo key={shot.id} icon={AlertTriangle} text={`«${shot.title}» dura cerca de ${spokenSeconds(shot.narration || '')} s. Funciona mejor dividido en dos, o con más de una imagen.`} action={<Button size="xs" onClick={() => goToShot(shot.id)}>Abrir</Button>} />)
+  if (long.length) todo.push(
+    <Todo key="long" icon={Scissors} text={`${long.length === 1 ? `«${long[0].title}» dura` : `${long.length} planos duran`} más de ${LONG_SHOT} s: es mucho para una sola imagen. Se dividen entre frases, sin cambiar lo que se dice; las partes nuevas piden su imagen.`}
+      action={<><Button size="xs" onClick={() => goToShot(long[0].id)}>Ver</Button><Button size="xs" onClick={() => update((now) => ({ ...now, shots: splitLong(now.shots) }))}>{long.length === 1 ? 'Dividirlo' : 'Dividirlos'}</Button></>} />)
 
   return (
     <section className={`${card} space-y-5`}>

@@ -24,6 +24,7 @@ import type { LbMirrorContent } from './lib/mirror'
 import type { LbPodcastContent } from './lib/podcast'
 import type { LbRouteContent } from './lib/route'
 import type { LbVideoContent } from './lib/video'
+import { scriptDoc } from './lib/video-script'
 import type { LbContent } from './lib/blocks'
 import type { LbDirectives } from './lib/directives'
 import { can, canEditStage, type LbRole } from './lib/roles'
@@ -990,6 +991,16 @@ export function ResourceBuilder() {
     } catch (e: any) { setError(e.message) } finally { setBusy('') }
   }
 
+  /** El guion de un video que se trabajó directo en los planos: se crea con lo que dicen y se abre para revisarlo. */
+  const writeGuionFromShots = async () => {
+    // Un borrador empezado no se pisa: se abre.
+    const draft = await learningApi.stages.draftGet(resource.id, 'GUION')
+    if (draft.doc) { openStage('guion'); return }
+    const payload = await learningApi.stages.saveVersion(resource.id, 'GUION', scriptDoc(resource.title, latest.current as LbVideoContent), 'Creado con la locución de los planos del video')
+    setStages(payload)
+    openStage('guion')
+  }
+
   // ── La entrega: lo que falta y los documentos que viajan con la pieza ──
   const stageOpen = comments.filter((comment) => !comment.parentId && comment.status === 'OPEN').length
   const readiness: ReadinessRow[] = [
@@ -1315,6 +1326,7 @@ export function ResourceBuilder() {
                         update={updateVideo}
                         mayProduce={can(role, 'ai.use')}
                         guion={`${stages?.progress?.guion?.status || ''}:${stageState('GUION')?.docs[0]?.version || 0}`} openGuion={() => openStage('guion')}
+                        writeGuion={canEditStage(role, 'guion') ? writeGuionFromShots : undefined}
                         publishing={{
                           may: can(role, 'resource.publish'), published, pending: pendingPublish, busy: busy === 'publish' || busy === 'republish',
                           publish: togglePublish, update: updatePublication,

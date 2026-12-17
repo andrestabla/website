@@ -8,7 +8,8 @@
  *
  * Lo importa la UI y también el API, así que no puede depender de React ni del navegador.
  */
-import { newLbId } from './common.js'
+import { clock, newLbId } from './common.js'
+import type { LbDocNode } from './doc.js'
 import { spokenSeconds, type LbShot, type LbVideoContent } from './video.js'
 
 export type LbScriptScene = { title: string; narration: string; visual?: string; onScreen?: string; notes?: string; seconds?: number }
@@ -115,22 +116,29 @@ const NARRATOR = /^(?:narraci[oó]n|narrador(?:a|\(a\)|\/a)?(?: o narradora)?|vo
 const SECTION = /^(?:introducci[oó]n|desarrollo|conclusi[oó]n(?:es)?|cierre|apertura|inicio|despedida|saludo|bienvenida)\s*[:.]?$/i
 /** Acotaciones entre corchetes o paréntesis: se interpretan, no se leen. Una cita o una aclaración sí se lee. */
 const CUE = /\[[^\]]*\]|\((?:[^)]*\b)?(?:voz en off|en off|off|pausa|m[uú]sica|silencio|[eé]nfasis|efecto|sonido|tono|suspira|r[ií]e|risas?|sonr[ií]e|entusiasta|c[aá]mara|fade|transici[oó]n)\b[^)]*\)/gi
+const WHO = /^([\p{Lu}][\p{L} .]{1,40}?)(?:\s*\([^)]*\))?\s*:\s*(?=[«“"—–])/u
+const ALONE = /^(\p{Lu}[^:.«“"]{1,60}):$/u
+const OPENS = /^[«“"—–]/
 const bare = (text: string) => tidy(text).replace(/^[«“"]\s*([^«»“”"]*)\s*[»”"]([.,]?)$/, (_, inner: string, dot: string) => inner.trim() + (/[.!?…]$/.test(inner.trim()) ? '' : dot || '.'))
 
 function spokenOf(cell: Read): { text: string; title?: string; voices: string[]; cues: string[] } {
   const voices: string[] = []; const cues: string[] = []; const said: string[] = []
   let title: string | undefined
+  // «Recuerda: «…»» también abre con mayúscula y dos puntos. Es un diálogo si
+  // en la escena hay más de una intervención, o si el nombre trae su acotación.
+  const turns = cell.lines.filter((line, i) => !NARRATOR.test(line.text) && (WHO.test(line.text) || (ALONE.test(line.text) && OPENS.test(cell.lines[i + 1]?.text || '')))).length
+  const speaks = (name: string, whole: string) => words(name.replace(/\([^)]*\)/g, '')) <= 4 && (turns > 1 || /\([^)]*\)\s*:/.test(whole))
   for (const [i, line] of cell.lines.entries()) {
-    const alone = /^(\p{Lu}[^:.«“"]{1,60}):$/u.exec(line.text)
-    if (alone && words(alone[1]) <= 6 && /^[«“"—–]/.test(cell.lines[i + 1]?.text || '')) { voices.push(tidy(alone[1].replace(/\(.*$/, ''))); continue }
+    const alone = ALONE.exec(line.text)
+    if (alone && speaks(alone[1], line.text) && OPENS.test(cell.lines[i + 1]?.text || '')) { voices.push(tidy(alone[1].replace(/\(.*$/, ''))); continue }
     if (SECTION.test(line.text)) { title = title || line.text.replace(/[:.]$/, ''); continue }
     let text = tidy(line.text.replace(CUE, (cue) => { cues.push(cue.replace(/^[[(]|[\])]$/g, '').trim()); return ' ' })).replace(/\s+([,.;:!?])/g, '$1')
     const narrator = NARRATOR.exec(text)
     if (narrator) text = text.slice(narrator[0].length)
     else {
       // «Gerente: «¿Cuáles clientes…»»: el nombre dice quién habla, no se lee. Sin comillas, es texto.
-      const who = /^([\p{Lu}][\p{L} .]{1,40}?)(?:\s*\([^)]*\))?\s*:\s*(?=[«“"—–])/u.exec(text)
-      if (who) { if (!voices.includes(who[1].trim())) voices.push(who[1].trim()); text = text.slice(who[0].length).replace(/^[—–]\s*/, '') }
+const who = WHO.exec(text)
+      if (who && speaks(who[1], who[0])) { if (!voices.includes(who[1].trim())) voices.push(who[1].trim()); text = text.slice(who[0].length).replace(/^[—–]\s*/, '') }
     }
     text = bare(text.replace(/^[•▪●·-]\s+/, ''))
     if (text) said.push(text)
@@ -319,6 +327,47 @@ export function scriptDrift(content: LbVideoContent, script: LbScript): string[]
   const extra = content.shots.filter((shot) => flat(shot.narration) && !due.includes(flat(shot.narration)) && !missing.includes(shot.title)).map((shot) => `«${shot.title}» dice algo que no está en el guion`)
   const all = [...missing.map((title) => `«${title}» no está como se aprobó`), ...extra]
   return all.length ? all : ['las escenas no siguen el orden del guion, o alguna se repite']
+}
+
+/** ¿Lo que dice este plano está en el guion aprobado? */
+export const saysApproved = (shot: LbShot, script: LbScript): boolean => !flat(shot.narration) || joined(script.scenes).includes(flat(shot.narration))
+
+/**
+ * El guion que falta, escrito desde los planos: la tabla de escenas con lo que
+ * hoy dicen, para revisarla y aprobarla en su etapa. Al volver a leerla, sale
+ * la misma locución.
+ */
+export function scriptDoc(title: string, content: LbVideoContent): LbDocNode {
+  const p = (text: string, bold = false): LbDocNode => ({ type: 'paragraph', content: text ? [{ type: 'text', text, ...(bold ? { marks: [{ type: 'bold' }] } : {}) }] : [] })
+  const lines = (text?: string) => (text || '').split('\n').map(tidy).filter(Boolean).map((line) => p(line))
+  const cell = (type: 'tableHeader' | 'tableCell', inside: LbDocNode[]): LbDocNode => ({ type, content: inside.length ? inside : [p('')] })
+  let at = 0
+  const rows = content.shots.flatMap((shot) => {
+    const from = at; at += shot.seconds
+    if (!flat(shot.narration) && (shot.kind === 'title' || shot.kind === 'outro')) return []
+    const labels = (shot.onScreen || '').split('\n').map(tidy).filter(Boolean)
+    return [{
+      type: 'tableRow',
+      content: [
+        cell('tableCell', [p(shot.title)]),
+        cell('tableCell', lines(shot.narration)),
+        cell('tableCell', [
+          ...lines(shot.visual), ...(labels.length ? [p(`En pantalla: ${labels.map((label) => `«${label}»`).join(', ')}.`)] : []),
+          ...(flat(shot.notes) ? [{ type: 'nota', attrs: { tono: 'produccion' }, content: lines(shot.notes) }] : []),
+        ]),
+        cell('tableCell', [p(`${clock(Math.round(from))}–${clock(Math.round(at))}`)]),
+      ],
+    }]
+  })
+  return {
+    type: 'doc',
+    content: [
+      { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: `Guion técnico del video «${title}»` }] },
+      ...lines(content.cover.summary),
+      { type: 'table', content: [{ type: 'tableRow', content: ['Escena', 'Lo que se dice', 'Lo que se ve', 'Tiempo'].map((name) => cell('tableHeader', [p(name, true)])) }, ...rows] },
+      p(`Duración total estimada: ${clock(Math.round(at))}.`),
+    ],
+  }
 }
 
 /** Por qué este contenido no puede ir a producción definitiva; null si dice lo aprobado. */

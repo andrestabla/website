@@ -11,21 +11,22 @@
  * se muestra lo que tardaría en leerse la locución. Cuando no cuadra, se
  * avisa ahí mismo, que es donde se arregla.
  */
-import { useContext, useState } from 'react'
+import { useContext, useRef, useState } from 'react'
 import {
   AlertTriangle, ChevronDown, ChevronUp, Clapperboard, Copy, Image as ImageIcon, MessageSquare,
-  Plus, Trash2, X,
+  Merge, Plus, Scissors, Trash2, X,
 } from 'lucide-react'
 import type { LbIssue } from '../lib/blocks'
 import type { LbDirectives } from '../lib/directives'
 import {
-  LB_SHOT_KINDS, LB_SHOT_KIND_LABEL, MAX_STILLS, briefOf, shotMark, shotStarts, spokenSeconds, videoSeconds,
+  LB_SHOT_KINDS, LB_SHOT_KIND_LABEL, MAX_STILLS, briefOf, canJoin, canSplit, joinShots, shotMark, shotStarts, spokenSeconds, splitShot, videoSeconds,
   type LbShot, type LbVideoContent,
 } from '../lib/video'
 import { clock, newLbId } from '../lib/common'
 import { CoverFields } from './CoverFields'
 import { ImageGenerateButton, ImageUploadButton, ResourceIdContext } from './ImageUpload'
-import { MediaFileButton, type UpdateVideo } from './VideoStudio'
+import { saysApproved } from '../lib/video-script'
+import { ApprovedScript, MediaFileButton, type UpdateVideo } from './VideoStudio'
 import { addCls, fieldCls, move, textareaCls } from './ui'
 
 export function VideoEditor({
@@ -138,6 +139,8 @@ export function VideoEditor({
                 }}
                 onRemove={() => setShots(content.shots.filter((row) => row.id !== shot.id))}
                 onAddAfter={() => addShot(index)}
+                onSplit={canSplit(shot) ? (at) => setShots(splitShot(content.shots, shot.id, at)) : undefined}
+                onJoin={canJoin(content.shots, index) ? () => setShots(joinShots(content.shots, index)) : undefined}
               />
             ))}
             <button onClick={() => addShot()} className={`${addCls} mt-3 w-full justify-center py-2.5`}>
@@ -152,7 +155,7 @@ export function VideoEditor({
 
 function ShotCard({
   shot, index, startsAt, filmed, issues, requireAlt, comments, onOpenComments,
-  onChange, onMove, onDuplicate, onRemove, onAddAfter,
+  onChange, onMove, onDuplicate, onRemove, onAddAfter, onSplit, onJoin,
 }: {
   shot: LbShot
   index: number
@@ -168,7 +171,12 @@ function ShotCard({
   onDuplicate: () => void
   onRemove: () => void
   onAddAfter: () => void
+  /** Parte el plano donde quedó el cursor, o entre frases. */
+  onSplit?: (at?: number) => void
+  onJoin?: () => void
 }) {
+  const script = useContext(ApprovedScript)
+  const caret = useRef<number | undefined>(undefined)
   const resourceId = useContext(ResourceIdContext)
   // Con el video montado, la duración de un plano con voz es la de su voz: de ella salen los capítulos.
   const timed = !!filmed && (!!shot.narration?.trim() || !!shot.clip?.sound)
@@ -204,6 +212,9 @@ function ShotCard({
 
         {filmed === 'cambio' && (
           <span className="rounded-full bg-amber-50 px-2 py-0.5 text-lb-2xs font-bold text-amber-800" title="El video montado todavía muestra cómo estaba antes">Cambió desde el video</span>
+        )}
+        {script && !saysApproved(shot, script) && (
+          <span className="rounded-full bg-amber-50 px-2 py-0.5 text-lb-2xs font-bold text-amber-800" title="Para cambiar lo que se dice, cámbialo en el guion y apruébalo de nuevo">Distinto del guion aprobado</span>
         )}
         {tight && (
           <span
@@ -328,7 +339,8 @@ function ShotCard({
             </span>
             <textarea
               value={shot.narration || ''}
-              onChange={(event) => onChange({ narration: event.target.value })}
+              onChange={(event) => { caret.current = event.target.selectionStart; onChange({ narration: event.target.value }) }}
+              onSelect={(event) => { caret.current = event.currentTarget.selectionStart }}
               rows={3}
               className={textareaCls}
               placeholder="La locución, palabra por palabra."
@@ -350,7 +362,13 @@ function ShotCard({
               placeholder="Nota de producción (no se publica)"
             />
           </div>
-          <div className="text-right">
+          <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
+            {onSplit && (
+              <button type="button" onClick={() => onSplit(caret.current)} title="Parte lo que se dice donde dejaste el cursor; si no lo has puesto, entre dos frases" className="inline-flex items-center gap-1 text-lb-xs font-semibold text-slate-600 hover:text-slate-900 hover:underline"><Scissors size={12} /> Dividir en dos</button>
+            )}
+            {onJoin && (
+              <button type="button" onClick={onJoin} title="Lo que se dice queda seguido y las imágenes pasan una tras otra" className="inline-flex items-center gap-1 text-lb-xs font-semibold text-slate-600 hover:text-slate-900 hover:underline"><Merge size={12} /> Unir con el siguiente</button>
+            )}
             <button onClick={onAddAfter} className="text-lb-xs font-semibold text-lb-accent-600 hover:underline">
               + Plano debajo
             </button>
