@@ -6,10 +6,10 @@
  * proceso), cómo se comparte, quién la revisa desde fuera y el registro de lo
  * que ya se entregó.
  */
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   CheckCircle2, Code2, Copy, Download, ExternalLink, FileText, FileVideo, Globe, History, Lock, MessageSquarePlus,
-  Package, RefreshCw,
+  Loader2, Package, RefreshCw,
 } from 'lucide-react'
 import type { LbDirectives } from '../lib/directives'
 import type { LbFinal } from '../lib/final'
@@ -86,7 +86,7 @@ export function DeliveryView({
   versions: VersionRow[]
   /** Sin ella, el historial se ve pero no se restaura: lo hace quien edita el recurso producido. */
   onRestore?: (versionId: string) => void
-  onBeforeDownload: () => Promise<void>
+  onBeforeDownload: (href: string) => Promise<boolean>
 }) {
   const published = resource.status === 'PUBLISHED'
   // Con una pieza producida adjunta, lo que se descarga es ese paquete, no un HTML armado aquí.
@@ -360,8 +360,9 @@ function ExportCard({ enabled, disabledReason, blocked, href, icon, title, hint,
   icon: ReactNode
   title: string
   hint: string
-  onBeforeDownload: () => Promise<void>
+  onBeforeDownload: (href: string) => Promise<boolean>
 }) {
+  const [preparing, setPreparing] = useState(false)
   const unavailable = !enabled || blocked
   const reason = !enabled ? disabledReason : blocked ? 'Corrige los errores de revisión primero' : undefined
 
@@ -370,18 +371,24 @@ function ExportCard({ enabled, disabledReason, blocked, href, icon, title, hint,
       href={unavailable ? undefined : href}
       aria-disabled={unavailable || undefined}
       onClick={(event) => {
-        if (unavailable) { event.preventDefault(); return }
-        // Se vuelca lo pendiente para que la descarga lleve lo último escrito.
-        void onBeforeDownload()
+        event.preventDefault()
+        if (unavailable || preparing) return
+        // Se espera a que lo pendiente quede guardado: pedir el archivo a la vez
+        // que se guarda lo entregaba sin lo último que se escribió.
+        setPreparing(true)
+        void onBeforeDownload(href)
+          .then((ready) => { if (ready) window.location.assign(href) })
+          .finally(() => setPreparing(false))
       }}
+      aria-busy={preparing || undefined}
       title={reason}
       className={`block rounded-2xl border p-4 transition ${
         unavailable ? 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-60' : 'border-slate-200 bg-white hover:-translate-y-0.5 hover:border-lb-accent-400 hover:shadow-md'
       }`}
     >
-      <div className="grid h-9 w-9 place-items-center rounded-xl bg-lb-accent-50 text-lb-accent-600">{icon}</div>
+      <div className="grid h-9 w-9 place-items-center rounded-xl bg-lb-accent-50 text-lb-accent-600">{preparing ? <Loader2 size={18} className="animate-spin" /> : icon}</div>
       <div className="mt-2.5 text-lb-base font-bold tracking-tight">{title}</div>
-      <p className="mt-1 text-lb-sm leading-snug text-slate-500">{reason || hint}</p>
+      <p className="mt-1 text-lb-sm leading-snug text-slate-500">{preparing ? 'Preparando la descarga con tus últimos cambios…' : reason || hint}</p>
     </a>
   )
 }

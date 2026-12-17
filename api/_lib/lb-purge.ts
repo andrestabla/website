@@ -7,6 +7,7 @@
 import { lbFiles, lbResources } from './lb-store.js'
 import { resourceFolder, workspaceBucket } from './lb-storage.js'
 import { pkgPrefix } from './lb-delivery.js'
+import { storedKeys } from './lb-piece-pdf-store.js'
 import { lbStageDocs, removeStageFiles } from './lb-stages.js'
 
 /**
@@ -24,6 +25,8 @@ export async function purgeResource(resource: any, workspace: any): Promise<{ or
       const folder = resourceFolder(workspace.code, resource.code)
       const removed = await bucket.remove(files.map((file: any) => `${pkgPrefix(folder, file.version || 1)}/${file.path}`))
       orphans = files.length - removed
+      // Los PDF recompuestos con los retoques, si los hubo.
+      await bucket.remove(files.filter((file: any) => /\.pdf$/i.test(file.path)).flatMap((file: any) => Object.values(storedKeys(pkgPrefix(folder, file.version || 1), file.path))))
     } catch {
       orphans = files.length
     }

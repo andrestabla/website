@@ -12,7 +12,7 @@
  */
 import { isIP } from 'node:net'
 
-async function launch(): Promise<any> {
+export async function launch(): Promise<any> {
   const puppeteer: any = await import('puppeteer-core')
   const local = process.env.PUPPETEER_EXECUTABLE_PATH
   if (local) return puppeteer.launch({ executablePath: local, headless: true, protocolTimeout: 50_000, args: ['--no-sandbox'] })
@@ -25,7 +25,7 @@ async function launch(): Promise<any> {
   })
 }
 
-function allowed(address: string, kind: string): boolean {
+export function allowed(address: string, kind: string): boolean {
   if (address.startsWith('data:') || address === 'about:blank') return true
   if (!['image', 'stylesheet', 'font'].includes(kind)) return false
   try {

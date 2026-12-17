@@ -58,6 +58,8 @@ export async function buildMirrorPackage(options: {
   files: Array<{ path: string }>
   title: string
   publicId: string
+  /** Los PDF recompuestos con los retoques, que ocupan el sitio del original. */
+  pdfs?: Map<string, Buffer>
   /** scorm añade manifiesto si falta; html entrega el sitio tal cual. */
   format: 'scorm' | 'html'
 }): Promise<{ buffer: Buffer; fileName: string }> {
@@ -69,7 +71,7 @@ export async function buildMirrorPackage(options: {
   let hasManifest = false
 
   for (const file of files) {
-    const bytes = await bucket.get(`${prefix}/${file.path}`)
+    const bytes = options.pdfs?.get(file.path) ?? (await bucket.get(`${prefix}/${file.path}`))
     if (file.path.toLowerCase() === 'imsmanifest.xml') hasManifest = true
 
     // En un Rise el contenido vive en sus datos, no en sus HTML: es ahí donde

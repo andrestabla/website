@@ -20,15 +20,14 @@
  * al workspace. Un archivo suelto no puede ser una rendija para leer lo que
  * la página de al lado protege.
  */
-import { hasAccess } from '../_lib/lb-access.js'
-import { guard, lbSessionState } from '../_lib/lb-auth.js'
-import { reviewOpen } from '../_lib/lb-review.js'
+import { packageGate } from '../_lib/lb-package-gate.js'
+import { pdfSources, storedPdfs } from '../_lib/lb-piece-pdf-store.js'
 import { injectEditsOnly } from '../_lib/lb-mirror-html.js'
 import { RISE_DATA_PATH, encodeRise, parseRise, riseWithEdits } from '../_lib/lb-rise.js'
-import { asPublic, lbFiles, loadResourceByPublicId } from '../_lib/lb-store.js'
-import { readStored, workspaceBucket } from '../_lib/lb-storage.js'
+import { lbFiles } from '../_lib/lb-store.js'
+import { readStored, resourceFolder, workspaceBucket } from '../_lib/lb-storage.js'
 import { replacedAssetUrl } from '../_lib/lb-rise-native.js'
-import { packageAt, splitVersionPath } from '../_lib/lb-delivery.js'
+import { splitVersionPath } from '../_lib/lb-delivery.js'
 import { safePath } from '../../src/learning/lib/final.js'
 
 type VercelRequest = any
@@ -73,43 +72,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const wanted = safePath(split.path)
     if (!publicId || !wanted) return res.status(400).send('Petición incompleta')
 
-    const loaded = await loadResourceByPublicId(publicId)
-    if (!loaded) return res.status(404).send('No encontrado')
-    const { resource, content, final } = loaded
-
-    // El archivo tiene que pertenecer al paquete que este recurso publica.
-    const at = await packageAt({ resource, content, final, directives: loaded.directives }, split.version)
-    if (!at) return res.status(404).send('Este recurso no tiene paquete')
-    let pkg = at.pkg
-
-    // Exactamente la misma puerta que la página: abierto de par en par, con
-    // código, o con sesión. Si los archivos fueran más permisivos que la
-    // página, pedir «…/a/index.html» saltaría el código y no habría
-    // protección ninguna.
-    const published = resource.status === 'PUBLISHED'
-    // Una versión anterior nunca es pública: solo la ven el equipo y quien revisa.
-    const open =
-      at.live &&
-      published &&
-      (resource.shareMode === 'OPEN' ||
-        (resource.shareMode === 'CODE' && hasAccess(req, publicId, resource.shareCode)))
-
-    // Por el enlace público, con cambios sin publicar, las correcciones que
-    // entran en los datos son las de lo publicado, igual que en la página.
-    if (open) pkg = (await packageAt(asPublic({ ...loaded, final }), split.version))?.pkg ?? pkg
-
-    // Quien revisa por el enlace de revisión, identificado, ve los mismos
-    // archivos que la página que se le sirve, aunque aún sea un borrador.
-    if (!open && !reviewOpen(req, resource)) {
-      const { session, allowed } = await lbSessionState(req)
-      if (!session || !allowed) return res.status(403).send('Sin acceso')
-      const check = await guard(req, resource.workspaceId, 'resource.view', session)
-      if (!check.ok) return res.status(check.status).send(check.error)
-      if (check.role === 'GUEST' && !published) return res.status(403).send('Todavía no está publicado')
-    }
+    const gate = await packageGate(req, publicId, split.version)
+    if (!gate.ok) return res.status(gate.status).send(gate.error)
+    const { resource, pkg, open, version } = gate
 
     const file = await lbFiles().findUnique({
-      where: { resourceId_version_path: { resourceId: resource.id, version: at.version, path: wanted } },
+      where: { resourceId_version_path: { resourceId: resource.id, version, path: wanted } },
     })
     if (!file?.url) {
       // Una imagen cambiada en un Rise nativo no es un archivo del paquete: su
@@ -117,13 +85,34 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // este workspace, para que el nombre no sirva de puente a cualquier parte.
       const replaced = replacedAssetUrl(wanted)
       if (replaced) {
-        const bucket = await workspaceBucket(loaded.workspace).catch(() => null)
+        const bucket = await workspaceBucket(gate.workspace).catch(() => null)
         if (bucket?.keyFor(replaced)) {
           res.setHeader('Cache-Control', open ? `public, max-age=60, s-maxage=${EDGE_SECONDS}` : 'private, no-store')
           return res.redirect(302, replaced)
         }
       }
       return res.status(404).send('Ese archivo no está en el paquete')
+    }
+
+    // El PDF de una página retocada se entrega con sus retoques. Componerlo es
+    // cosa de pdf.ts, que tiene con qué; aquí solo se sirve el que ya está.
+    if (/\.pdf$/i.test(wanted) && Object.keys(pkg.patches).length) {
+      const files = await lbFiles().findMany({ where: { resourceId: resource.id, version }, select: { path: true } })
+      if (pdfSources(pkg, files).some((row) => row.path === wanted)) {
+        const bucket = await workspaceBucket(gate.workspace)
+        const { pdfs, jobs } = await storedPdfs({ pkg, files, bucket, folder: resourceFolder(gate.workspace.code, resource.code), version, only: wanted })
+        res.setHeader('Cache-Control', 'private, no-store')
+        if (jobs.length && req.method === 'GET' && !req.query?.original) {
+          return res.redirect(302, `/api/learning/pdf?piece=${encodeURIComponent(publicId)}&path=${encodeURIComponent(`~v/${version}/${wanted}`)}`)
+        }
+        const done = pdfs[0]
+        if (done?.state === 'updated') {
+          if (done.data.length > PROXY_LIMIT_BYTES) return res.redirect(302, done.url)
+          res.setHeader('Content-Type', 'application/pdf')
+          res.setHeader('Content-Length', String(done.data.length))
+          return req.method === 'HEAD' ? res.status(200).end() : res.status(200).send(done.data)
+        }
+      }
     }
 
     // Los pesados no pasan por aquí: el navegador los pide al almacenamiento.
@@ -134,7 +123,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.redirect(302, file.url)
     }
 
-    const upstream = await readStored(loaded.workspace, file.url)
+    const upstream = await readStored(gate.workspace, file.url)
     if (!upstream.ok) {
       // Ni el borde ni el navegador deben guardar el error: el archivo existe y
       // la siguiente petición puede traerlo.

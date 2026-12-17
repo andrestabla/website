@@ -732,6 +732,9 @@ export const learningApi = {
   previewUrl: (resourceId: string, version?: number) =>
     `/api/learning/view?preview=${encodeURIComponent(resourceId)}${version ? `&v=${version}` : ''}`,
   publicUrl: (publicId: string) => `/ova/${encodeURIComponent(publicId)}`,
+  /** Deja al día los PDF que acompañan a la pieza con los retoques confirmados y dice cómo quedó cada uno. */
+  piecePdfs: async (resourceId: string): Promise<Array<{ path: string; updated: boolean; repaged: boolean }>> =>
+    (await post('/api/learning/pdf', { op: 'piece', resourceId })).pdfs ?? [],
   /**
    * Con version, descarga esa versión entregada en vez de la vigente.
    * `media` y `captions` son para los recursos cuya pieza es un archivo

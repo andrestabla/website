@@ -75,8 +75,8 @@
       "maxDuration": 60
     },
     "api/learning/export.ts": {
-      "memory": 1024,
-      "maxDuration": 30
+      "memory": 3008,
+      "maxDuration": 60
     },
     "api/learning/pdf.ts": {
       "memory": 3008,

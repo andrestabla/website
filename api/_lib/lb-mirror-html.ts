@@ -2862,6 +2862,47 @@ export function injectMirrorLayer(html: string, layer: MirrorLayer): string {
 }
 
 /**
+ * El mismo recorrido de textos sin pedirle nada al documento por devolución:
+ * con los scripts de la página apagados, el recorrido del navegador no llama
+ * a su filtro. Cuenta los mismos nodos y en el mismo orden que lbTextNodes.
+ */
+const PLAIN_WALK = `
+function lbTextNodes(){
+  var found = [];
+  (function walk(el){
+    for (var node = el.firstChild; node; node = node.nextSibling) {
+      if (node.nodeType === 1) {
+        if (!/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|TITLE)$/.test(node.nodeName) && !node.hasAttribute('data-lb-kit')) walk(node);
+      } else if (node.nodeType === 3 && node.nodeValue && node.nodeValue.trim()) found.push(node);
+    }
+  })(document.body);
+  return found;
+}
+`
+
+/** Qué lista numera cada retoque; los que reescriben el código no dependen del documento abierto. */
+const COUNTED_BY: Partial<Record<LbPatch['op'], number>> = { text: 0, image: 1, alt: 1, insert: 2, remove: 2, html: 2, fmt: 2, link: 3, media: 4, aria: 5 }
+
+/** Expresión que dice qué hay en cada sitio que tocan los retoques, para comparar dos formas de abrir la página. */
+export function patchedSpots(patches: LbPatch[]): string {
+  const spots = patches.flatMap((patch) => (COUNTED_BY[patch.op] === undefined ? [] : [[COUNTED_BY[patch.op], patch.at]]))
+  return `(function(){${WALKERS}${PLAIN_WALK} var listas = [lbTextNodes(), lbImages(), lbBlocks(), lbLinks(), lbMedia(), lbArias()];
+    return JSON.stringify(${JSON.stringify(spots)}.map(function(s){ var n = listas[s[0]][s[1]]; return n ? n.nodeName + '|' + (n.textContent || '').trim().slice(0, 200) + '|' + (n.getAttribute ? (n.getAttribute('src') || n.getAttribute('href') || n.getAttribute('aria-label') || '').slice(0, 200) : '') : ''; })) })()`
+}
+
+/**
+ * Los retoques de una página para un navegador que no ejecuta sus scripts —el
+ * que la imprime—: el HTML con lo que se reescribe en el código, y el programa
+ * que aplica lo demás cuando ya está cargada.
+ */
+export function printEdits(html: string, patches: LbPatch[]): { html: string; program: string } {
+  return {
+    html: applyAttrEdits(applyStyleEdits(applyScriptEdits(html, patches), patches), patches).replace(/<head[^>]*>/i, (match) => `${match}${hasKit(patches) ? kitStyle() : ''}`),
+    program: `(function(){${WALKERS}${PLAIN_WALK}${APPLY} lbApply(${jsonInScript(patches)}); })()`,
+  }
+}
+
+/**
  * Los retoques y nada más: sin <base> y sin el puente del editor.
  *
  * Lo usa el contenido que ya vive dentro de otra página —los bloques HTML de

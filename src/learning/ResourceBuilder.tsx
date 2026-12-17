@@ -398,6 +398,41 @@ export function ResourceBuilder() {
   }, [content, save])
 
   /**
+   * Deja el recurso listo para descargarse: guarda lo pendiente, ofrece
+   * confirmar los cambios de la pieza que aún son borrador y pone al día los
+   * PDF que la acompañan. Devuelve false si no se debe descargar todavía.
+   */
+  const prepareDownload = async (href: string): Promise<boolean> => {
+    await flush()
+    if (dirty.current) { setError('No se pudo guardar lo último que escribiste, así que no se descargó. Inténtalo de nuevo.'); return false }
+    if (!/format=(html|scorm)/.test(href)) return true
+    if (final?.draft && final.deliver && pendingPages(final) > 0) {
+      const ok = await confirm(
+        resource?.status === 'PUBLISHED'
+          ? 'Hay cambios en «Recurso producido» que no has confirmado y la descarga solo lleva los confirmados.\n\nComo el recurso está publicado, al confirmarlos también se actualiza la publicación.'
+          : 'Hay cambios en «Recurso producido» que no has confirmado y la descarga solo lleva los confirmados.',
+        { title: 'Confirmar los cambios y descargar', okLabel: 'Confirmar y descargar' }
+      )
+      if (!ok) return false
+      const { draft, ...rest } = final
+      if (!(await saveFinal({ ...rest, patches: draft }))) return false
+    }
+    try {
+      const stale = (await learningApi.piecePdfs(resourceId)).filter((row) => !row.updated)
+      if (!stale.length) return true
+      return await confirm(
+        `${stale.map((row) => `«${row.path}»`).join(', ')} no se imprimió desde esta página, así que sigue como se entregó y no lleva tus cambios. La página sí los lleva.\n\nPara entregar el PDF corregido, sube el paquete con el PDF nuevo.`,
+        { title: 'El PDF no lleva los cambios', okLabel: 'Descargar de todos modos' }
+      )
+    } catch {
+      return confirm(
+        'No se pudo comprobar que el PDF que acompaña a la pieza lleve tus últimos cambios. Puedes intentarlo de nuevo en un momento.',
+        { title: 'El PDF no se pudo actualizar', okLabel: 'Descargar de todos modos' }
+      )
+    }
+  }
+
+  /**
    * Antes de salir de donde se edita —otra pestaña, otra etapa, otra página—
    * con algo sin guardar, se pregunta. Lo pendiente puede ser el contenido del
    * recurso o el borrador del documento que se está escribiendo.
@@ -1419,7 +1454,7 @@ export function ResourceBuilder() {
                   onReview={(enabled, rotate) => void setReview(enabled, rotate)}
                   versions={versions}
                   onRestore={editProduced ? (id) => void restore(id) : undefined}
-                  onBeforeDownload={flush}
+                  onBeforeDownload={prepareDownload}
                   readiness={readiness}
                   stageDocs={stageDocsForDelivery}
                 />

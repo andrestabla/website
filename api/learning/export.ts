@@ -21,6 +21,7 @@ import { buildMirrorPackage } from '../_lib/lb-mirror-package.js'
 import { renderResourceHtml } from '../_lib/lb-render-any.js'
 import { buildScormPackage, safeFileName } from '../_lib/lb-scorm.js'
 import { asDataUri, gatherMedia, swapMedia } from '../_lib/lb-export-media.js'
+import { piecePdfs } from '../_lib/lb-piece-pdf.js'
 import { resourceFolder, workspaceBucket } from '../_lib/lb-storage.js'
 import { lbFiles, loadResource } from '../_lib/lb-store.js'
 import { deliveryIssues, familyOf } from '../../src/learning/lib/content.js'
@@ -133,11 +134,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         select: { path: true },
       })
       const bucket = await workspaceBucket(workspace)
+      const folder = resourceFolder(workspace.code, resource.code)
+      // El PDF que acompaña a la pieza sale con los mismos retoques que su página.
+      // Si no se puede componer se entrega el original: el builder ya lo avisó al prepararla.
+      const pdfs = await piecePdfs({ pkg, files, bucket, folder, version }).catch((error) => { console.error('export: PDF de la pieza', error); return [] })
       const { buffer, fileName } = await buildMirrorPackage({
         pkg,
+        pdfs: new Map(pdfs.flatMap((row) => (row.state === 'updated' ? [[row.path, row.data] as const] : []))),
         directives,
         bucket,
-        folder: resourceFolder(workspace.code, resource.code),
+        folder,
         version,
         files,
         title: `${content.cover?.title || resource.title}${sufijo}`,

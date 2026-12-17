@@ -23,6 +23,14 @@ import type { LbDirectives } from '../lib/directives'
 import { MAX_PACKAGE_MB, PackagePanel, type PieceAssist } from './PackagePanel'
 import { fieldCls } from './ui'
 
+const PDF_NOTE = {
+  working: 'Actualizando el PDF que acompaña a la pieza…',
+  updated: 'El PDF que acompaña a la pieza también quedó actualizado.',
+  repaged: 'El PDF también quedó actualizado, pero cambió su número de páginas: revisa los números de su tabla de contenido.',
+  original: 'El PDF que acompaña a la pieza no se imprimió desde esta página, así que sigue sin estos cambios. Sube el paquete con el PDF corregido.',
+  failed: 'No se pudo actualizar ahora el PDF que acompaña a la pieza. Se intentará de nuevo al descargarlo.',
+}
+
 export function FinalPanel({
   resourceId,
   final,
@@ -52,6 +60,18 @@ export function FinalPanel({
   /** Lo último que pasó con los cambios, para decirlo: confirmados o descartados. */
   const [done, setDone] = useState<'' | 'confirmed' | 'published' | 'discarded'>('')
   const [working, setWorking] = useState(false)
+  /** Cómo quedó, tras confirmar, el PDF que acompaña a la pieza. */
+  const [pdf, setPdf] = useState<'' | 'working' | 'updated' | 'repaged' | 'original' | 'failed'>('')
+  const pdfRun = useRef(0)
+  const refreshPdf = async () => {
+    const run = (pdfRun.current += 1)
+    setPdf('working')
+    const state = await learningApi.piecePdfs(resourceId).then(
+      (rows) => (!rows.length ? '' : rows.some((row) => !row.updated) ? 'original' : rows.some((row) => row.repaged) ? 'repaged' : 'updated') as typeof pdf,
+      () => 'failed' as const
+    )
+    if (run === pdfRun.current) setPdf(state)
+  }
   /** Al descartar, el marco tiene que volver a pedirse para enseñar la pieza sin ellos. */
   const [frameNonce, setFrameNonce] = useState(0)
   const pending = pendingPages(final)
@@ -74,7 +94,7 @@ export function FinalPanel({
     const { draft, ...rest } = final
     const saved = await onChange({ ...rest, patches: draft })
     setWorking(false)
-    if (saved !== false) setDone(published ? 'published' : 'confirmed')
+    if (saved !== false) { setDone(published ? 'published' : 'confirmed'); void refreshPdf() }
   }
 
   const discardChanges = async () => {
@@ -88,7 +108,7 @@ export function FinalPanel({
     const { draft: _draft, ...rest } = final
     const saved = await onChange(rest)
     setWorking(false)
-    if (saved !== false) { setDone('discarded'); setFrameNonce((value) => value + 1) }
+    if (saved !== false) { setPdf(''); setDone('discarded'); setFrameNonce((value) => value + 1) }
   }
 
   // Un archivo de medios no se edita por dentro: se reproduce. Lo que se ve
@@ -156,6 +176,7 @@ export function FinalPanel({
                 {done === 'published' ? 'Cambios confirmados. La publicación quedó actualizada.'
                   : done === 'confirmed' ? 'Cambios confirmados. Ya se ven en la vista previa, la revisión y la entrega.'
                   : 'Cambios descartados. La pieza está como estaba guardada.'}
+                {pdf && <span className={`block font-normal ${pdf === 'updated' || pdf === 'working' ? '' : 'text-amber-800'}`}>{PDF_NOTE[pdf]}</span>}
               </span>
               <button onClick={() => setDone('')} className="text-lb-xs font-semibold text-emerald-800 hover:underline">Entendido</button>
             </div>

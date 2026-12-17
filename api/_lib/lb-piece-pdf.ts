@@ -1,0 +1,166 @@
+/**
+ * Learning Builder · el PDF que acompaña a una pieza, al día con sus retoques.
+ *
+ * Muchas lecturas se entregan como una página HTML y su PDF, impreso desde
+ * ella al producirla. Los retoques se aplican sobre la página, pero el PDF es
+ * un archivo aparte que nadie volvía a imprimir: la descarga llevaba la página
+ * corregida y el PDF viejo. Aquí se imprime otra vez desde la página corregida.
+ *
+ * Solo se toca un PDF cuando se comprueba que es la impresión de esa página:
+ * se imprime también el original y tienen que coincidir en páginas, en texto y
+ * en el sitio que ocupa. Cualquier otro —una guía anexa, una
+ * infografía, una transcripción— se entrega como llegó.
+ *
+ * Componerlo tarda unos segundos, así que el resultado se guarda junto al
+ * recurso con la marca de la página, el PDF y los retoques de los que salió:
+ * al cambiar cualquiera de ellos se compone otra vez.
+ */
+import { allowed, launch } from './lb-pdf.js'
+import { contentTypeFor, patchedSpots, printEdits } from './lb-mirror-html.js'
+import { copyStamps, findStamps, type PdfText } from './lb-pdf-stamp.js'
+import { ensurePdfRuntime } from './quote-attachments.js'
+import { folderOf, storePdf, storedPdfs, type Job, type PieceAt, type PiecePdf } from './lb-piece-pdf-store.js'
+import type { LbPatch } from '../../src/learning/lib/final.js'
+
+/** Un servidor que no existe: lo que la página pida ahí sale del paquete. */
+const HERE = 'https://pieza.invalid/'
+
+async function readPdf(data: Buffer): Promise<{ texts: PdfText[][]; heights: number[]; width: number; letters: string }> {
+  await ensurePdfRuntime()
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
+  const task = getDocument({ data: new Uint8Array(data), verbosity: 0 })
+  try {
+    const doc = await task.promise
+    const texts: PdfText[][] = [], heights: number[] = []
+    let width = 0
+    for (let i = 1; i <= doc.numPages; i += 1) {
+      const page = await doc.getPage(i)
+      const size = page.getViewport({ scale: 1 })
+      heights.push(size.height)
+      width ||= size.width
+      const content = await page.getTextContent()
+      texts.push(content.items.flatMap((item) => ('str' in item ? [{ text: item.str, x: item.transform[4], y: item.transform[5], width: item.width, size: Math.hypot(item.transform[2], item.transform[3]) }] : [])))
+    }
+    return { texts, heights, width, letters: texts.flat().map((row) => row.text).join('').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') }
+  } finally {
+    await task.destroy().catch(() => undefined)
+  }
+}
+
+/** Qué parte de lo que dice la impresión está también en el PDF entregado. */
+function shared(printed: string, delivered: string): number {
+  const SIZE = 12
+  if (printed.length < SIZE * 4) return 0
+  const seen = new Set<string>()
+  for (let i = 0; i + SIZE <= delivered.length; i += 1) seen.add(delivered.slice(i, i + SIZE))
+  let hits = 0, total = 0
+  for (let i = 0; i + SIZE <= printed.length; i += 1) { total += 1; if (seen.has(printed.slice(i, i + SIZE))) hits += 1 }
+  return hits / total
+}
+
+/** Qué parte de los textos impresos está en el mismo sitio del PDF entregado: si es su impresión o solo dice lo mismo. */
+function aligned(printed: PdfText[][], delivered: PdfText[][]): number {
+  let hits = 0, total = 0
+  printed.forEach((rows, i) => {
+    const spots = new Set((delivered[i] || []).flatMap((row) => [-1, 0, 1].flatMap((dx) => [-1, 0, 1].map((dy) => `${Math.round(row.x / 2) + dx},${Math.round(row.y / 2) + dy}`))))
+    for (const row of rows) if (row.text.trim()) { total += 1; if (spots.has(`${Math.round(row.x / 2)},${Math.round(row.y / 2)}`)) hits += 1 }
+  })
+  return total ? hits / total : 0
+}
+
+/** Imprime una página del paquete sin ejecutar sus scripts, con sus propios archivos a mano. */
+async function print(browser: any, html: string, path: string, read: (path: string) => Promise<Buffer | null>, paper: { width: string; height: string }, program = ''): Promise<Buffer> {
+  const page = await browser.newPage()
+  try {
+    await page.setJavaScriptEnabled(false)
+    await page.setRequestInterception(true)
+    page.on('request', (request: any) => {
+      const address: string = request.url()
+      const act = (async () => {
+        if (!address.startsWith(HERE)) return allowed(address, request.resourceType()) ? request.continue() : request.abort()
+        const wanted = decodeURIComponent(new URL(address).pathname.slice(1))
+        const body = await read(wanted)
+        if (!body) return request.respond({ status: 404, body: '' })
+        return request.respond({ status: 200, contentType: contentTypeFor(wanted), headers: { 'Access-Control-Allow-Origin': '*' }, body })
+      })()
+      act.catch(() => request.abort().catch(() => undefined))
+    })
+    await page.emulateMediaType('print')
+    const base = `<base href="${HERE}${folderOf(path)}">`
+    const ready = html.replace(/ loading="lazy"/g, '')
+    await page.setContent(/<head[^>]*>/i.test(ready) ? ready.replace(/<head[^>]*>/i, (match) => `${match}${base}`) : `${base}${ready}`, { waitUntil: 'load', timeout: 25_000 })
+    if (program) await page.evaluate(program)
+    await page.evaluate(`Promise.race([
+      Promise.all([document.fonts.ready].concat(Array.from(document.images).map(function(img){ return img.decode().catch(function(){}) }))),
+      new Promise(function(done){ setTimeout(done, 12000) })
+    ]).then(function(){})`)
+    return Buffer.from(await page.pdf({ ...paper, printBackground: true, preferCSSPageSize: true, tagged: true, outline: true, timeout: 45_000 }))
+  } finally {
+    await page.close().catch(() => undefined)
+  }
+}
+
+/**
+ * ¿Caen los retoques en el mismo sitio con los scripts de la pieza encendidos,
+ * que es como los numeró el editor, y apagados, que es como se imprime? Si su
+ * programa dibuja contenido al abrir, podrían correrse. Se comprueba sin red:
+ * la página solo puede leer sus propios scripts.
+ */
+async function sameSpots(browser: any, html: string, path: string, patches: LbPatch[], read: (path: string) => Promise<Buffer | null>): Promise<boolean> {
+  if (!/<script\b/i.test(html)) return true
+  const count = async (scripts: boolean): Promise<string> => {
+    const page = await browser.newPage()
+    try {
+      await page.setJavaScriptEnabled(scripts)
+      await page.setRequestInterception(true)
+      page.on('request', (request: any) => {
+        const address: string = request.url()
+        const act = (async () => {
+          if (address.startsWith('data:') || address === 'about:blank') return request.continue()
+          const body = address.startsWith(HERE) && request.resourceType() === 'script' ? await read(decodeURIComponent(new URL(address).pathname.slice(1))) : null
+          return body ? request.respond({ status: 200, contentType: 'text/javascript', body }) : request.abort()
+        })()
+        act.catch(() => request.abort().catch(() => undefined))
+      })
+      const probe = patchedSpots(patches)
+      const head = `<base href="${HERE}${folderOf(path)}"><meta http-equiv="Content-Security-Policy" content="connect-src 'none'; frame-src 'none'; worker-src 'none'">${scripts ? `<script>document.addEventListener('DOMContentLoaded',function(){window.__lbCuenta=${probe}})</script>` : ''}`
+      await page.setContent(/<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (match) => `${match}${head}`) : `${head}${html}`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
+      return String(await page.evaluate(scripts ? 'window.__lbCuenta' : probe))
+    } finally {
+      await page.close().catch(() => undefined)
+    }
+  }
+  return (await count(true)) === (await count(false))
+}
+
+/** Compone el PDF al día, o null si el entregado no es la impresión de esa página. */
+export async function reprint(browser: any, job: Pick<Job, 'html' | 'pdf' | 'page' | 'patches'>, read: (path: string) => Promise<Buffer | null>): Promise<{ data: Buffer; repaged: boolean } | null> {
+  const delivered = await readPdf(job.pdf)
+  // El papel del entregado, por si la hoja de estilo de la pieza no dice el suyo.
+  const paper = { width: `${delivered.width / 72}in`, height: `${delivered.heights[0] / 72}in` }
+  const before = await readPdf(await print(browser, job.html, job.page, read, paper))
+  if (before.heights.length !== delivered.heights.length || shared(before.letters, delivered.letters) < 0.95 || aligned(before.texts, delivered.texts) < 0.5) return null
+  if (!(await sameSpots(browser, job.html, job.page, job.patches, read))) return null
+  const edits = printEdits(job.html, job.patches)
+  const fresh = await print(browser, edits.html, job.page, read, paper, edits.program)
+  const data = await copyStamps(fresh, job.pdf, findStamps(delivered.texts, before.texts, delivered.heights))
+  const after = await readPdf(data)
+  return { data, repaged: after.heights.length !== delivered.heights.length }
+}
+
+/** Los PDF de una versión al día, componiendo los que falten. */
+export async function piecePdfs(at: PieceAt): Promise<PiecePdf[]> {
+  const { pdfs, jobs, load } = await storedPdfs(at)
+  if (!jobs.length) return pdfs
+  const browser = await launch()
+  try {
+    for (const job of jobs) {
+      const done = await reprint(browser, job, load)
+      const url = await storePdf(at.bucket, job, done)
+      pdfs.push(done ? { path: job.path, state: 'updated', ...done, url } : { path: job.path, state: 'original' })
+    }
+  } finally {
+    await browser.close().catch(() => undefined)
+  }
+  return pdfs
+}
