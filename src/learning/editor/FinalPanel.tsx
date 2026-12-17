@@ -41,7 +41,10 @@ export function FinalPanel({
   assist,
   published,
   confirm,
+  blockErrors = 0,
 }: {
+  /** Lo que le falta a la versión por bloques para poder entregarse en lugar de la pieza. */
+  blockErrors?: number
   /** Si el recurso está publicado: confirmar los cambios actualiza lo que ve el público. */
   published?: boolean
   /** El diálogo de confirmación del builder. */
@@ -111,6 +114,22 @@ export function FinalPanel({
     if (saved !== false) { setPdf(''); setDone('discarded'); setFrameNonce((value) => value + 1) }
   }
 
+  const toggleDeliver = async (deliver: boolean) => {
+    if (!final) return
+    if (!deliver) {
+      // Dejar de entregar la pieza la cambia entera por lo que sale de los bloques.
+      const ok = await ask(
+        `La pieza original deja de entregarse y en su lugar sale la versión por bloques, con otro diseño y otro contenido.${published ? '\n\nEl recurso está publicado: quien tenga el enlace verá esa otra versión.' : ''}\n\nPara publicar tus cambios en la pieza no hace falta esto: basta con confirmarlos.`,
+        { title: 'Dejar de entregar la pieza original', okLabel: 'Entregar los bloques', danger: true }
+      )
+      if (!ok) return
+    } else if (published && !(await ask(
+      'Este recurso está publicado.\n\nSi entregas esta pieza, el enlace público pasa a servir el archivo original.',
+      { title: 'Actualizar la publicación', okLabel: 'Actualizar la publicación' }
+    ))) return
+    void onChange({ ...final, deliver })
+  }
+
   // Un archivo de medios no se edita por dentro: se reproduce. Lo que se ve
   // aquí es de dónde salió, cómo suena o se ve, y su historial de versiones.
   if (final?.kind === 'MEDIA') {
@@ -120,6 +139,8 @@ export function FinalPanel({
         final={final}
         kindLabel={kindLabel}
         onChange={onChange}
+        onToggle={toggleDeliver}
+        blockErrors={blockErrors}
       />
     )
   }
@@ -130,16 +151,8 @@ export function FinalPanel({
         <div className="space-y-2 px-4 pt-4">
           <Banner
             final={final}
-            onToggle={async (deliver) => {
-              // Cambiar qué se entrega, con el recurso publicado, cambia lo que ve el público.
-              if (published && !(await ask(
-                deliver
-                  ? 'Este recurso está publicado.\n\nSi entregas esta pieza, el enlace público pasa a servir el archivo original.'
-                  : 'Este recurso está publicado.\n\nSi dejas de entregar esta pieza, el enlace público deja de servir el archivo original.',
-                { title: 'Actualizar la publicación', okLabel: 'Actualizar la publicación' }
-              ))) return
-              void onChange({ ...final, deliver })
-            }}
+            onToggle={toggleDeliver}
+            blockErrors={blockErrors}
           />
           {pending > 0 && (
             <div role="status" className="flex flex-wrap items-center gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-lb-sm text-amber-900">
@@ -216,8 +229,10 @@ export function FinalPanel({
  * entregando lo que sale del guion, y ese interruptor tiene que estar donde
  * se ve el efecto, no escondido en la ficha.
  */
-function Banner({ final, onToggle }: { final: LbFinal; onToggle: (deliver: boolean) => void }) {
+function Banner({ final, onToggle, blockErrors }: { final: LbFinal; onToggle: (deliver: boolean) => void; blockErrors: number }) {
   const on = final.deliver
+  // Con los bloques a medias no hay nada que entregar en su lugar: el público vería un esqueleto.
+  const locked = on && blockErrors > 0
   return (
     <div className={`flex flex-wrap items-start gap-2.5 rounded-xl border px-4 py-3 ${
       on ? 'border-emerald-200 bg-emerald-50' : 'border-slate-200 bg-slate-50'
@@ -238,11 +253,13 @@ function Banner({ final, onToggle }: { final: LbFinal; onToggle: (deliver: boole
       </div>
       <button
         onClick={() => onToggle(!on)}
-        className={`shrink-0 rounded-lg px-3 py-1.5 text-lb-sm font-bold ${
+        disabled={locked}
+        title={locked ? 'La versión por bloques está sin terminar: no se puede entregar en lugar de la pieza.' : undefined}
+        className={`shrink-0 disabled:cursor-not-allowed disabled:opacity-50 rounded-lg px-3 py-1.5 text-lb-sm font-bold ${
           on ? 'border border-emerald-300 text-emerald-800 hover:bg-white' : 'bg-lb-accent-600 text-white hover:bg-lb-accent-700'
         }`}
       >
-        {on ? 'Entregar la versión por bloques' : 'Entregar esta pieza'}
+        {on ? 'Dejar de entregarla' : 'Entregar esta pieza'}
       </button>
     </div>
   )
@@ -266,7 +283,11 @@ function MediaPiece({
   final,
   kindLabel,
   onChange,
+  onToggle,
+  blockErrors,
 }: {
+  onToggle: (deliver: boolean) => void
+  blockErrors: number
   resourceId: string
   final: LbFinal
   kindLabel: string
@@ -323,7 +344,7 @@ function MediaPiece({
 
   return (
     <div className="h-full overflow-y-auto p-4 sm:p-6">
-      <Banner final={final} onToggle={(deliver) => onChange({ ...final, deliver })} />
+      <Banner final={final} onToggle={onToggle} blockErrors={blockErrors} />
       <div className="mx-auto mt-4 max-w-3xl space-y-4">
         {video ? (
           <video controls poster={final.media!.posterUrl} className="w-full rounded-xl border border-slate-200 bg-black">
