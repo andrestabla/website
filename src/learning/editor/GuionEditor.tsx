@@ -14,7 +14,7 @@
 import { createImage, ImageGenerateButton, ImageUploadButton, ResourceIdContext, type ImageChoice } from './ImageUpload'
 import { ImageChooser } from './ImageChooser'
 import { altFromBrief } from '../lib/issue-fix'
-import { useContext, useMemo, useRef, useState } from 'react'
+import { useEffect, useContext, useMemo, useRef, useState } from 'react'
 import {
   ChevronDown, ChevronUp, Copy, GripVertical, Plus, Trash2, AlertTriangle, Image as ImageIcon,
   MessageSquare, Pencil, Eye, Rows3, Presentation, X, LayoutList, MonitorPlay, Sparkles, Loader2,
@@ -24,10 +24,13 @@ import { BlockPreview } from './BlockPreview'
 import { LiveEditor, type LiveHandle, type LiveMessage } from './LiveEditor'
 import { CoverArt, CoverDecision, type CoverArtActions } from './CoverArt'
 import { coverMedia } from '../lib/common'
+import { FindButton, FindPanel, useFind } from './FindPanel'
+import { conversionsFor, convertBlock } from '../lib/convert'
+import { freshBlock, putClip, readClip } from '../lib/clip'
 import { useLiveImages } from './LiveImages'
 import { setAtPath } from './ProducedEditor'
 import {
-  LB_BLOCK_SPECS, defaultVariant, newId,
+  LB_BLOCK_SPECS, defaultVariant, newId, sanitizeBlock,
   type LbBlock, type LbBlockType, type LbContent, type LbIssue, type LbItem, type LbLesson,
 } from '../lib/blocks'
 import type { LbDirectives } from '../lib/directives'
@@ -96,6 +99,7 @@ type LivePanel =
   | { type: 'lesson'; lessonId: string }
   | { type: 'block'; lessonId: string; blockId: string }
   | { type: 'add'; lessonId: string; index: number }
+  | { type: 'convert'; lessonId: string; blockId: string }
 
 /** Cómo nace un elemento añadido sobre el recurso, según el componente. */
 const NEW_ITEM: Partial<Record<LbBlockType, string>> = { list: 'Nuevo elemento', accordion: 'Nueva sección', process: 'Nuevo paso', timeline: 'Nuevo hito' }
@@ -138,6 +142,15 @@ export function GuionEditor({
     try { sessionStorage.setItem('lbEditorModo', next) } catch { /* sin almacenamiento, no se recuerda */ }
   }
   const [panel, setPanel] = useState<LivePanel | null>(null)
+  const finder = useFind()
+  // La búsqueda y las opciones comparten sitio: manda lo último que se abrió.
+  const { nonce: asked, hide: hideFinder } = finder
+  useEffect(() => { if (asked) setPanel(null) }, [asked])
+  useEffect(() => { if (panel) hideFinder() }, [panel, hideFinder])
+  const converts = useMemo(
+    () => content.lessons.flatMap((row) => row.blocks.filter((block) => conversionsFor(block, instructional.blocks).length).map((block) => `block:${block.id}`)),
+    [content.lessons, instructional.blocks]
+  )
   const live = useRef<LiveHandle>(null)
   // Las imágenes que el guion pidió y nadie ha puesto: se pueden crear de una vez.
   const resourceId = useContext(ResourceIdContext)
@@ -303,6 +316,19 @@ export function GuionEditor({
     if (message.type === 'field') return
     if (message.type === 'image' && message.op === 'shapes') { dressCover('shapes'); return }
     if (message.type === 'image') { pictures.onImage(message); return }
+    if (message.type === 'find') { finder.show(); return }
+    if (message.type === 'copy') {
+      const at = locate(message.anchor)
+      if (at) pictures.say(putClip('blocks', at.block) ? 'Copiado. Elige un componente y pégalo debajo, aquí o en otro recurso.' : 'El navegador no dejó copiar.')
+      return
+    }
+    if (message.type === 'paste') {
+      const at = locate(message.anchor)
+      if (at) pasteAt(at.lesson.id, at.index + 1)
+      else if (message.anchor.startsWith('lesson:')) pasteAt(message.anchor.slice(7), 0)
+      return
+    }
+    if (message.type === 'convert') { const at = locate(message.anchor); if (at) setPanel({ type: 'convert', lessonId: at.lesson.id, blockId: at.block.id }); return }
     if (message.type === 'place') {
       // Arrastrado junto a otro componente, también de otra sección.
       const from = locate(message.anchor)
@@ -376,12 +402,38 @@ export function GuionEditor({
     if (message.type === 'move') patchBlocks(at.lesson.id, move(at.lesson.blocks, at.index, at.index + message.delta))
     else if (message.type === 'duplicate') {
       const blocks = [...at.lesson.blocks]
-      blocks.splice(at.index + 1, 0, { ...structuredClone(at.block), id: newId('b') })
+      blocks.splice(at.index + 1, 0, freshBlock(at.block))
       patchBlocks(at.lesson.id, blocks)
     } else if (message.type === 'remove') {
       patchBlocks(at.lesson.id, at.lesson.blocks.filter((row) => row.id !== at.block.id))
       setPanel((open) => (open?.type === 'block' && open.blockId === at.block.id ? null : open))
     }
+  }
+  /** Pega lo copiado, que puede venir de otro recurso o de otro workspace. */
+  const pasteAt = (lessonId: string, index: number) => {
+    const raw = readClip('blocks')
+    const row = content.lessons.find((candidate) => candidate.id === lessonId)
+    if (!raw || !row) { pictures.say('No hay ningún componente copiado.', 'error'); return }
+    const block = sanitizeBlock(raw, instructional.blocks)
+    if (!block) {
+      const name = LB_BLOCK_SPECS[raw.type as LbBlockType]?.label || 'ese componente'
+      pictures.say(`Las directivas de este workspace no admiten «${name}».`, 'error')
+      return
+    }
+    const created = freshBlock(block)
+    const blocks = [...row.blocks]
+    blocks.splice(index, 0, created)
+    live.current?.go(`block:${created.id}`, true)
+    patchBlocks(lessonId, blocks)
+    setPanel(null)
+  }
+  /** Va a una parte del recurso desde la búsqueda, en la vista que esté abierta. */
+  const goTo = (anchor: string) => {
+    const next = panelFor(anchor)
+    if (!next) return
+    setSelected(next.type === 'cover' ? 'cover' : next.lessonId)
+    if (mode === 'live') { live.current?.go(anchor); return }
+    window.setTimeout(() => document.querySelector(`[data-lb-row="${anchor}"]`)?.scrollIntoView({ block: 'center' }), 120)
   }
   /** Añade un componente en un punto del recurso y abre sus opciones. */
   const addBlockAt = (lessonId: string, index: number, type: LbBlockType) => {
@@ -439,6 +491,7 @@ export function GuionEditor({
   return (
     <div className="relative grid h-full grid-cols-1 md:grid-cols-[240px_minmax(0,1fr)]">
       <div className="pointer-events-none absolute inset-0 z-20 md:left-[240px]">{pictures.dock}</div>
+      {finder.open && <FindPanel content={content} nonce={finder.nonce} onChange={onChange} onGo={goTo} onClose={finder.hide} />}
       {/* Índice */}
       <aside className="border-b border-slate-200 bg-slate-50 p-3 md:border-b-0 md:border-r">
         <button
@@ -518,12 +571,13 @@ export function GuionEditor({
           <div className="mb-1 px-1 text-lb-2xs font-black uppercase tracking-[0.14em] text-slate-500">Cómo editar</div>
           <Segmented
             items={[
-              { key: 'live', label: 'Sobre el recurso', icon: MonitorPlay },
+              { key: 'live', label: 'En el recurso', icon: MonitorPlay },
               { key: 'list', label: 'Lista', icon: LayoutList },
             ]}
             value={mode}
             onChange={(next) => switchMode(next === 'list' ? 'list' : 'live')}
           />
+          <FindButton onClick={finder.show} className="mt-2 w-full" />
           <p className="mt-1.5 px-1 text-lb-2xs leading-snug text-slate-500">
             {mode === 'live'
               ? 'Es el recurso tal como se publica. Escribe sobre los títulos y párrafos; toca un componente para ver sus opciones.'
@@ -536,17 +590,18 @@ export function GuionEditor({
         <div className="relative min-h-0 min-w-0">
           {/* Con las opciones abiertas el recurso se estrecha: no queda tapado. */}
           <div className={`h-full ${panel ? 'lg:pr-[460px]' : ''}`}>
-            <LiveEditor ref={live} kind={kind || 'OVA'} meta={meta} content={content} directives={directives} issues={issues} images={pictures.enabled ? images : undefined} insertImages={pictures.enabled && instructional.blocks.includes('image')} onMessage={onLive} />
+            <LiveEditor ref={live} kind={kind || 'OVA'} meta={meta} content={content} directives={directives} issues={issues} images={pictures.enabled ? images : undefined} converts={converts} insertImages={pictures.enabled && instructional.blocks.includes('image')} onMessage={onLive} />
           </div>
 
           {panel && (() => {
             const row = panel.type === 'cover' ? null : content.lessons.find((candidate) => candidate.id === panel.lessonId) || null
-            const block = panel.type === 'block' ? row?.blocks.find((candidate) => candidate.id === panel.blockId) || null : null
+            const block = panel.type === 'block' || panel.type === 'convert' ? row?.blocks.find((candidate) => candidate.id === panel.blockId) || null : null
             if (panel.type !== 'cover' && !row) return null
-            if (panel.type === 'block' && !block) return null
+            if ((panel.type === 'block' || panel.type === 'convert') && !block) return null
             const heading = panel.type === 'cover' ? 'Portada'
               : panel.type === 'lesson' ? `Encabezado de la ${instructional.lessonLabel.toLowerCase()}`
               : panel.type === 'add' ? 'Añadir un componente'
+              : panel.type === 'convert' ? `Convertir: ${LB_BLOCK_SPECS[block!.type].label}`
               : LB_BLOCK_SPECS[block!.type].label
             return (
               <aside className="absolute inset-y-0 right-0 z-10 flex w-[460px] max-w-full flex-col border-l border-slate-200 bg-white shadow-2xl" aria-label="Opciones de lo elegido">
@@ -577,8 +632,40 @@ export function GuionEditor({
                       </label>
                     </div>
                   )}
+                  {panel.type === 'convert' && row && block && (
+                    <div className="space-y-2">
+                      <p className="text-lb-sm text-slate-600">Cambia de forma con lo que ya tiene escrito. Se puede deshacer.</p>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {conversionsFor(block, instructional.blocks).map((option) => (
+                          <button
+                            key={option.type}
+                            type="button"
+                            onClick={() => {
+                              live.current?.go(`block:${block.id}`, true)
+                              patchBlocks(row.id, row.blocks.flatMap((candidate) => (candidate.id === block.id ? convertBlock(candidate, option.type) : [candidate])))
+                              setPanel(null)
+                            }}
+                            title={LB_BLOCK_SPECS[option.type].hint}
+                            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-lb-sm font-semibold text-slate-700 hover:border-lb-accent-400 hover:text-lb-accent-600"
+                          >
+                            {LB_BLOCK_SPECS[option.type].label}
+                            {option.loses && <span className="mt-0.5 block text-lb-2xs font-bold text-amber-700">Pierde {option.loses}</span>}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   {panel.type === 'add' && row && (
                     <div className="space-y-4">
+                      {(() => {
+                        const copied = readClip('blocks')
+                        const spec = copied && LB_BLOCK_SPECS[copied.type as LbBlockType]
+                        return spec ? (
+                          <button type="button" onClick={() => pasteAt(row.id, panel.index)} className="flex w-full items-center gap-2 rounded-lg border-2 border-dashed border-lb-accent-300 bg-lb-accent-50/50 px-3 py-2.5 text-left text-lb-sm font-bold text-lb-accent-700 hover:bg-lb-accent-50">
+                            <Copy size={14} /> Pegar lo copiado: {spec.label}
+                          </button>
+                        ) : null
+                      })()}
                       {Object.entries(paletteByGroup).map(([group, types]) => (
                         <div key={group}>
                           <div className="mb-1.5 text-lb-2xs font-bold uppercase tracking-wide text-slate-500">{GROUP_LABEL[group]}</div>
@@ -943,7 +1030,7 @@ export function BlockCard({
   })
 
   return (
-    <article className={`rounded-xl border bg-white ${issues.some((i) => i.level === 'error') ? 'border-rose-300' : 'border-slate-200'}`}>
+    <article data-lb-row={`block:${block.id}`} className={`scroll-mt-4 rounded-xl border bg-white ${issues.some((i) => i.level === 'error') ? 'border-rose-300' : 'border-slate-200'}`}>
       <header className="flex items-center gap-2 border-b border-slate-100 px-3 py-2">
         <GripVertical size={14} className="text-slate-300" />
         <span className="text-lb-2xs font-black uppercase tracking-[0.12em] text-slate-500">{spec.label}</span>

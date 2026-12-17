@@ -24,6 +24,8 @@ import { renderPodcastHtml } from '../lib/render-podcast'
 import { renderRouteHtml } from '../lib/render-route'
 import { renderVideoHtml } from '../lib/render-video'
 import { BLANK, LiveFrame, type LiveHandle, type LiveMessage } from './LiveEditor'
+import { FindButton, FindPanel, useFind } from './FindPanel'
+import { putClip, readClip } from '../lib/clip'
 import { useLiveImages } from './LiveImages'
 import { briefOf, type LbShot } from '../lib/video'
 import type { LbMedia } from '../lib/blocks'
@@ -235,7 +237,35 @@ export function ProducedEditor<T extends object>({
     },
   })
 
+  const finder = useFind()
+  const goTo = (anchor: string) => {
+    if (mode === 'live') { live.current?.go(anchor); return }
+    setFocus((prev) => ({ unit: anchor, n: prev.n + 1 })); setMode('form')
+  }
+
   const onLive = async (message: LiveMessage) => {
+    if (message.type === 'find') { finder.show(); return }
+    if (message.type === 'copy') {
+      const row = rowsOf(content).find((candidate) => `${units.mark}:${candidate.id}` === message.anchor)
+      if (row) pictures.say(putClip(family, row) ? 'Copiado. Elige dónde y pégalo debajo, aquí o en otro recurso del mismo tipo.' : 'El navegador no dejó copiar.')
+      return
+    }
+    if (message.type === 'paste') {
+      const raw = readClip(family)
+      if (!raw) { pictures.say('Lo copiado es de otro tipo de recurso.', 'error'); return }
+      const rows = [...rowsOf(content)]
+      const at = rows.findIndex((row) => `${units.mark}:${row.id}` === message.anchor)
+      const created = copyRow(raw as Row, String(raw.id || '').replace(/[^a-z].*$/i, '') || units.mark[0])
+      // Un hablante de otro episodio no existe aquí: habla el primero.
+      if (family === 'podcast') {
+        const speakers = ((content as Record<string, unknown>).speakers as Row[] | undefined) || []
+        if (!speakers.some((speaker) => speaker.id === created.speakerId)) created.speakerId = speakers[0]?.id
+      }
+      rows.splice(at + 1, 0, created)
+      live.current?.go(`${units.mark}:${created.id}`, true)
+      onChange({ ...content, [units.list]: rows } as T)
+      return
+    }
     if (message.type === 'image') { pictures.onImage(message); return }
     if (message.type === 'place') {
       const rows = [...rowsOf(content)]
@@ -319,7 +349,8 @@ export function ProducedEditor<T extends object>({
   }, [mode, focus])
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="relative flex h-full min-h-0 flex-col">
+      {finder.open && mode !== 'studio' && <FindPanel content={content} nonce={finder.nonce} onChange={onChange} onGo={goTo} onClose={finder.hide} />}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-slate-200 bg-slate-50 px-4 py-2">
         <div className="min-w-0 flex-1 text-lb-xs leading-snug">
           <span className="font-bold text-slate-700">Plantilla de producción: {template.name}</span>
@@ -329,9 +360,10 @@ export function ProducedEditor<T extends object>({
               : mode === 'studio' ? 'Del guion al video terminado, y del video al enlace público.' : template.detail}
           </span>
         </div>
+        {mode !== 'studio' && <FindButton onClick={finder.show} />}
         <Segmented
           items={[
-            { key: 'live' as Mode, label: 'Sobre el recurso', icon: MonitorPlay },
+            { key: 'live' as Mode, label: 'En el recurso', icon: MonitorPlay },
             { key: 'form', label: template.options, icon: SlidersHorizontal },
             ...(studio ? [{ key: 'studio' as const, label: studio.dot ? `${studio.label} •` : studio.label, icon: Clapperboard }] : []),
           ]}

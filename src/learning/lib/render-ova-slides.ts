@@ -262,7 +262,7 @@ function slidesCss(): string {
   return `
 html,body{height:100%;overflow:hidden;background:#0c1222}
 body{font-size:17px}
-.sl-viewport{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at 30% 20%,color-mix(in srgb,var(--lb-accent-dark) 55%,#0c1222),#0c1222 70%)}
+.sl-viewport{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at 30% 20%,color-mix(in srgb,var(--lb-accent-dark) 55%,#0c1222),#0c1222 70%)}
 .sl-stage{position:relative;width:1280px;height:720px;flex:none;transform-origin:center center;background:#fff;border-radius:6px;overflow:hidden;box-shadow:0 30px 80px -20px rgba(0,0,0,.6);display:flex;flex-direction:column}
 
 /* Barra superior */

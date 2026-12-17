@@ -32,6 +32,8 @@ export type LiveMessage =
   /** Una parte que se llevó arrastrando junto a otra. */
   | { type: 'place'; anchor: string; target: string; before: boolean }
   | ImageMessage
+  | { type: 'copy' | 'paste' | 'convert'; anchor: string }
+  | { type: 'find' }
   /** Algo de dentro de una unidad (un punto activo, una actividad), por su ruta: se añade a su lista, se quita o se mueve. */
   | { type: 'item'; op: 'add' | 'remove' | 'move'; path: string; x?: number; y?: number; /** En un recurso de bloques: el componente al que pertenece, y el texto que se estaba escribiendo al pedirlo. */ anchor?: string; value?: string }
 
@@ -273,6 +275,50 @@ const LIVE_BRIDGE = String.raw`
     post({ type: 'image', op: 'upload', anchor: a, file: file, at: at });
   });
 
+  // ── Copiar, cortar y pegar lo elegido; con un texto seleccionado, manda el texto ──
+  // Con el cursor dentro de un texto y nada seleccionado, copiar y pegar también son del componente.
+  function writing(){ var at = document.activeElement; return at && at.hasAttribute('data-lbe-field') ? at : null; }
+  function busy(){
+    var at = document.activeElement, s = window.getSelection();
+    return !sel || !selAnchor || (at && at.tagName === 'INPUT') || (s && !s.isCollapsed);
+  }
+  function portable(){ var k = kindOf(selAnchor); return k === 'block' || (k === 'unit' && selAnchor !== 'cover'); }
+  var taking = false;
+  function take(){
+    // Con el botón, el portapapeles lo llena el mismo camino que con el teclado.
+    taking = true;
+    try { document.execCommand('copy'); } catch (e) {}
+    if (taking) { taking = false; post({ type: 'copy', anchor: selAnchor }); }
+  }
+  function onCopy(event){
+    if (!taking && (busy() || (event.type === 'cut' && writing()))) return;
+    if (!sel || !portable() || !event.clipboardData) return;
+    taking = false;
+    event.preventDefault();
+    event.clipboardData.setData('text/plain', (sel.innerText || '').replace(/\n{3,}/g, '\n\n').trim());
+    event.clipboardData.setData('text/x-lb', '1');
+    post({ type: 'copy', anchor: selAnchor });
+    if (event.type === 'cut') post({ type: 'remove', anchor: selAnchor });
+  }
+  document.addEventListener('copy', onCopy);
+  document.addEventListener('cut', onCopy);
+  document.addEventListener('paste', function(event){
+    if (busy() || !event.clipboardData || event.clipboardData.getData('text/x-lb') !== '1') return;
+    event.preventDefault(); event.stopPropagation();
+    var anchor = selAnchor, field = writing();
+    if (!field) { post({ type: 'paste', anchor: anchor }); return; }
+    // Primero se guarda lo que se estaba escribiendo.
+    field.blur();
+    setTimeout(function(){ post({ type: 'paste', anchor: anchor }); }, 80);
+  }, true);
+  // La búsqueda es la del recurso entero, no la de la pantalla que se ve.
+  document.addEventListener('keydown', function(event){
+    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || (event.key || '').toLowerCase() !== 'f') return;
+    event.preventDefault(); event.stopPropagation();
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    post({ type: 'find' });
+  }, true);
+
   function rule(){ bar.appendChild(document.createElement('i')); }
   function paint(){
     bar.innerHTML = '';
@@ -293,6 +339,8 @@ const LIVE_BRIDGE = String.raw`
       button('↑', 'Subir (Alt+↑)', '', function(){ post({ type: 'move', anchor: anchor, delta: -1 }); });
       button('↓', 'Bajar (Alt+↓)', '', function(){ post({ type: 'move', anchor: anchor, delta: 1 }); });
       button('Duplicar', 'Duplicar este componente (Ctrl/Cmd+D)', '', function(){ post({ type: 'duplicate', anchor: anchor }); });
+      button('Copiar', 'Copiar para pegarlo en otra parte, también en otro recurso (Ctrl/Cmd+C)', '', function(){ take(); });
+      if ((S.converts || []).indexOf(anchor) >= 0) button('Convertir', 'Cambiarlo por otro tipo de componente sin volver a escribirlo', '', function(){ post({ type: 'convert', anchor: anchor }); });
       button('Eliminar', 'Eliminar este componente (Supr)', 'lbe-del', function(){ post({ type: 'remove', anchor: anchor }); });
       rule();
       button('+ Añadir debajo', 'Añadir un componente debajo de este', '', function(){ post({ type: 'add', anchor: anchor }); });
@@ -315,6 +363,7 @@ const LIVE_BRIDGE = String.raw`
       button('↑', 'Subir (Alt+↑)', '', function(){ post({ type: 'move', anchor: anchor, delta: -1 }); });
       button('↓', 'Bajar (Alt+↓)', '', function(){ post({ type: 'move', anchor: anchor, delta: 1 }); });
       button('Duplicar', 'Duplicar: ' + noun + ' (Ctrl/Cmd+D)', '', function(){ post({ type: 'duplicate', anchor: anchor }); });
+      button('Copiar', 'Copiar: ' + noun + '. Se puede pegar también en otro recurso (Ctrl/Cmd+C)', '', function(){ take(); });
       button('Eliminar', 'Eliminar: ' + noun + ' (Supr)', 'lbe-del', function(){ post({ type: 'remove', anchor: anchor }); });
       rule();
       button('+ Añadir ' + noun, 'Añadir debajo: ' + noun, '', function(){ post({ type: 'add', anchor: anchor }); });
@@ -781,12 +830,13 @@ export const LiveEditor = forwardRef<LiveHandle, {
   issues: LbIssue[]
   images?: Record<string, boolean>
   insertImages?: boolean
+  converts?: string[]
   onMessage: (message: LiveMessage) => void
-}>(function LiveEditor({ kind, meta, content, directives, issues, images, insertImages, onMessage }, handle) {
+}>(function LiveEditor({ kind, meta, content, directives, issues, images, insertImages, converts, onMessage }, handle) {
   const html = useMemo(() => {
     try { return renderLive(kind, meta, content, directives) } catch { return '' }
   }, [kind, meta, content, directives])
-  return <LiveFrame ref={handle} html={html} issues={issues} images={images} insertImages={insertImages} onMessage={onMessage} />
+  return <LiveFrame ref={handle} html={html} issues={issues} images={images} insertImages={insertImages} converts={converts} onMessage={onMessage} />
 })
 
 /**
@@ -800,8 +850,10 @@ export const LiveFrame = forwardRef<LiveHandle, {
   images?: Record<string, boolean>
   /** Si una imagen puede nacer entre dos partes. */
   insertImages?: boolean
+  /** Los componentes que se pueden convertir en otro tipo. */
+  converts?: string[]
   onMessage: (message: LiveMessage) => void
-}>(function LiveFrame({ html, issues = NO_ISSUES, images = NO_IMAGES, insertImages = false, onMessage }, handle) {
+}>(function LiveFrame({ html, issues = NO_ISSUES, images = NO_IMAGES, insertImages = false, converts, onMessage }, handle) {
   const frames = [useRef<HTMLIFrameElement>(null), useRef<HTMLIFrameElement>(null)]
   const [docs, setDocs] = useState<[string, string]>(['', ''])
   const [active, setActive] = useState(0)
@@ -821,7 +873,7 @@ export const LiveFrame = forwardRef<LiveHandle, {
   }, [issues])
 
   // Lo que identifica una pintura: el recurso y lo que se le señala encima.
-  const extras = useMemo(() => JSON.stringify({ issues: issueMap, images, insert: insertImages }), [issueMap, images, insertImages])
+  const extras = useMemo(() => JSON.stringify({ issues: issueMap, images, insert: insertImages, converts }), [issueMap, images, insertImages, converts])
   const signature = html + extras
 
   useEffect(() => {

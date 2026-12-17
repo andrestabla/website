@@ -25,7 +25,7 @@ export type ImageMessage =
   /** Solo en la portada: volver a las formas de la marca. */
   | { type: 'image'; op: 'shapes'; anchor: string }
 
-type Job = { key: number; status: 'busy' | 'done' | 'error'; label: string; anchor?: string; url?: string; alt?: string }
+type Job = { key: number; status: 'busy' | 'done' | 'error' | 'note'; label: string; anchor?: string; url?: string; alt?: string }
 
 export function useLiveImages({ look, put, insert }: {
   /** La imagen que hay en una parte y lo que se sabe de la que debería haber. */
@@ -52,6 +52,12 @@ export function useLiveImages({ look, put, insert }: {
     } catch (e: any) {
       patch(key, { status: 'error', label: e?.message || 'No se pudo poner la imagen' })
     }
+  }
+  /** Un aviso breve en el mismo sitio. */
+  const say = (label: string, status: 'note' | 'error' = 'note') => {
+    const key = (count.current += 1)
+    setJobs((rows) => [...rows.filter((row) => row.status === 'busy'), { key, status, label }])
+    if (status === 'note') window.setTimeout(() => close(key), 3500)
   }
   const gone = () => new Error('Esa parte ya no está en el recurso: la imagen no se puso.')
 
@@ -98,7 +104,7 @@ export function useLiveImages({ look, put, insert }: {
                 <Described job={job} onSave={(alt) => { if (job.anchor && look(job.anchor)?.media?.url === job.url) put(job.anchor, { url: job.url!, ...(alt ? { alt } : {}) }) }} onClose={() => close(job.key)} />
               ) : (
                 <div className="flex items-start gap-2 text-lb-sm font-semibold text-slate-800">
-                  {job.status === 'busy' ? <Loader2 size={16} className="mt-0.5 shrink-0 animate-spin" /> : <AlertTriangle size={16} className="mt-0.5 shrink-0 text-rose-600" />}
+                  {job.status === 'busy' ? <Loader2 size={16} className="mt-0.5 shrink-0 animate-spin" /> : job.status === 'note' ? <Check size={16} className="mt-0.5 shrink-0 text-emerald-700" /> : <AlertTriangle size={16} className="mt-0.5 shrink-0 text-rose-600" />}
                   <span className="flex-1">{job.label}</span>
                   {job.status === 'error' && <button type="button" onClick={() => close(job.key)} aria-label="Cerrar" className="text-slate-500 hover:text-slate-800"><X size={15} /></button>}
                 </div>
@@ -112,7 +118,7 @@ export function useLiveImages({ look, put, insert }: {
       )}
     </>
   )
-  return { onImage, dock, enabled: !!resourceId }
+  return { onImage, say, dock, enabled: !!resourceId }
 }
 
 function Described({ job, onSave, onClose }: { job: Job; onSave: (alt: string) => void; onClose: () => void }) {
