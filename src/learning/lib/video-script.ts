@@ -10,7 +10,7 @@
  */
 import { clock, newLbId } from './common.js'
 import type { LbDocNode } from './doc.js'
-import { spokenSeconds, type LbShot, type LbVideoContent } from './video.js'
+import { isBumper, spokenSeconds, withBumpers, type LbShot, type LbVideoContent } from './video.js'
 
 export type LbScriptScene = { title: string; narration: string; visual?: string; onScreen?: string; notes?: string; seconds?: number }
 export type LbScript = {
@@ -431,14 +431,6 @@ export function applyScript(content: LbVideoContent, script: LbScript): LbVideoC
     if (used.has(shot) || flat(shot.narration) || shot.kind === 'title' || shot.kind === 'outro' || !(shot.still || shot.clip)) continue
     shots.splice(after + shift, 0, shot); shift += 1
   }
-  const title = old.find((shot) => shot.kind === 'title' && !flat(shot.narration)), end = [...old].reverse().find((shot) => shot.kind === 'outro' && !flat(shot.narration))
-  return {
-    ...content,
-    script: { version: script.version },
-    shots: [
-      title || { id: newLbId('p'), title: 'Cabecera', kind: 'title', seconds: 4, onScreen: content.cover.title || '' },
-      ...shots,
-      end || { id: newLbId('p'), title: 'Cierre', kind: 'outro', seconds: 4, onScreen: content.cover.title || '' },
-    ],
-  }
+  const title = old.find((shot) => isBumper(shot) && shot.kind === 'title'), end = [...old].reverse().find((shot) => isBumper(shot) && shot.kind === 'outro')
+  return withBumpers({ ...content, script: { version: script.version }, shots: [...(title ? [title] : []), ...shots, ...(end ? [end] : [])] })
 }

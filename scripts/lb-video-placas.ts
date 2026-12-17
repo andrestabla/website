@@ -2,36 +2,38 @@
  * Learning Builder · los cuadros del video, dibujados con la marca del workspace.
  *
  * ffmpeg solo une imágenes quietas. Todo lo que lleva tipografía o composición
- * —la cabecera, el cierre, un rótulo, un subtítulo, la foto a sangre, el
+ * —una placa, un rótulo, un subtítulo, la foto a sangre, el
  * esquema con su aire— se compone aquí como una página y se fotografía con el
  * Chrome de la Mac, con los mismos colores y letras que los demás recursos.
+ *
+ * Las cortinillas (src/learning/lib/bumper.ts) son lo único animado: se
+ * fotografían cuadro a cuadro y se vuelven un clip.
  *
  * Los textos los escriben los usuarios: entran escapados, la página no ejecuta
  * scripts y solo puede leer su propia carpeta y las tipografías de Google.
  */
 import { createHash } from 'node:crypto'
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import puppeteer from 'puppeteer-core'
+import { bumperHtml, labelLines, type BumperText } from '../src/learning/lib/bumper.js'
 import { colorVars, safeColors } from '../src/learning/lib/contrast.js'
 import type { LbDirectives } from '../src/learning/lib/directives.js'
 import { fontsHref } from '../src/learning/lib/fonts.js'
-import { FORMATS, type Format } from './lb-video-montaje.js'
+import { FORMATS, FPS, ffmpeg, type Format, type Visual } from './lb-video-montaje.js'
 
 const CHROME = process.env.LB_WORKER_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
 /** El punto medio se queda con lo que tiene detrás: ningún renglón empieza por él. */
 const esc = (s: string) => s.replace(/ · /g, '\u00a0· ').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
-/** Los renglones de un rótulo: cada línea, o cada parte separada por una raya larga. */
-export const labelLines = (text = '') => text.split(/\n+|\s+[—|]\s+/).map((line) => line.trim()).filter(Boolean).slice(0, 5)
 
 export type Frame =
   /** Foto a cuadro completo; `detail` acerca su parte central. */
   | { kind: 'photo'; image: string; detail?: boolean }
   /** Esquema o dibujo con rótulos: entero, sobre blanco. */
   | { kind: 'figure'; image: string; label?: boolean }
-  /** Cabecera, cierre o plano sin imagen: el texto es el cuadro. */
+  /** Apertura, cierre o plano sin imagen: el texto es el cuadro. */
   | { kind: 'card'; lines: string[]; kicker?: string; foot?: string; image?: string; closing?: boolean }
   /** El fondo donde se coloca un video propio. */
   | { kind: 'base' }
@@ -64,6 +66,27 @@ export class Plates {
     return work
   }
 
+  /** Una cortinilla animada: cada cuadro, en su instante exacto. */
+  async bumper(format: Format, text: BumperText, seconds: number, image: string | null): Promise<Visual> {
+    const { w, h } = FORMATS[format]
+    const length = Math.min(8, seconds)
+    const name = `cortinilla-${createHash('sha1').update(format + JSON.stringify([text, length, image])).digest('hex').slice(0, 12)}`
+    const folder = join(this.dir, name)
+    mkdirSync(folder, { recursive: true })
+    const count = Math.round(length * FPS)
+    await this.open(format, bumperHtml({ text, directives: this.directives, w, h, seconds: length, logo: this.logo, image }), join(this.dir, name), async (page) => {
+      for (let n = 0; n < count; n += 1) {
+        await page.evaluate(`document.getAnimations().forEach(function(a){a.pause();a.currentTime=${((n * 1000) / FPS).toFixed(3)}})`)
+        await page.screenshot({ path: join(folder, `${String(n).padStart(4, '0')}.jpg`), type: 'jpeg', quality: 95 })
+      }
+    })
+    const last = join(folder, `${String(count - 1).padStart(4, '0')}.jpg`)
+    if (!existsSync(last)) throw new Error('No se pudo dibujar una de las cortinillas del video.')
+    const clip = `${folder}.mp4`
+    await ffmpeg(['-framerate', String(FPS), '-i', join(folder, '%04d.jpg'), '-vf', 'scale=out_range=tv,format=yuv420p', '-c:v', 'libx264', '-preset', 'fast', '-crf', '14', clip])
+    return { still: last, clip, last }
+  }
+
   private async draw(format: Format, body: string, path: string, opaque: boolean): Promise<string> {
     const { w, h } = FORMATS[format]
     const brand = this.directives.graphic
@@ -78,6 +101,14 @@ ${fonts ? `<link rel="stylesheet" href="${esc(fonts)}">` : ''}
 h1{font-family:var(--heading);font-weight:800;line-height:1.08;letter-spacing:-.015em;text-wrap:balance;overflow-wrap:anywhere}
 .k{font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--lb-hl-on-dark)}.bar{height:10px;width:132px;border-radius:9px;background:var(--lb-hl-on-dark)}
 </style></head><body>${body}</body></html>`
+    await this.open(format, html, path, (page) => page.screenshot({ path: `${path}.png`, omitBackground: !opaque }))
+    if (!existsSync(`${path}.png`)) throw new Error('No se pudo dibujar uno de los cuadros del video.')
+    return `${path}.png`
+  }
+
+  /** Abre una página sin scripts ni más red que las tipografías, ya con sus letras y sus imágenes. */
+  private async open(format: Format, html: string, path: string, use: (page: any) => Promise<unknown>): Promise<void> {
+    const { w, h } = FORMATS[format]
     const file = `${path}.html`
     writeFileSync(file, html)
     const page = await this.browser.newPage()
@@ -92,10 +123,8 @@ h1{font-family:var(--heading);font-weight:800;line-height:1.08;letter-spacing:-.
       })
       await page.goto(`file://${encodeURI(file)}`, { waitUntil: 'load', timeout: 60_000 })
       await page.evaluate('Promise.all([document.fonts.ready].concat(Array.from(document.images).map(function(i){return i.decode().catch(function(){})}))).then(function(){})')
-      await page.screenshot({ path: `${path}.png`, omitBackground: !opaque })
+      await use(page)
     } finally { await page.close().catch(() => undefined) }
-    if (!existsSync(`${path}.png`)) throw new Error('No se pudo dibujar uno de los cuadros del video.')
-    return `${path}.png`
   }
 
   private logoHtml(style = '') { return this.logo ? `<span class="logo" style="${style}"><img src="${esc(this.logo)}" alt=""></span>` : '' }

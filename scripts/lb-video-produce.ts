@@ -30,14 +30,15 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { sanitizeDirectives, type LbDirectives } from '../src/learning/lib/directives.js'
 import {
-  LB_VIDEO_MUSIC, LB_VIDEO_VOICES, MUSIC_CREDITS, sanitizeProduction, sanitizeVideo, shotMark, voiceCredits,
+  LB_VIDEO_MUSIC, LB_VIDEO_VOICES, MUSIC_CREDITS, isBumper, sanitizeProduction, sanitizeVideo, shotMark, voiceCredits,
   type LbShot, type LbVideoContent,
 } from '../src/learning/lib/video.js'
 import {
   FPS, assemble, contactSheets, ffmpeg, inBatches, measure, planScenes, prepareClip, probe, soundtrack, webVtt,
   type Format, type SceneInput, type SceneLook, type TimedText, type Visual,
 } from './lb-video-montaje.js'
-import { Plates, labelLines } from './lb-video-placas.js'
+import { bumperText, isFilmFrame, labelLines } from '../src/learning/lib/bumper.js'
+import { Plates } from './lb-video-placas.js'
 
 const run = promisify(execFile)
 const CLAUDE_BIN = process.env.LB_WORKER_CLAUDE || path.join(os.homedir(), '.local/bin/claude')
@@ -226,7 +227,7 @@ ${content.shots.map((shot) => `Plano ${shot.id} · «${shot.title}»
   se ve: ${shot.visual || '(sin indicación)'}
   en pantalla: ${shot.onScreen || '(nada)'}`).join('\n')}
 
-Lo que pone el sistema y es correcto: la cabecera, el cierre y los planos sin imagen salen como una placa del color de la marca, a veces con el nombre del curso, el logotipo o el pie institucional.${content.shots.some((shot) => shot.kind !== 'title' && shot.kind !== 'outro' && !shot.still && !shot.clip) ? ' A un plano sin imagen propia basta con decirle, una vez y como menor, que ganaría con una.' : ''}
+Lo que pone el sistema y es correcto: el video abre y cierra con una cortinilla animada de la marca (título, curso, logotipo o pie institucional, sin locución), y los planos sin imagen salen como una placa del color de la marca.${content.shots.some((shot) => shot.kind !== 'title' && shot.kind !== 'outro' && !shot.still && !shot.clip) ? ' A un plano sin imagen propia basta con decirle, una vez y como menor, que ganaría con una.' : ''}
 
 En cada plano comprueba: que la imagen corresponde a lo que se dice y a lo que debía verse; que no trae texto inventado, garabatos que parezcan letras ni deformaciones evidentes; que los textos en pantalla coinciden con el guion, se leen completos, no se salen del cuadro y no tapan lo esencial; que ninguna imagen se repite en planos distintos sin razón. Si un texto sale dos veces porque la imagen ya lo traía dibujado, dilo: se corrige marcando en ese plano «La imagen ya trae el texto».
 Es «importante» lo que no debería publicarse así; es «menor» lo demás que valga la pena decir. No reportes gustos. Los subtítulos viajan en una pista aparte: no reportes que falten.
@@ -386,6 +387,11 @@ export async function produce(request: Request, io: Io): Promise<VideoResult> {
         for (const [k, part] of parts[i].entries()) {
           if (part.kind === 'clip') {
             visuals.push(await prepareClip(part.file, await plates.frame(format, { kind: 'base' }), format, path.join(dir, `clip-${format}-${i}.mp4`)))
+            continue
+          }
+          if (isBumper(shot) && (part.kind === 'card' || isFilmFrame(shot))) {
+            const text = bumperText(shot, { title: content.cover.title || request.title, kicker: content.cover.kicker, course: request.course, foot: directives.graphic.footerText })
+            visuals.push(await plates.bumper(format, text, plan[i].frames / FPS, part.file && !isFilmFrame(shot) ? path.basename(part.file) : null))
             continue
           }
           if (part.kind === 'card') {

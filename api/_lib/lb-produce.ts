@@ -36,7 +36,7 @@ Reglas: entre 2 y 3 hablantes; cada intervención con su "speakerId" (las cortin
   "cover": { "kicker": "", "title": "", "subtitle": "", "summary": "" },
   "shots": [ { "id": "", "title": "", "kind": "title | talking | broll | screencast | animation | interview | outro", "seconds": 10, "narration": "lo que se dice (es también la transcripción)", "visual": "lo que se ve: plano, imagen, gráfico", "onScreen": "rótulo sobre la imagen", "notes": "indicaciones de producción (no se publican)" } ]
 }
-Reglas: "seconds" realistas para la locución (unas 2,5 palabras por segundo); abre con "title" y cierra con "outro"; la suma de los planos es la duración del video. Cada plano lleva una sola idea y no pasa de 20 segundos: si se dice más, son dos planos. "visual" describe una imagen que se pueda dibujar o encontrar en un banco, sin textos dentro; los textos van en "onScreen", cortos y tomados de lo que se dice (varios rótulos, uno por renglón).`,
+Reglas: "seconds" realistas para la locución (unas 2,5 palabras por segundo); abre con un plano "title" (la cortinilla de inicio) y cierra con uno "outro" (la cortinilla de cierre), los dos sin "narration"; la suma de los planos es la duración del video. Cada plano lleva una sola idea y no pasa de 20 segundos: si se dice más, son dos planos. "visual" describe una imagen que se pueda dibujar o encontrar en un banco, sin textos dentro; los textos van en "onScreen", cortos y tomados de lo que se dice (varios rótulos, uno por renglón).`,
   route: `Ruta de aprendizaje de un curso. JSON:
 {
   "cover": { "kicker": "", "title": "", "subtitle": "", "summary": "" },

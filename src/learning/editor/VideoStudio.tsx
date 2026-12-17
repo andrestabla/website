@@ -18,10 +18,10 @@ import {
   CheckCircle2, Clapperboard, Download, FileText, FileVideo, ImageIcon, Loader2, Mic, Music, RefreshCw, Scissors, Send, Timer, Upload, XCircle,
 } from 'lucide-react'
 import { Badge, Button, Notice } from '../ui'
-import { clock, newLbId } from '../lib/common'
+import { clock } from '../lib/common'
 import type { LbDirectives } from '../lib/directives'
 import {
-  LB_VIDEO_MUSIC, LB_VIDEO_VOICES, LONG_SHOT, MUSIC_CREDITS, briefOf, filmDrift, lacksImage, retimeShots, sanitizeProduction, splitLong, spokenSeconds, videoSeconds, voiceCredits,
+  LB_VIDEO_MUSIC, LB_VIDEO_VOICES, LONG_SHOT, MUSIC_CREDITS, briefOf, filmDrift, lacksImage, retimeShots, sanitizeProduction, splitLong, spokenSeconds, videoSeconds, withBumpers, voiceCredits,
   type LbVideoContent, type LbVideoProduction,
 } from '../lib/video'
 import { applyScript, hasScript, scriptBlock, scriptDrift, type LbScript, type LbScriptState } from '../lib/video-script'
@@ -148,7 +148,7 @@ export function VideoWorkspace({ resourceId, title, workspaceName, content, dire
         dot: active(latest) || ready || drift.length > 0 || (hasScript(narration.state) && !!narration.block),
         render: (goTo) => (
           <Studio
-            resourceId={resourceId} content={content} directives={directives} update={update} mayProduce={mayProduce} publishing={publishing}
+            resourceId={resourceId} content={content} update={update} mayProduce={mayProduce} publishing={publishing}
             productions={productions} narration={narration} openGuion={openGuion} writeGuion={writeGuion} goToShot={(id) => goTo(`shot:${id}`)}
           />
         ),
@@ -184,10 +184,9 @@ const passedText = (script: LbScript, published: boolean) => {
 const card = 'rounded-2xl border border-slate-200 bg-white p-4 sm:p-5'
 const heading = 'text-lb-base font-black tracking-tight text-slate-900'
 
-function Studio({ resourceId, content, directives, update, mayProduce, publishing, productions, narration, openGuion, writeGuion, goToShot }: {
+function Studio({ resourceId, content, update, mayProduce, publishing, productions, narration, openGuion, writeGuion, goToShot }: {
   resourceId: string
   content: LbVideoContent
-  directives: LbDirectives
   update: UpdateVideo
   mayProduce: boolean
   publishing: VideoPublishing
@@ -216,7 +215,7 @@ function Studio({ resourceId, content, directives, update, mayProduce, publishin
     setBusy(key); setError('')
     try { await run() } catch (e: any) { setError(e?.message || 'No se pudo completar') } finally { setBusy('') }
   }
-  const produce = () => act('produce', async () => { setApplied(false); setOlder(null); await learningApi.video.produce(resourceId, content).catch((e) => { void narration.reload(); throw e }); await reload() })
+  const produce = () => act('produce', async () => { setApplied(false); setOlder(null); const full = withBumpers(content); if (full !== content) update((now) => ({ ...now, shots: full.shots })); await learningApi.video.produce(resourceId, full).catch((e) => { void narration.reload(); throw e }); await reload() })
   const use = (job: VideoJob) => { update((now) => withProduced(now, job, job.result!)); setApplied(true); setOlder(null) }
 
   return (
@@ -242,7 +241,7 @@ function Studio({ resourceId, content, directives, update, mayProduce, publishin
 
         {mayProduce && (
           <Setup
-            resourceId={resourceId} content={content} directives={directives} update={update} status={state} producing={active(latest) || busy === 'produce'}
+            resourceId={resourceId} content={content} update={update} status={state} producing={active(latest) || busy === 'produce'}
             onProduce={() => void produce()} held={held} goToShot={goToShot}
           />
         )}
@@ -434,8 +433,8 @@ function Option({ on, onPick, name, detail }: { on: boolean; onPick: () => void;
   )
 }
 
-function Setup({ resourceId, content, directives, update, status, producing, held, onProduce, goToShot }: {
-  resourceId: string; content: LbVideoContent; directives: LbDirectives; update: UpdateVideo; status: VideoStatus | null
+function Setup({ resourceId, content, update, status, producing, held, onProduce, goToShot }: {
+  resourceId: string; content: LbVideoContent; update: UpdateVideo; status: VideoStatus | null
   producing: boolean; held: boolean; onProduce: () => void; goToShot: (id: string) => void
 }) {
   const setup = sanitizeProduction(content.production)
@@ -453,8 +452,8 @@ function Setup({ resourceId, content, directives, update, status, producing, hel
   })
   const long = content.shots.filter((shot) => !shot.clip?.sound && spokenSeconds(shot.narration || '') > LONG_SHOT)
   const labelled = content.shots.filter((shot) => shot.still?.url && shot.onScreen)
-  const hasTitle = content.shots[0]?.kind === 'title'
-  const hasEnd = content.shots[content.shots.length - 1]?.kind === 'outro'
+  const ended = withBumpers(content)
+  const bumpers = ended.shots.length - content.shots.length
 
   const trial = setup.voice === 'prueba'
   const texts = [...new Set(content.shots.filter((shot) => !shot.clip?.sound && shot.narration?.trim()).map((shot) => shot.narration!.trim()))]
@@ -477,13 +476,6 @@ function Setup({ resourceId, content, directives, update, status, producing, hel
     if (failed.length) setFailure(failed.join(' · '))
   }
 
-  const addEnds = () => {
-    const shots = [...content.shots]
-    if (!hasTitle) shots.unshift({ id: newLbId('p'), title: 'Cabecera', kind: 'title', seconds: 4, onScreen: content.cover.title || 'Título del video' })
-    if (!hasEnd) shots.push({ id: newLbId('p'), title: 'Cierre', kind: 'outro', seconds: 4, onScreen: directives.graphic.footerText || content.cover.title || 'Gracias' })
-    update((now) => ({ ...now, shots }))
-  }
-
   const uploadMusic = async (file: File | undefined) => {
     if (!file) return
     setMaking('Subiendo la música…'); setFailure('')
@@ -504,8 +496,9 @@ function Setup({ resourceId, content, directives, update, status, producing, hel
   if (off.length) todo.push(
     <Todo key="time" icon={Timer} text={`${off.length === 1 ? 'Un plano tiene' : `${off.length} planos tienen`} una duración que no corresponde a lo que se dice. Al producir manda la voz; ajustarlas ahora te deja ver el tiempo real del guion.`}
       action={<Button size="xs" onClick={() => update((now) => ({ ...now, shots: retimeShots(now.shots) }))}>Ajustar tiempos</Button>} />)
-  if (!hasTitle || !hasEnd) todo.push(
-    <Todo key="ends" icon={Clapperboard} text={`Falta ${!hasTitle && !hasEnd ? 'la cabecera y el cierre' : !hasTitle ? 'la cabecera' : 'el cierre'} con la marca.`} action={<Button size="xs" onClick={addEnds}>Agregar</Button>} />)
+  if (bumpers) todo.push(
+    <Todo key="ends" icon={Clapperboard} text={`${bumpers === 2 ? 'Faltan las cortinillas de inicio y de cierre' : ended.shots[0] !== content.shots[0] ? 'Falta la cortinilla de inicio' : 'Falta la cortinilla de cierre'}. Al producir se ${bumpers === 2 ? 'agregan solas' : 'agrega sola'}, animada${bumpers === 2 ? 's' : ''} con la marca.`}
+      action={<Button size="xs" onClick={() => update(withBumpers)}>{bumpers === 2 ? 'Agregarlas' : 'Agregarla'}</Button>} />)
   if (long.length) todo.push(
     <Todo key="long" icon={Scissors} text={`${long.length === 1 ? `«${long[0].title}» dura` : `${long.length} planos duran`} más de ${LONG_SHOT} s: es mucho para una sola imagen. Se dividen entre frases, sin cambiar lo que se dice; las partes nuevas piden su imagen.`}
       action={<><Button size="xs" onClick={() => goToShot(long[0].id)}>Ver</Button><Button size="xs" onClick={() => update((now) => ({ ...now, shots: splitLong(now.shots) }))}>{long.length === 1 ? 'Dividirlo' : 'Dividirlos'}</Button></>} />)
@@ -514,7 +507,7 @@ function Setup({ resourceId, content, directives, update, status, producing, hel
     <section className={`${card} space-y-5`}>
       <div>
         <h3 className={heading}>{content.film?.url ? 'Producir de nuevo' : 'Producir el video'}</h3>
-        <p className="mt-1 text-lb-sm text-slate-600">Se locuta cada plano, se montan las imágenes y los rótulos con la marca, se agregan la música y los subtítulos, y Claude revisa el resultado contra el guion.</p>
+        <p className="mt-1 text-lb-sm text-slate-600">El video abre y cierra con su cortinilla. Se locuta cada plano, se montan las imágenes y los rótulos con la marca, se agregan la música y los subtítulos, y Claude revisa el resultado contra el guion.</p>
       </div>
 
       {todo.length > 0 && <ul className="space-y-2">{todo}</ul>}

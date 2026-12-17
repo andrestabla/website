@@ -30,7 +30,7 @@ import { familyOf, sanitizeResourceContent, validateResourceContent, type LbReso
 import { kindSpec } from '../../src/learning/lib/resources.js'
 import { approvedScript, stageDocText } from '../_lib/lb-stages.js'
 import { applyScript, hasScript } from '../../src/learning/lib/video-script.js'
-import type { LbVideoContent } from '../../src/learning/lib/video.js'
+import { withBumpers, type LbVideoContent } from '../../src/learning/lib/video.js'
 import { hasSubstance, keepMedia, produceShape } from '../_lib/lb-produce.js'
 import type { LbDirectives } from '../../src/learning/lib/directives.js'
 
@@ -127,7 +127,8 @@ const RISE_GUION_TO_BLOCKS = `CÓMO PASAR EL GUION AL OVA (guion vertical por le
  * video y las imágenes que ya existían, y revisado; null si no sirve.
  */
 function finishContent(kind: string, data: any, directives: LbDirectives, previous: LbResourceContent) {
-  const proposal = keepMedia(kind, previous, sanitizeResourceContent(kind, data, directives))
+  const proposed = keepMedia(kind, previous, sanitizeResourceContent(kind, data, directives))
+  const proposal = familyOf(kind) === 'video' ? withBumpers(proposed as LbVideoContent) : proposed
   if (!hasSubstance(kind, proposal)) return null
   return { content: proposal, issues: validateResourceContent(kind, proposal, directives) }
 }

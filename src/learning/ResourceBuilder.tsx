@@ -1332,7 +1332,7 @@ export function ResourceBuilder() {
                           publish: togglePublish, update: updatePublication,
                         }}
                       >
-                        {(focusUnit, n) => <VideoEditor key={n} {...shared} update={updateVideo} focusUnit={focusUnit} content={content as LbVideoContent} onChange={onContentChange} />}
+                        {(focusUnit, n) => <VideoEditor key={n} {...shared} about={{ title: resource.title, course: resource.course || '' }} update={updateVideo} focusUnit={focusUnit} content={content as LbVideoContent} onChange={onContentChange} />}
                       </VideoWorkspace>
                     )
                   case 'route':

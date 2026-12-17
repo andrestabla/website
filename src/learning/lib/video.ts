@@ -25,13 +25,31 @@ export const LB_SHOT_KINDS = ['title', 'talking', 'broll', 'screencast', 'animat
 export type LbShotKind = (typeof LB_SHOT_KINDS)[number]
 
 export const LB_SHOT_KIND_LABEL: Record<LbShotKind, string> = {
-  title: 'Cabecera',
+  title: 'Cortinilla de inicio',
   talking: 'A cámara',
   broll: 'Recurso',
   screencast: 'Captura de pantalla',
   animation: 'Animación',
   interview: 'Entrevista',
-  outro: 'Cierre',
+  outro: 'Cortinilla de cierre',
+}
+
+/** Las cortinillas no llevan locución: una apertura o un cierre que habla es un plano más. */
+export const isBumper = (shot: LbShot | undefined): shot is LbShot => !!shot && (shot.kind === 'title' || shot.kind === 'outro') && !shot.narration?.trim()
+/** Cómo se llama lo que es un plano. */
+export const shotKindLabel = (shot: LbShot) => (shot.narration?.trim() && shot.kind === 'title' ? 'Apertura' : shot.narration?.trim() && shot.kind === 'outro' ? 'Cierre' : LB_SHOT_KIND_LABEL[shot.kind])
+
+/** Lo que dura cada cortinilla, en segundos. */
+export const BUMPER_SECONDS = { title: 4, outro: 5 } as const
+const bumper = (kind: 'title' | 'outro'): LbShot => ({ id: newLbId('p'), title: LB_SHOT_KIND_LABEL[kind], kind, seconds: BUMPER_SECONDS[kind] })
+
+/** Todo video abre y cierra con su cortinilla: agrega la que falte. */
+export function withBumpers(content: LbVideoContent): LbVideoContent {
+  const { shots } = content
+  const opens = isBumper(shots[0]) && shots[0].kind === 'title'
+  const closes = shots.length > 1 && isBumper(shots[shots.length - 1]) && shots[shots.length - 1].kind === 'outro'
+  if (!shots.length || (opens && closes)) return content
+  return { ...content, shots: [...(opens ? [] : [bumper('title')]), ...shots, ...(closes ? [] : [bumper('outro')])] }
 }
 
 export type LbShot = {
@@ -122,6 +140,16 @@ export function sanitizeVideo(value: unknown): LbVideoContent {
   const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
   const shots = (Array.isArray(raw.shots) ? (raw.shots as unknown[]).slice(0, MAX_SHOTS) : []).map(sanitizeShot)
   const content: LbVideoContent = { cover: sanitizeCover(raw.cover), shots }
+  // Las placas que antes se llamaban «Cabecera» y «Cierre» son ahora cortinillas: toman su nombre, su duración y el título del recurso.
+  for (const shot of shots) {
+    if (!isBumper(shot) || shot.clip || shot.title !== (shot.kind === 'title' ? 'Cabecera' : 'Cierre')) continue
+    const kind = shot.kind as 'title' | 'outro'
+    shot.title = LB_SHOT_KIND_LABEL[kind]
+    // Con un video ya montado, lo demás se queda como se montó.
+    if ((raw.film as { url?: unknown } | undefined)?.url) continue
+    shot.seconds = Math.min(shot.seconds, BUMPER_SECONDS[kind])
+    if (shot.onScreen === content.cover.title) delete shot.onScreen
+  }
 
   const rawFilm = (raw.film && typeof raw.film === 'object' ? raw.film : {}) as Record<string, unknown>
   const url = safeUrl(rawFilm.url)
@@ -162,9 +190,9 @@ export function scaffoldVideo(title: string): LbVideoContent {
   return {
     cover: { title, summary: '', outcomes: [] },
     shots: [
-      { id: newLbId('p'), title: 'Cabecera', kind: 'title', seconds: 6, onScreen: title, visual: '', narration: '' },
+      bumper('title'),
       { id: newLbId('p'), title: 'Planteamiento', kind: 'talking', seconds: 30, visual: '', narration: '' },
-      { id: newLbId('p'), title: 'Cierre', kind: 'outro', seconds: 12, visual: '', narration: '' },
+      bumper('outro'),
     ],
   }
 }
@@ -284,7 +312,7 @@ export function filmDrift(content: LbVideoContent): string[] {
   return changes.length ? changes : ['cambió el orden de los planos']
 }
 
-/** ¿Le falta imagen a este plano? La cabecera y el cierre llevan la placa de la marca. */
+/** ¿Le falta imagen a este plano? Las cortinillas llevan la marca. */
 export const lacksImage = (shot: LbShot) => !shot.still?.url && !shot.clip?.url && shot.kind !== 'title' && shot.kind !== 'outro'
 
 /** Lo que se le pide a la imagen de un plano: lo que se ve o, si no está escrito, lo que se dice. */
@@ -368,7 +396,7 @@ export function splitLong(shots: LbShot[]): LbShot[] {
   return out
 }
 
-/** ¿Se puede unir con el que sigue? Ni las placas ni los videos se mezclan. */
+/** ¿Se puede unir con el que sigue? Ni las cortinillas ni los videos se mezclan. */
 export function canJoin(shots: LbShot[], index: number): boolean {
   const pair = [shots[index], shots[index + 1]]
   return pair.every((shot) => shot && !shot.clip && shot.kind !== 'title' && shot.kind !== 'outro')

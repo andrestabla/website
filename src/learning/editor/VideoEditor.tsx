@@ -11,17 +11,18 @@
  * se muestra lo que tardaría en leerse la locución. Cuando no cuadra, se
  * avisa ahí mismo, que es donde se arregla.
  */
-import { useContext, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle, ChevronDown, ChevronUp, Clapperboard, Copy, Image as ImageIcon, MessageSquare,
-  Merge, Plus, Scissors, Trash2, X,
+  Merge, Plus, RotateCcw, Scissors, Trash2, X,
 } from 'lucide-react'
 import type { LbIssue } from '../lib/blocks'
 import type { LbDirectives } from '../lib/directives'
 import {
-  LB_SHOT_KINDS, LB_SHOT_KIND_LABEL, MAX_STILLS, briefOf, canJoin, canSplit, joinShots, shotMark, shotStarts, spokenSeconds, splitShot, videoSeconds,
+  LB_SHOT_KINDS, LB_SHOT_KIND_LABEL, MAX_STILLS, briefOf, canJoin, canSplit, isBumper, joinShots, shotMark, shotStarts, spokenSeconds, splitShot, videoSeconds,
   type LbShot, type LbVideoContent,
 } from '../lib/video'
+import { bumperHtml, bumperText, isFilmFrame, type BumperText } from '../lib/bumper'
 import { clock, newLbId } from '../lib/common'
 import { CoverFields } from './CoverFields'
 import { ImageGenerateButton, ImageUploadButton, ResourceIdContext } from './ImageUpload'
@@ -38,7 +39,10 @@ export function VideoEditor({
   commentsByAnchor,
   onOpenComments,
   focusUnit,
+  about,
 }: {
+  /** Lo que dicen las cortinillas cuando nadie escribe otra cosa. */
+  about: { title: string; course: string }
   /** La unidad que se tocó sobre el recurso: el editor se abre en ella. */
   focusUnit?: string
   content: LbVideoContent
@@ -126,6 +130,8 @@ export function VideoEditor({
                 startsAt={Math.floor(starts[index])}
                 filmed={made ? (made.has(shotMark(shot)) ? 'igual' : 'cambio') : undefined}
                 issues={issuesByShot.get(shot.id) || []}
+                directives={directives}
+                about={{ title: content.cover.title || about.title, kicker: content.cover.kicker, course: about.course, foot: directives.graphic.footerText }}
                 requireAlt={directives.instructional.rules.requireImageAlt}
                 comments={commentsByAnchor?.get(`block:${shot.id}`)}
                 onOpenComments={onOpenComments && (() => onOpenComments(`block:${shot.id}`))}
@@ -154,7 +160,7 @@ export function VideoEditor({
 }
 
 function ShotCard({
-  shot, index, startsAt, filmed, issues, requireAlt, comments, onOpenComments,
+  shot, index, startsAt, filmed, issues, directives, about, requireAlt, comments, onOpenComments,
   onChange, onMove, onDuplicate, onRemove, onAddAfter, onSplit, onJoin,
 }: {
   shot: LbShot
@@ -163,6 +169,8 @@ function ShotCard({
   /** Frente al video montado: si el plano sigue como estaba o cambió después. */
   filmed?: 'igual' | 'cambio'
   issues: LbIssue[]
+  directives: LbDirectives
+  about: { title: string; kicker?: string; course?: string; foot?: string }
   requireAlt: boolean
   comments?: { total: number; open: number }
   onOpenComments?: () => void
@@ -177,6 +185,10 @@ function ShotCard({
 }) {
   const script = useContext(ApprovedScript)
   const caret = useRef<number | undefined>(undefined)
+  // Quien borra la locución para reescribirla no pierde el campo: solo es cortinilla la que llegó sin ella.
+  const [speaks, setSpeaks] = useState(() => !!shot.narration?.trim())
+  const bumper = isBumper(shot) && !speaks
+  const drawn = !!shot.still?.url && (/\/figura-/.test(shot.still.url) || !!shot.baked || (bumper && isFilmFrame(shot)))
   const resourceId = useContext(ResourceIdContext)
   // Con el video montado, la duración de un plano con voz es la de su voz: de ella salen los capítulos.
   const timed = !!filmed && (!!shot.narration?.trim() || !!shot.clip?.sound)
@@ -204,7 +216,7 @@ function ShotCard({
         <span className="text-lb-xs text-slate-500">s</span>
         <select
           value={shot.kind}
-          onChange={(event) => onChange({ kind: event.target.value as LbShot['kind'] })}
+          onChange={(event) => { setSpeaks(!!shot.narration?.trim()); onChange({ kind: event.target.value as LbShot['kind'] }) }}
           className="rounded-md border border-slate-200 px-1.5 py-0.5 text-lb-xs text-slate-600"
         >
           {LB_SHOT_KINDS.map((kind) => <option key={kind} value={kind}>{LB_SHOT_KIND_LABEL[kind]}</option>)}
@@ -251,7 +263,9 @@ function ShotCard({
             className={`${fieldCls} font-semibold`}
             placeholder={`Plano ${index + 1}`}
           />
-          {shot.still?.url ? (
+          {bumper && !drawn && !shot.clip ? (
+            <BumperPreview text={bumperText(shot, about)} directives={directives} seconds={Math.min(8, Math.max(2, shot.seconds))} image={shot.still?.url} />
+          ) : shot.still?.url ? (
             <img
               src={shot.still.url}
               alt={shot.still.alt || ''}
@@ -259,11 +273,11 @@ function ShotCard({
             />
           ) : (
             <div className="grid aspect-video w-full place-items-center rounded-lg border border-dashed border-slate-300 px-3 text-center text-lb-xs text-slate-500">
-              {shot.kind === 'title' || shot.kind === 'outro' ? 'Lleva la placa de la marca' : 'Sin imagen'}
+              {bumper ? 'Se usa tu video' : 'Sin imagen'}
             </div>
           )}
           <div className="flex flex-wrap gap-1.5">
-            <ImageUploadButton label={shot.still?.url ? 'Cambiar' : 'Subir'} onUploaded={(url) => onChange({ still: { url, alt: shot.still?.alt } })} />
+            <ImageUploadButton label={shot.still?.url ? 'Cambiar' : bumper ? 'Foto de fondo' : 'Subir'} onUploaded={(url) => onChange({ still: { url, alt: shot.still?.alt } })} />
             <ImageGenerateButton brief={briefOf(shot)} onCreated={(url, alt) => onChange({ still: { url, alt: alt || shot.still?.alt || briefOf(shot).slice(0, 280) } })} />
             {shot.still?.url && (
               <button type="button" onClick={() => { const [first, ...rest] = shot.stills || []; onChange({ still: first, stills: rest.length ? rest : undefined }) }} className="rounded-lg px-2 py-1.5 text-lb-xs font-bold text-slate-600 hover:bg-rose-50 hover:text-rose-700">Quitar</button>
@@ -311,7 +325,7 @@ function ShotCard({
                 <button type="button" onClick={() => onChange({ clip: undefined })} className="text-lb-xs font-bold text-slate-600 hover:text-rose-700 hover:underline">Quitar el video del plano</button>
               </>
             ) : resourceId && (
-              <MediaFileButton resourceId={resourceId} accept="video/mp4,video/webm" kind="video" label="Usar un video propio"
+              <MediaFileButton resourceId={resourceId} accept="video/mp4,video/webm" kind="video" label={bumper ? 'Usar mi propia cortinilla' : 'Usar un video propio'}
                 onUploaded={(up) => onChange({ clip: { url: up.url, ...(shot.kind === 'talking' || shot.kind === 'interview' ? { sound: true } : {}) } })} />
             )}
           </div>
@@ -323,6 +337,23 @@ function ShotCard({
               {issues.map((issue, position) => <li key={position}>{issue.message}</li>)}
             </ul>
           )}
+          {bumper && (
+            <>
+              <p className="text-lb-sm leading-snug text-slate-600">
+                {shot.kind === 'title' ? 'Abre el video con el título, el curso y el logotipo, animados con la marca.' : 'Cierra el video con el título, el logotipo y el pie institucional, animados con la marca.'} Solo lleva música.
+              </p>
+              <label className="block text-lb-sm">
+                <span className="mb-1 block font-semibold text-slate-600">Qué dice <span className="font-normal text-slate-500">· si lo dejas vacío, el título del recurso</span></span>
+                <textarea value={shot.onScreen || ''} onChange={(event) => onChange({ onScreen: event.target.value })} rows={3} className={textareaCls} placeholder={bumperText({ ...shot, onScreen: '' }, about).lines[0]} />
+                <span className="mt-1 block text-lb-xs text-slate-500">El primer renglón va grande; los demás, debajo.</span>
+              </label>
+              <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
+                <button type="button" onClick={() => setSpeaks(true)} title="Deja de ser cortinilla: pasa a ser un plano con voz" className="text-lb-xs font-semibold text-slate-600 hover:text-slate-900 hover:underline">Ponerle locución</button>
+                <button type="button" onClick={onAddAfter} className="text-lb-xs font-semibold text-lb-accent-600 hover:underline">+ Plano debajo</button>
+              </div>
+            </>
+          )}
+          {!bumper && <>
           <label className="block text-lb-sm">
             <span className="mb-1 block font-semibold text-slate-600">Qué se ve</span>
             <textarea
@@ -373,8 +404,33 @@ function ShotCard({
               + Plano debajo
             </button>
           </div>
+          </>}
         </div>
       </div>
     </article>
+  )
+}
+
+/** La cortinilla tal como saldrá en el video: la misma página que se monta, en pequeño. */
+function BumperPreview({ text, directives, seconds, image }: { text: BumperText; directives: LbDirectives; seconds: number; image?: string }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(0)
+  const [turn, setTurn] = useState(0)
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const seen = new ResizeObserver(() => setWidth(el.clientWidth))
+    seen.observe(el)
+    return () => seen.disconnect()
+  }, [])
+  const page = bumperHtml({ text, directives, w: 1920, h: 1080, seconds, logo: directives.graphic.logoUrl, image })
+  // Mientras se escribe no arranca de nuevo con cada letra.
+  const [shown, setShown] = useState(page)
+  useEffect(() => { const wait = setTimeout(() => setShown(page), 500); return () => clearTimeout(wait) }, [page])
+  return (
+    <div ref={box} className="relative aspect-video w-full overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
+      <iframe key={turn} title="Vista previa de la cortinilla" sandbox="" tabIndex={-1} srcDoc={shown} className="pointer-events-none absolute left-0 top-0 origin-top-left border-0" style={{ width: 1920, height: 1080, transform: `scale(${width / 1920})` }} />
+      <button type="button" onClick={() => setTurn((n) => n + 1)} title="Ver de nuevo" aria-label="Ver de nuevo la cortinilla" className="absolute bottom-1.5 right-1.5 grid h-7 w-7 place-items-center rounded-full bg-white/90 text-slate-700 shadow-sm hover:bg-white"><RotateCcw size={13} /></button>
+    </div>
   )
 }

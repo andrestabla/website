@@ -11,7 +11,8 @@
  * La transcripción va siempre, haya video o no: es lo que hace el recurso
  * utilizable sin sonido, buscable y citable.
  */
-import { LB_SHOT_KIND_LABEL, shotStarts, videoSeconds, type LbVideoContent } from './video.js'
+import { bumperText } from './bumper.js'
+import { isBumper, shotKindLabel, shotStarts, videoSeconds, type LbVideoContent } from './video.js'
 import type { LbDirectives } from './directives.js'
 import {
   clock, completionScript, coverHtml, escapeHtml, inline, prose, renderDocument,
@@ -36,6 +37,8 @@ const CSS = `
 .vd-still img{width:100%;aspect-ratio:16/9;object-fit:cover}
 .vd-still.is-empty{display:grid;place-items:center;aspect-ratio:16/9;color:#94a3b8;font-size:12px;
   border-style:dashed;text-align:center;padding:8px}
+.vd-still.is-bumper{display:grid;align-items:center;aspect-ratio:16/9;padding:14px;background:var(--lb-accent-dark);color:#fff;
+  font-family:var(--lb-heading);font-weight:800;font-size:13px;line-height:1.2}
 .vd-title{font-family:var(--lb-heading);font-weight:800;font-size:16px;margin:0 0 6px}
 .vd-visual{color:var(--lb-muted);font-size:14.5px;margin:0 0 8px}
 .vd-says{border-left:3px solid var(--lb-accent);padding-left:12px}
@@ -50,7 +53,8 @@ const CSS = `
 
 @media (max-width:820px){
   .vd-shot{grid-template-columns:80px minmax(0,1fr)}
-  .vd-still{grid-column:1 / -1;max-width:320px}
+  .vd-still,.vd-shot > :last-child{grid-column:1 / -1}
+  .vd-still{max-width:320px}
 }
 @media (max-width:560px){
   .vd-shot{grid-template-columns:1fr}
@@ -125,12 +129,14 @@ export function renderVideoHtml(options: {
     .map((shot, index) => {
       const still = shot.still?.url
         ? `<div class="vd-still"><img src="${escapeHtml(shot.still.url)}" alt="${escapeHtml(shot.still.alt || '')}" loading="lazy"></div>`
-        : `<div class="vd-still is-empty">Sin fotograma</div>`
+        : isBumper(shot)
+          ? `<div class="vd-still is-bumper" aria-hidden="true"><span>${escapeHtml(bumperText(shot, { title: docTitle }).lines[0])}</span></div>`
+          : `<div class="vd-still is-empty">Sin fotograma</div>`
       return `<div class="vd-shot" data-at="${starts[index]}"${unit(`shot:${shot.id}`)}>
         <div class="vd-time">
           <button type="button" class="vd-at"${film?.url ? '' : ' disabled'}>${escapeHtml(clock(starts[index]))}</button>
           <span class="vd-dur">${Math.round(shot.seconds)} s</span>
-          <span class="vd-kind">${escapeHtml(LB_SHOT_KIND_LABEL[shot.kind])}</span>
+          <span class="vd-kind">${escapeHtml(shotKindLabel(shot))}</span>
         </div>
         ${still}
         <div>
